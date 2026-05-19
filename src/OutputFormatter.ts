@@ -303,20 +303,101 @@ export const renderReadOnlyFailure = (
   causeLines: ReadonlyArray<string>,
 ): string => renderFailure(headline, context, causeLines);
 
+const renderMissingHomeDirectoryFailure = (
+  error: MissingHomeDirectoryError,
+  context: FailureContext,
+): string => renderFailure("Error: missing home directory", context, [error.message]);
+
+const renderDiscoveryRootNotFoundFailure = (
+  error: DiscoveryRootNotFoundError,
+  context: FailureContext,
+): string => renderFailure("Error: missing discovery root", context, [`Path: ${error.path}`]);
+
+const renderInvalidManifestFailure = (
+  error: SkillManifestInvalidError,
+  context: FailureContext,
+): string =>
+  renderFailure("Error: invalid skill manifest", context, [
+    `Manifest: ${error.manifestPath}`,
+    error.reason,
+  ]);
+
+const renderInvalidSourceLocatorFailure = (
+  error: InvalidSourceLocatorError,
+  target?: ResolvedTarget,
+): string =>
+  renderFailure("Error: invalid source locator", { source: error.source, target }, [error.reason]);
+
+const renderSourceMaterializationFailure = (
+  error: SourceMaterializationFailedError,
+  target?: ResolvedTarget,
+): string =>
+  renderFailure("Error: failed to stage source", { source: error.source, target }, [error.reason]);
+
+const renderRequestedSkillNotFoundFailure = (
+  error: RequestedSkillNotFoundError,
+  target?: ResolvedTarget,
+): string =>
+  renderFailure("Error: requested skill not found", { source: error.source, target }, [
+    `Skill: ${error.skillName}`,
+  ]);
+
+const renderDependencySkillNotFoundFailure = (
+  error: DependencySkillNotFoundError,
+  target?: ResolvedTarget,
+): string =>
+  renderFailure("Error: dependency not found", { source: error.source, target }, [
+    `Dependency: ${error.dependencyName}`,
+    `Required by: ${error.requiredBy}`,
+  ]);
+
+const renderDependencySourceResolutionFailure = (
+  error: DependencySourceResolutionError,
+  context: FailureContext,
+): string =>
+  renderFailure("Error: failed to resolve dependency source", context, [
+    `Dependency: ${error.dependencyLocator}`,
+    `Required by: ${error.requiredBy}`,
+    error.reason,
+  ]);
+
+const renderDependencyCycleDetectedFailure = (
+  error: DependencyCycleDetectedError,
+  context: FailureContext,
+): string =>
+  renderFailure("Error: dependency cycle detected", context, [
+    `Cycle: ${error.cyclePath.join(" -> ")}`,
+  ]);
+
+const renderLockfileParseFailure = (error: LockfileParseError, context: FailureContext): string =>
+  renderFailure("Error: invalid lock file", context, [
+    `Lock file: ${error.lockfilePath}`,
+    error.reason,
+  ]);
+
+const renderLockfileWriteFailure = (error: LockfileWriteError, context: FailureContext): string =>
+  renderFailure("Error: failed to write lock file", context, [
+    `Lock file: ${error.lockfilePath}`,
+    error.reason,
+  ]);
+
+const renderMutationExecutionFailure = (
+  headline: string,
+  error: MutationExecutionError,
+  context: FailureContext,
+): string => renderFailure(headline, context, [`Path: ${error.path}`, error.reason]);
+
 export const renderListWorkflowFailure = (
   error: MissingHomeDirectoryError | DiscoveryRootNotFoundError | SkillManifestInvalidError,
   target?: ResolvedTarget,
 ): string => {
   switch (error._tag) {
     case "MissingHomeDirectoryError":
-      return renderFailure("Error: missing home directory", { target }, [error.message]);
+      return renderMissingHomeDirectoryFailure(error, { target });
     case "DiscoveryRootNotFoundError":
-      return renderFailure("Error: missing discovery root", { target }, [`Path: ${error.path}`]);
+      return renderDiscoveryRootNotFoundFailure(error, { target });
     case "SkillManifestInvalidError":
-      return renderFailure("Error: invalid skill manifest", { target }, [
-        `Manifest: ${error.manifestPath}`,
-        error.reason,
-      ]);
+      return renderInvalidManifestFailure(error, { target });
     default: {
       const _exhaustive: never = error;
 
@@ -337,29 +418,18 @@ export const renderDiscoverWorkflowFailure = (
 ): string => {
   switch (error._tag) {
     case "MissingHomeDirectoryError":
-      return renderFailure("Error: missing home directory", { source: input.source, target }, [
-        error.message,
-      ]);
+      return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
     case "InvalidSourceLocatorError":
-      return renderFailure("Error: invalid source locator", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderInvalidSourceLocatorFailure(error, target);
     case "SourceMaterializationFailedError":
-      return renderFailure("Error: failed to stage source", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderSourceMaterializationFailure(error, target);
     case "DiscoveryRootNotFoundError":
-      return renderFailure(
-        "Error: missing discovery root",
-        { source: error.source ?? input.source, target },
-        [`Path: ${error.path}`],
-      );
+      return renderDiscoveryRootNotFoundFailure(error, {
+        source: error.source ?? input.source,
+        target,
+      });
     case "SkillManifestInvalidError":
-      return renderFailure(
-        "Error: invalid skill manifest",
-        { source: error.source ?? input.source, target },
-        [`Manifest: ${error.manifestPath}`, error.reason],
-      );
+      return renderInvalidManifestFailure(error, { source: error.source ?? input.source, target });
     default: {
       const _exhaustive: never = error;
 
@@ -387,67 +457,35 @@ export const renderInstallWorkflowFailure = (
 ): string => {
   switch (error._tag) {
     case "MissingHomeDirectoryError":
-      return renderFailure("Error: missing home directory", { source: input.source, target }, [
-        error.message,
-      ]);
+      return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
     case "InvalidSourceLocatorError":
-      return renderFailure("Error: invalid source locator", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderInvalidSourceLocatorFailure(error, target);
     case "SourceMaterializationFailedError":
-      return renderFailure("Error: failed to stage source", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderSourceMaterializationFailure(error, target);
     case "DiscoveryRootNotFoundError":
-      return renderFailure(
-        "Error: missing discovery root",
-        { source: error.source ?? input.source, target },
-        [`Path: ${error.path}`],
-      );
+      return renderDiscoveryRootNotFoundFailure(error, {
+        source: error.source ?? input.source,
+        target,
+      });
     case "SkillManifestInvalidError":
-      return renderFailure(
-        "Error: invalid skill manifest",
-        { source: error.source ?? input.source, target },
-        [`Manifest: ${error.manifestPath}`, error.reason],
-      );
+      return renderInvalidManifestFailure(error, { source: error.source ?? input.source, target });
     case "RequestedSkillNotFoundError":
-      return renderFailure("Error: requested skill not found", { source: error.source, target }, [
-        `Skill: ${error.skillName}`,
-      ]);
+      return renderRequestedSkillNotFoundFailure(error, target);
     case "DependencySkillNotFoundError":
-      return renderFailure("Error: dependency not found", { source: error.source, target }, [
-        `Dependency: ${error.dependencyName}`,
-        `Required by: ${error.requiredBy}`,
-      ]);
+      return renderDependencySkillNotFoundFailure(error, target);
     case "DependencySourceResolutionError":
-      return renderFailure(
-        "Error: failed to resolve dependency source",
-        { source: input.source, target },
-        [
-          `Dependency: ${error.dependencyLocator}`,
-          `Required by: ${error.requiredBy}`,
-          error.reason,
-        ],
-      );
+      return renderDependencySourceResolutionFailure(error, { source: input.source, target });
     case "DependencyCycleDetectedError":
-      return renderFailure("Error: dependency cycle detected", { source: input.source, target }, [
-        `Cycle: ${error.cyclePath.join(" -> ")}`,
-      ]);
+      return renderDependencyCycleDetectedFailure(error, { source: input.source, target });
     case "MutationExecutionError":
-      return renderFailure("Error: failed to install skill", { source: input.source, target }, [
-        `Path: ${error.path}`,
-        error.reason,
-      ]);
+      return renderMutationExecutionFailure("Error: failed to install skill", error, {
+        source: input.source,
+        target,
+      });
     case "LockfileParseError":
-      return renderFailure("Error: invalid lock file", { source: input.source, target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileParseFailure(error, { source: input.source, target });
     case "LockfileWriteError":
-      return renderFailure("Error: failed to write lock file", { source: input.source, target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileWriteFailure(error, { source: input.source, target });
     default: {
       const _exhaustive: never = error;
 
@@ -469,29 +507,17 @@ export const renderUninstallWorkflowFailure = (
 ): string => {
   switch (error._tag) {
     case "MissingHomeDirectoryError":
-      return renderFailure("Error: missing home directory", { target }, [error.message]);
+      return renderMissingHomeDirectoryFailure(error, { target });
     case "DiscoveryRootNotFoundError":
-      return renderFailure("Error: missing discovery root", { target }, [`Path: ${error.path}`]);
+      return renderDiscoveryRootNotFoundFailure(error, { target });
     case "SkillManifestInvalidError":
-      return renderFailure("Error: invalid skill manifest", { target }, [
-        `Manifest: ${error.manifestPath}`,
-        error.reason,
-      ]);
+      return renderInvalidManifestFailure(error, { target });
     case "LockfileParseError":
-      return renderFailure("Error: invalid lock file", { target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileParseFailure(error, { target });
     case "MutationExecutionError":
-      return renderFailure("Error: failed to uninstall skill", { target }, [
-        `Path: ${error.path}`,
-        error.reason,
-      ]);
+      return renderMutationExecutionFailure("Error: failed to uninstall skill", error, { target });
     case "LockfileWriteError":
-      return renderFailure("Error: failed to write lock file", { target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileWriteFailure(error, { target });
     case "UninstallRollbackError":
       return renderFailure(
         "Error: failed to write lock file",
@@ -530,58 +556,31 @@ export const renderUpdateWorkflowFailure = (
 ): string => {
   switch (error._tag) {
     case "MissingHomeDirectoryError":
-      return renderFailure("Error: missing home directory", { target }, [error.message]);
+      return renderMissingHomeDirectoryFailure(error, { target });
     case "InvalidSourceLocatorError":
-      return renderFailure("Error: invalid source locator", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderInvalidSourceLocatorFailure(error, target);
     case "SourceMaterializationFailedError":
-      return renderFailure("Error: failed to stage source", { source: error.source, target }, [
-        error.reason,
-      ]);
+      return renderSourceMaterializationFailure(error, target);
     case "DiscoveryRootNotFoundError":
-      return renderFailure("Error: missing discovery root", { source: error.source, target }, [
-        `Path: ${error.path}`,
-      ]);
+      return renderDiscoveryRootNotFoundFailure(error, { source: error.source, target });
     case "SkillManifestInvalidError":
-      return renderFailure("Error: invalid skill manifest", { source: error.source, target }, [
-        `Manifest: ${error.manifestPath}`,
-        error.reason,
-      ]);
+      return renderInvalidManifestFailure(error, { source: error.source, target });
     case "RequestedSkillNotFoundError":
-      return renderFailure("Error: requested skill not found", { source: error.source, target }, [
-        `Skill: ${error.skillName}`,
-      ]);
+      return renderRequestedSkillNotFoundFailure(error, target);
     case "DependencySkillNotFoundError":
-      return renderFailure("Error: dependency not found", { source: error.source, target }, [
-        `Dependency: ${error.dependencyName}`,
-        `Required by: ${error.requiredBy}`,
-      ]);
+      return renderDependencySkillNotFoundFailure(error, target);
     case "DependencySourceResolutionError":
-      return renderFailure("Error: failed to resolve dependency source", { target }, [
-        `Dependency: ${error.dependencyLocator}`,
-        `Required by: ${error.requiredBy}`,
-        error.reason,
-      ]);
+      return renderDependencySourceResolutionFailure(error, { target });
     case "DependencyCycleDetectedError":
-      return renderFailure("Error: dependency cycle detected", { target }, [
-        `Cycle: ${error.cyclePath.join(" -> ")}`,
-      ]);
+      return renderDependencyCycleDetectedFailure(error, { target });
     case "MutationExecutionError":
-      return renderFailure("Error: failed to refresh installed skill", { target }, [
-        `Path: ${error.path}`,
-        error.reason,
-      ]);
+      return renderMutationExecutionFailure("Error: failed to refresh installed skill", error, {
+        target,
+      });
     case "LockfileParseError":
-      return renderFailure("Error: invalid lock file", { target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileParseFailure(error, { target });
     case "LockfileWriteError":
-      return renderFailure("Error: failed to write lock file", { target }, [
-        `Lock file: ${error.lockfilePath}`,
-        error.reason,
-      ]);
+      return renderLockfileWriteFailure(error, { target });
     case "UpdateMutationRollbackError":
       return renderFailure(
         "Error: failed to refresh installed skill",

@@ -42,7 +42,7 @@ bun run cli -- --help
 You can also invoke the entrypoint directly:
 
 ```sh
-bun run src/cli/main.ts --help
+bun run src/cli.ts --help
 ```
 
 When installed as a package, the binary name is `dotai`.

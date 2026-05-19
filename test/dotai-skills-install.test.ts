@@ -11,13 +11,13 @@ import {
   runDotaiCli,
   SkillWorkflows,
 } from "../src/index";
-import type { DotaiLockfile } from "../src/dotai/domain";
-import { LockfileWriteError } from "../src/dotai/domain";
-import * as BunServices from "@effect/platform-bun/BunServices";
-
+import type { DotaiLockfile } from "../src/domain";
+import { LockfileWriteError } from "../src/domain";
 import {
   bunCliTestLayer,
+  bunCommandLayer,
   createBareGitSkillSource,
+  makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   makePromptTerminalLayer,
@@ -38,7 +38,7 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -149,7 +149,7 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -220,7 +220,7 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -551,10 +551,13 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        bunCliTestLayer,
-        makeDotaiTestLayer(fixturePaths),
-        makePromptTerminalLayer([promptInput.space(), promptInput.enter()], terminalOutput),
+      makeDotaiCommandTestLayer(fixturePaths).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            bunCliTestLayer,
+            makePromptTerminalLayer([promptInput.space(), promptInput.enter()], terminalOutput),
+          ),
+        ),
       ),
     );
 
@@ -618,10 +621,13 @@ describe("dotai skills install", () => {
     );
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        bunCliTestLayer,
-        makeDotaiTestLayer(fixturePaths),
-        makePromptTerminalLayer([promptInput.space(), promptInput.enter()], terminalOutput),
+      makeDotaiCommandTestLayer(fixturePaths).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            bunCliTestLayer,
+            makePromptTerminalLayer([promptInput.space(), promptInput.enter()], terminalOutput),
+          ),
+        ),
       ),
     );
 
@@ -665,7 +671,7 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -706,7 +712,7 @@ describe("dotai skills install", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(

@@ -62,7 +62,7 @@ export class LockfileStore extends Context.Service<
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const read = Effect.fn("LockfileStore.read")(function* (
+      const read = Effect.fnUntraced(function* (
         lockfilePath: string,
       ): Effect.fn.Return<DotaiLockfile, PlatformError | LockfileParseError> {
         const exists = yield* fileSystem.exists(lockfilePath);
@@ -84,7 +84,7 @@ export class LockfileStore extends Context.Service<
         );
       });
 
-      const write = Effect.fn("LockfileStore.write")(function* (
+      const write = Effect.fnUntraced(function* (
         lockfilePath: string,
         lockfile: DotaiLockfile,
       ): Effect.fn.Return<void, PlatformError | LockfileWriteError> {

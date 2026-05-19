@@ -13,13 +13,12 @@ import {
 } from "../src/index";
 import {
   initializeGitRepository,
+  bunCommandLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeInstalledSkillFixture,
   writeSkillFixture,
 } from "./dotai-test-kit";
-import * as BunServices from "@effect/platform-bun/BunServices";
-
 describe("dotai skills list", () => {
   const listFixture = makeDotaiFixturePaths("dotai-skills-list-layer-");
   writeInstalledSkillFixture(listFixture.localSkillsRoot, "alpha");
@@ -47,7 +46,7 @@ describe("dotai skills list", () => {
     const fixturePaths = makeDotaiFixturePaths("dotai-skills-list-");
     writeInstalledSkillFixture(fixturePaths.globalSkillsRoot, "global-skill");
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -87,7 +86,7 @@ describe("dotai skills list", () => {
       name: "hidden-helper",
     });
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -147,7 +146,7 @@ describe("dotai skills list", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -189,7 +188,7 @@ describe("dotai skills list", () => {
     });
     initializeGitRepository(fixturePaths.sourceRoot);
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -221,7 +220,7 @@ describe("dotai skills list", () => {
   it("fails discovery for an unsupported source locator with a no-mutation footer", async () => {
     const fixturePaths = makeDotaiFixturePaths("dotai-skills-list-");
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -253,7 +252,7 @@ describe("dotai skills list", () => {
   it("fails discovery for a missing local source root with path context and no mutation", async () => {
     const fixturePaths = makeDotaiFixturePaths("dotai-skills-list-");
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -289,7 +288,7 @@ describe("dotai skills list", () => {
     mkdirSync(brokenSkillRoot, { recursive: true });
     writeFileSync(join(brokenSkillRoot, "SKILL.md"), "# broken\n");
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -323,7 +322,7 @@ describe("dotai skills list", () => {
     mkdirSync(brokenSkillRoot, { recursive: true });
     writeFileSync(join(brokenSkillRoot, "SKILL.md"), "# broken\n");
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(

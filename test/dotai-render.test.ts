@@ -6,14 +6,14 @@ import {
   type ResolvedTarget,
   type UninstallWorkflowResult,
   type UpdateWorkflowResult,
-} from "../src/dotai/domain";
+} from "../src/domain";
 import {
   renderInstallWorkflowFailure,
   renderInstallWorkflowResult,
   renderNoMutationNoop,
   renderUninstallWorkflowResult,
   renderUpdateWorkflowResult,
-} from "../src/dotai/render";
+} from "../src/OutputFormatter";
 
 const target: ResolvedTarget = {
   lockfilePath: "/workspace/dotai-lock.json",

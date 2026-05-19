@@ -31,6 +31,21 @@ const makeGitSource = (URL: string, ref?: string, subpath?: string): GitSource =
   ...(subpath === undefined ? {} : { subpath }),
 });
 
+const normalizeHostedShortcut = (
+  source: string,
+  options: {
+    readonly host: string;
+    readonly prefix: string;
+  },
+): GitSource => {
+  const withoutPrefix = source.slice(options.prefix.length);
+  const hashIndex = withoutPrefix.indexOf("#");
+  const repository = hashIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIndex);
+  const ref = hashIndex === -1 ? undefined : normalizeRef(withoutPrefix.slice(hashIndex + 1));
+
+  return makeGitSource(`https://${options.host}/${repository}.git`, ref);
+};
+
 const isSupportedRemoteUrl = (source: string): boolean => {
   if (!URL.canParse(source)) {
     return false;
@@ -59,21 +74,17 @@ const isSupportedRemoteUrl = (source: string): boolean => {
 
 const normalizeGitUrl = (source: string): GitSource => {
   if (source.startsWith("github:")) {
-    const withoutPrefix = source.slice("github:".length);
-    const hashIndex = withoutPrefix.indexOf("#");
-    const repository = hashIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIndex);
-    const ref = hashIndex === -1 ? undefined : normalizeRef(withoutPrefix.slice(hashIndex + 1));
-
-    return makeGitSource(`https://github.com/${repository}.git`, ref);
+    return normalizeHostedShortcut(source, {
+      host: "github.com",
+      prefix: "github:",
+    });
   }
 
   if (source.startsWith("gitlab:")) {
-    const withoutPrefix = source.slice("gitlab:".length);
-    const hashIndex = withoutPrefix.indexOf("#");
-    const repository = hashIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIndex);
-    const ref = hashIndex === -1 ? undefined : normalizeRef(withoutPrefix.slice(hashIndex + 1));
-
-    return makeGitSource(`https://gitlab.com/${repository}.git`, ref);
+    return normalizeHostedShortcut(source, {
+      host: "gitlab.com",
+      prefix: "gitlab:",
+    });
   }
 
   if (source.startsWith("git@")) {
@@ -157,7 +168,7 @@ export class SourceWorkspace extends Context.Service<
       const runtimeDirectories = yield* RuntimeDirectories;
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const stage = Effect.fn("SourceWorkspace.stage")(function* (
+      const stage = Effect.fnUntraced(function* (
         source: string,
       ): Effect.fn.Return<
         StagedSource,
@@ -198,7 +209,7 @@ export class SourceWorkspace extends Context.Service<
                   force: true,
                   recursive: true,
                 })
-                .pipe(Effect.orDie),
+                .pipe(Effect.catch(() => Effect.void)),
           );
           const repositoryPath = path.join(workspacePath, "repo");
           const cloneArguments =

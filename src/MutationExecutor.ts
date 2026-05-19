@@ -45,7 +45,7 @@ export class MutationExecutor extends Context.Service<
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const copyDirectory = Effect.fn("MutationExecutor.copyDirectory")(function* (
+      const copyDirectory = Effect.fnUntraced(function* (
         sourcePath: string,
         destinationPath: string,
       ): Effect.fn.Return<void, PlatformError | MutationExecutionError> {
@@ -79,7 +79,7 @@ export class MutationExecutor extends Context.Service<
         }
       });
 
-      const installSkill = Effect.fn("MutationExecutor.installSkill")(function* (
+      const installSkill = Effect.fnUntraced(function* (
         target: ResolvedTarget,
         skill: DiscoveredSkill,
       ): Effect.fn.Return<void, PlatformError | MutationExecutionError> {
@@ -109,7 +109,7 @@ export class MutationExecutor extends Context.Service<
         );
       });
 
-      const removeSkill = Effect.fn("MutationExecutor.removeSkill")(function* (
+      const removeSkill = Effect.fnUntraced(function* (
         target: ResolvedTarget,
         skillName: string,
       ): Effect.fn.Return<void, PlatformError> {
@@ -132,7 +132,7 @@ export class MutationExecutor extends Context.Service<
         skillName,
       });
 
-      const stageSkillRemoval = Effect.fn("MutationExecutor.stageSkillRemoval")(function* (
+      const stageSkillRemoval = Effect.fnUntraced(function* (
         target: ResolvedTarget,
         skillName: string,
       ): Effect.fn.Return<void, PlatformError | MutationExecutionError> {
@@ -171,55 +171,49 @@ export class MutationExecutor extends Context.Service<
         );
       });
 
-      const rollbackStagedSkillRemoval = Effect.fn("MutationExecutor.rollbackStagedSkillRemoval")(
-        function* (
-          target: ResolvedTarget,
-          skillName: string,
-        ): Effect.fn.Return<void, PlatformError | MutationExecutionError> {
-          const stagedRemoval = getStagedRemoval(target, skillName);
-          const backupExists = yield* fileSystem.exists(stagedRemoval.backupPath);
+      const rollbackStagedSkillRemoval = Effect.fnUntraced(function* (
+        target: ResolvedTarget,
+        skillName: string,
+      ): Effect.fn.Return<void, PlatformError | MutationExecutionError> {
+        const stagedRemoval = getStagedRemoval(target, skillName);
+        const backupExists = yield* fileSystem.exists(stagedRemoval.backupPath);
 
-          if (!backupExists) {
-            return;
-          }
+        if (!backupExists) {
+          return;
+        }
 
-          yield* fileSystem.makeDirectory(path.dirname(stagedRemoval.originalPath), {
-            recursive: true,
-          });
+        yield* fileSystem.makeDirectory(path.dirname(stagedRemoval.originalPath), {
+          recursive: true,
+        });
 
-          return yield* fileSystem
-            .rename(stagedRemoval.backupPath, stagedRemoval.originalPath)
-            .pipe(
-              Effect.catchTag("PlatformError", (error) =>
-                Effect.fail(
-                  new MutationExecutionError({
-                    path: stagedRemoval.originalPath,
-                    reason: formatPlatformError(error),
-                  }),
-                ),
-              ),
-            );
-        },
-      );
+        return yield* fileSystem.rename(stagedRemoval.backupPath, stagedRemoval.originalPath).pipe(
+          Effect.catchTag("PlatformError", (error) =>
+            Effect.fail(
+              new MutationExecutionError({
+                path: stagedRemoval.originalPath,
+                reason: formatPlatformError(error),
+              }),
+            ),
+          ),
+        );
+      });
 
-      const commitStagedSkillRemoval = Effect.fn("MutationExecutor.commitStagedSkillRemoval")(
-        function* (
-          target: ResolvedTarget,
-          skillName: string,
-        ): Effect.fn.Return<void, PlatformError> {
-          const stagedRemoval = getStagedRemoval(target, skillName);
-          const backupExists = yield* fileSystem.exists(stagedRemoval.backupPath);
+      const commitStagedSkillRemoval = Effect.fnUntraced(function* (
+        target: ResolvedTarget,
+        skillName: string,
+      ): Effect.fn.Return<void, PlatformError> {
+        const stagedRemoval = getStagedRemoval(target, skillName);
+        const backupExists = yield* fileSystem.exists(stagedRemoval.backupPath);
 
-          if (!backupExists) {
-            return;
-          }
+        if (!backupExists) {
+          return;
+        }
 
-          yield* fileSystem.remove(stagedRemoval.backupPath, {
-            force: true,
-            recursive: true,
-          });
-        },
-      );
+        yield* fileSystem.remove(stagedRemoval.backupPath, {
+          force: true,
+          recursive: true,
+        });
+      });
 
       return MutationExecutor.of({
         commitStagedSkillRemoval,

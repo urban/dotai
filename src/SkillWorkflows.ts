@@ -157,7 +157,7 @@ export class SkillWorkflows extends Context.Service<
           : `Skills ${quotedSkillNames.join(", ")} are already installed directly.`;
       };
 
-      const list = Effect.fn("SkillWorkflows.list")(function* (
+      const list = Effect.fnUntraced(function* (
         input: ListWorkflowInput,
       ): Effect.fn.Return<
         ListWorkflowResult,
@@ -177,7 +177,7 @@ export class SkillWorkflows extends Context.Service<
         return result;
       });
 
-      const discover = Effect.fn("SkillWorkflows.discover")(function* (
+      const discover = Effect.fnUntraced(function* (
         input: DiscoverWorkflowInput,
       ): Effect.fn.Return<
         DiscoverWorkflowResult,
@@ -210,7 +210,7 @@ export class SkillWorkflows extends Context.Service<
         );
       });
 
-      const install = Effect.fn("SkillWorkflows.install")(function* (
+      const install = Effect.fnUntraced(function* (
         input: InstallWorkflowInput,
       ): Effect.fn.Return<
         InstallWorkflowResult,
@@ -318,7 +318,7 @@ export class SkillWorkflows extends Context.Service<
         );
       });
 
-      const uninstall = Effect.fn("SkillWorkflows.uninstall")(function* (
+      const uninstall = Effect.fnUntraced(function* (
         input: UninstallWorkflowInput,
       ): Effect.fn.Return<
         UninstallWorkflowResult,
@@ -405,7 +405,7 @@ export class SkillWorkflows extends Context.Service<
         }
       });
 
-      const update = Effect.fn("SkillWorkflows.update")(function* (
+      const update = Effect.fnUntraced(function* (
         input: UpdateWorkflowInput,
       ): Effect.fn.Return<
         UpdateWorkflowResult,

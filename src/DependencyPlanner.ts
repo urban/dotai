@@ -239,7 +239,7 @@ export class DependencyPlanner extends Context.Service<
       const skillCatalog = yield* SkillCatalog;
       const sourceWorkspace = yield* SourceWorkspace;
 
-      const planInstall = Effect.fn("DependencyPlanner.planInstall")(function* (
+      const planInstall = Effect.fnUntraced(function* (
         currentLockfile: DotaiLockfile,
         requestedSkillNames: ReadonlyArray<string>,
         rootSourceContext: SourceContext,
@@ -311,7 +311,7 @@ export class DependencyPlanner extends Context.Service<
           return plannedSkill;
         };
 
-        const loadSourceContext = Effect.fn("DependencyPlanner.loadSourceContext")(function* (
+        const loadSourceContext = Effect.fnUntraced(function* (
           dependencyLocator: string,
           requiredBy: string,
         ): Effect.fn.Return<
@@ -356,7 +356,7 @@ export class DependencyPlanner extends Context.Service<
           return sourceContext;
         });
 
-        const visit = Effect.fn("DependencyPlanner.visit")(function* (
+        const visit = Effect.fnUntraced(function* (
           skill: DiscoveredSkill,
           context: SkillVisitContext,
         ): Effect.fn.Return<
@@ -536,7 +536,7 @@ export class DependencyPlanner extends Context.Service<
         };
       });
 
-      const planUninstall = Effect.fn("DependencyPlanner.planUninstall")(function* (
+      const planUninstall = Effect.fnUntraced(function* (
         currentLockfile: DotaiLockfile,
         requestedSkillName: string,
         installedSkills: ReadonlyArray<InstalledSkill>,
@@ -614,7 +614,7 @@ export class DependencyPlanner extends Context.Service<
         };
       });
 
-      const planUpdate = Effect.fn("DependencyPlanner.planUpdate")(function* (
+      const planUpdate = Effect.fnUntraced(function* (
         currentLockfile: DotaiLockfile,
         requestedSkillName?: string,
       ): Effect.fn.Return<
@@ -691,49 +691,86 @@ export class DependencyPlanner extends Context.Service<
           refreshedGraphDependents.set(skillName, new Set([requiredBy]));
         };
 
-        const loadRootSourceContext = Effect.fn("DependencyPlanner.loadRootSourceContext")(
-          function* (
-            skillName: string,
-          ): Effect.fn.Return<
-            SourceContext,
-            | PlatformError
-            | MissingHomeDirectoryError
-            | DiscoveryRootNotFoundError
-            | InvalidSourceLocatorError
-            | SkillManifestInvalidError
-            | SourceMaterializationFailedError
-            | UpdateProvenanceNotFoundError
-            | UpdateSourceRefreshError,
-            Scope.Scope
-          > {
-            const lockEntry = currentLockfile.skills[skillName];
+        const loadRootSourceContext = Effect.fnUntraced(function* (
+          skillName: string,
+        ): Effect.fn.Return<
+          SourceContext,
+          | PlatformError
+          | MissingHomeDirectoryError
+          | DiscoveryRootNotFoundError
+          | InvalidSourceLocatorError
+          | SkillManifestInvalidError
+          | SourceMaterializationFailedError
+          | UpdateProvenanceNotFoundError
+          | UpdateSourceRefreshError,
+          Scope.Scope
+        > {
+          const lockEntry = currentLockfile.skills[skillName];
 
-            if (lockEntry === undefined) {
-              return yield* new UpdateProvenanceNotFoundError({
-                reason: "No recorded lock-file provenance is available for this skill.",
-                skillName,
-              });
-            }
+          if (lockEntry === undefined) {
+            return yield* new UpdateProvenanceNotFoundError({
+              reason: "No recorded lock-file provenance is available for this skill.",
+              skillName,
+            });
+          }
 
-            const sourceLocator = formatNormalizedSource(lockEntry.source);
-            const stagedSource = yield* sourceWorkspace.stage(sourceLocator).pipe(
+          const sourceLocator = formatNormalizedSource(lockEntry.source);
+          const stagedSource = yield* sourceWorkspace.stage(sourceLocator).pipe(
+            Effect.mapError((error) => {
+              switch (error._tag) {
+                case "PlatformError":
+                  return new UpdateSourceRefreshError({
+                    reason: error.reason.message,
+                    skillName,
+                    source: sourceLocator,
+                  });
+                case "MissingHomeDirectoryError":
+                  return new UpdateSourceRefreshError({
+                    reason: error.message,
+                    skillName,
+                    source: sourceLocator,
+                  });
+                case "InvalidSourceLocatorError":
+                  return new UpdateSourceRefreshError({
+                    reason: error.reason,
+                    skillName,
+                    source: sourceLocator,
+                  });
+                case "DiscoveryRootNotFoundError":
+                  return new UpdateSourceRefreshError({
+                    reason: `Path not found: ${error.path}`,
+                    skillName,
+                    source: sourceLocator,
+                  });
+                case "SourceMaterializationFailedError":
+                  return new UpdateSourceRefreshError({
+                    reason: error.reason,
+                    skillName,
+                    source: sourceLocator,
+                  });
+                default: {
+                  const _exhaustive: never = error;
+
+                  return _exhaustive;
+                }
+              }
+            }),
+          );
+          const sourceContextKey = makeSourceContextKey(stagedSource.normalizedSource);
+          const existingSourceContext = sourceContextsByKey.get(sourceContextKey);
+
+          if (existingSourceContext !== undefined) {
+            return existingSourceContext;
+          }
+
+          const inventory = yield* skillCatalog
+            .discoverSourceSkills(stagedSource.selectionPath, stagedSource.normalizedSource)
+            .pipe(
               Effect.mapError((error) => {
                 switch (error._tag) {
                   case "PlatformError":
                     return new UpdateSourceRefreshError({
                       reason: error.reason.message,
-                      skillName,
-                      source: sourceLocator,
-                    });
-                  case "MissingHomeDirectoryError":
-                    return new UpdateSourceRefreshError({
-                      reason: error.message,
-                      skillName,
-                      source: sourceLocator,
-                    });
-                  case "InvalidSourceLocatorError":
-                    return new UpdateSourceRefreshError({
-                      reason: error.reason,
                       skillName,
                       source: sourceLocator,
                     });
@@ -743,9 +780,9 @@ export class DependencyPlanner extends Context.Service<
                       skillName,
                       source: sourceLocator,
                     });
-                  case "SourceMaterializationFailedError":
+                  case "SkillManifestInvalidError":
                     return new UpdateSourceRefreshError({
-                      reason: error.reason,
+                      reason: `Invalid manifest: ${error.manifestPath} (${error.reason})`,
                       skillName,
                       source: sourceLocator,
                     });
@@ -757,58 +794,17 @@ export class DependencyPlanner extends Context.Service<
                 }
               }),
             );
-            const sourceContextKey = makeSourceContextKey(stagedSource.normalizedSource);
-            const existingSourceContext = sourceContextsByKey.get(sourceContextKey);
+          const sourceContext: SourceContext = {
+            inventory,
+            stagedSource,
+          };
 
-            if (existingSourceContext !== undefined) {
-              return existingSourceContext;
-            }
+          sourceContextsByKey.set(sourceContextKey, sourceContext);
 
-            const inventory = yield* skillCatalog
-              .discoverSourceSkills(stagedSource.selectionPath, stagedSource.normalizedSource)
-              .pipe(
-                Effect.mapError((error) => {
-                  switch (error._tag) {
-                    case "PlatformError":
-                      return new UpdateSourceRefreshError({
-                        reason: error.reason.message,
-                        skillName,
-                        source: sourceLocator,
-                      });
-                    case "DiscoveryRootNotFoundError":
-                      return new UpdateSourceRefreshError({
-                        reason: `Path not found: ${error.path}`,
-                        skillName,
-                        source: sourceLocator,
-                      });
-                    case "SkillManifestInvalidError":
-                      return new UpdateSourceRefreshError({
-                        reason: `Invalid manifest: ${error.manifestPath} (${error.reason})`,
-                        skillName,
-                        source: sourceLocator,
-                      });
-                    default: {
-                      const _exhaustive: never = error;
+          return sourceContext;
+        });
 
-                      return _exhaustive;
-                    }
-                  }
-                }),
-              );
-            const sourceContext: SourceContext = {
-              inventory,
-              stagedSource,
-            };
-
-            sourceContextsByKey.set(sourceContextKey, sourceContext);
-
-            return sourceContext;
-          },
-        );
-
-        const loadDependencySourceContext = Effect.fn(
-          "DependencyPlanner.loadDependencySourceContext",
-        )(function* (
+        const loadDependencySourceContext = Effect.fnUntraced(function* (
           dependencyLocator: string,
           requiredBy: string,
         ): Effect.fn.Return<
@@ -853,7 +849,7 @@ export class DependencyPlanner extends Context.Service<
           return sourceContext;
         });
 
-        const visit = Effect.fn("DependencyPlanner.visitForUpdate")(function* (
+        const visit = Effect.fnUntraced(function* (
           skill: DiscoveredSkill,
           context: SkillVisitContext,
         ): Effect.fn.Return<

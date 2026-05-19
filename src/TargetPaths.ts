@@ -18,7 +18,7 @@ export class TargetPaths extends Context.Service<
       const path = yield* Path.Path;
       const runtimeDirectories = yield* RuntimeDirectories;
 
-      const resolve = Effect.fn("TargetPaths.resolve")(function* (
+      const resolve = Effect.fnUntraced(function* (
         input: ListWorkflowInput,
       ): Effect.fn.Return<ResolvedTarget, MissingHomeDirectoryError> {
         const directories = yield* runtimeDirectories.getDirectories();

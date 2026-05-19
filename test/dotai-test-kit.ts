@@ -7,9 +7,11 @@ import { pathToFileURL } from "node:url";
 import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
+import * as BunStdio from "@effect/platform-bun/BunStdio";
+import * as BunTerminal from "@effect/platform-bun/BunTerminal";
 import { Cause, Effect, Layer, Option, Queue, Stdio, Terminal } from "effect";
 
-import { makeMainLayer, RuntimeDirectories } from "../src/index";
+import { makeMainLayer, RuntimeDirectories, SkillSelection } from "../src/index";
 
 export type DotaiFixturePaths = ReturnType<typeof makeDotaiFixturePaths>;
 
@@ -48,6 +50,8 @@ export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
 );
 
+export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunTerminal.layer);
+
 export const bunCliTestLayer = Layer.mergeAll(bunCoreLayer, Stdio.layerTest({}));
 
 export const makeDotaiTestLayer = (
@@ -64,6 +68,21 @@ export const makeDotaiTestLayer = (
     }),
     options,
   ).pipe(Layer.provide(bunCoreLayer));
+
+export const makeDotaiCommandTestLayer = (
+  paths: {
+    readonly homeRoot: string;
+    readonly projectRoot: string;
+  },
+  options?: Parameters<typeof makeMainLayer>[1],
+) => {
+  const dotaiLayer = makeDotaiTestLayer(paths, options);
+
+  return Layer.mergeAll(
+    dotaiLayer,
+    SkillSelection.layer.pipe(Layer.provide(dotaiLayer), Layer.provide(bunCoreLayer)),
+  );
+};
 
 const makeUserInput = (options: {
   readonly keyName: string;
@@ -106,7 +125,8 @@ export const makePromptTerminalLayer = (
             output.push(text);
           }),
         readInput: Effect.succeed(queue),
-        readLine: Effect.die(new Error("Test terminal does not implement readLine.")),
+        readLine: Effect.fail(new Terminal.QuitError()),
+        rows: Effect.succeed(24),
       });
     }),
   );

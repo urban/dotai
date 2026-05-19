@@ -19,7 +19,7 @@ export class RuntimeDirectories extends Context.Service<
     RuntimeDirectories,
     Effect.sync(() =>
       RuntimeDirectories.of({
-        getDirectories: Effect.fn("RuntimeDirectories.getDirectories")(function* () {
+        getDirectories: Effect.fnUntraced(function* () {
           const homeDirectory = process.env.HOME ?? process.env.USERPROFILE;
 
           if (homeDirectory === undefined) {
@@ -41,9 +41,7 @@ export class RuntimeDirectories extends Context.Service<
     Layer.succeed(
       RuntimeDirectories,
       RuntimeDirectories.of({
-        getDirectories: Effect.fn("RuntimeDirectories.getDirectories")(function () {
-          return Effect.succeed(config);
-        }),
+        getDirectories: () => Effect.succeed(config),
       }),
     );
 }

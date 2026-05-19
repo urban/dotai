@@ -179,7 +179,7 @@ export class SkillCatalog extends Context.Service<
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
-      const parseDiscoveredSkill = Effect.fn("SkillCatalog.parseDiscoveredSkill")(function* (
+      const parseDiscoveredSkill = Effect.fnUntraced(function* (
         skillPath: string,
         source?: string,
       ): Effect.fn.Return<ParsedSkillDirectory, PlatformError | SkillManifestInvalidError> {
@@ -202,68 +202,10 @@ export class SkillCatalog extends Context.Service<
         };
       });
 
-      const discoverSkillDirectories = Effect.fn("SkillCatalog.discoverSkillDirectories")(
-        function* (
-          sourceRoot: string,
-          source?: string,
-        ): Effect.fn.Return<
-          ReadonlyArray<ParsedSkillDirectory>,
-          PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
-        > {
-          const sourceRootExists = yield* fileSystem.exists(sourceRoot);
-
-          if (!sourceRootExists) {
-            return yield* new DiscoveryRootNotFoundError({
-              path: sourceRoot,
-              source,
-            });
-          }
-
-          const sourceRootInfo = yield* fileSystem.stat(sourceRoot);
-
-          if (sourceRootInfo.type !== "Directory") {
-            return yield* new DiscoveryRootNotFoundError({
-              path: sourceRoot,
-              source,
-            });
-          }
-
-          const entries = yield* fileSystem.readDirectory(sourceRoot);
-          const discoveredSkills: Array<ParsedSkillDirectory> = [];
-
-          for (const entry of entries) {
-            const entryPath = path.join(sourceRoot, entry);
-            const info = yield* fileSystem.stat(entryPath);
-
-            if (info.type !== "Directory") {
-              continue;
-            }
-
-            const manifestPath = path.join(entryPath, "SKILL.md");
-            const hasManifest = yield* fileSystem.exists(manifestPath);
-
-            if (!hasManifest) {
-              continue;
-            }
-
-            discoveredSkills.push(yield* parseDiscoveredSkill(entryPath, source));
-          }
-
-          discoveredSkills.sort((left, right) => left.skillName.localeCompare(right.skillName));
-
-          return discoveredSkills;
-        },
-      );
-
-      const discoverSourceSkillDirectories = Effect.fn(
-        "SkillCatalog.discoverSourceSkillDirectories",
-      )(function* (
+      const ensureDiscoveryRootDirectory = Effect.fnUntraced(function* (
         sourceRoot: string,
-        source: string,
-      ): Effect.fn.Return<
-        ReadonlyArray<ParsedSkillDirectory>,
-        PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
-      > {
+        source?: string,
+      ): Effect.fn.Return<void, PlatformError | DiscoveryRootNotFoundError> {
         const sourceRootExists = yield* fileSystem.exists(sourceRoot);
 
         if (!sourceRootExists) {
@@ -281,6 +223,51 @@ export class SkillCatalog extends Context.Service<
             source,
           });
         }
+      });
+
+      const discoverSkillDirectories = Effect.fnUntraced(function* (
+        sourceRoot: string,
+        source?: string,
+      ): Effect.fn.Return<
+        ReadonlyArray<ParsedSkillDirectory>,
+        PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
+      > {
+        yield* ensureDiscoveryRootDirectory(sourceRoot, source);
+
+        const entries = yield* fileSystem.readDirectory(sourceRoot);
+        const discoveredSkills: Array<ParsedSkillDirectory> = [];
+
+        for (const entry of entries) {
+          const entryPath = path.join(sourceRoot, entry);
+          const info = yield* fileSystem.stat(entryPath);
+
+          if (info.type !== "Directory") {
+            continue;
+          }
+
+          const manifestPath = path.join(entryPath, "SKILL.md");
+          const hasManifest = yield* fileSystem.exists(manifestPath);
+
+          if (!hasManifest) {
+            continue;
+          }
+
+          discoveredSkills.push(yield* parseDiscoveredSkill(entryPath, source));
+        }
+
+        discoveredSkills.sort((left, right) => left.skillName.localeCompare(right.skillName));
+
+        return discoveredSkills;
+      });
+
+      const discoverSourceSkillDirectories = Effect.fnUntraced(function* (
+        sourceRoot: string,
+        source: string,
+      ): Effect.fn.Return<
+        ReadonlyArray<ParsedSkillDirectory>,
+        PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
+      > {
+        yield* ensureDiscoveryRootDirectory(sourceRoot, source);
 
         const discoveredByName = new Map<string, ParsedSkillDirectory>();
         const rootManifestPath = path.join(sourceRoot, "SKILL.md");
@@ -327,7 +314,7 @@ export class SkillCatalog extends Context.Service<
         );
       });
 
-      const listInstalledSkills = Effect.fn("SkillCatalog.listInstalledSkills")(function* (
+      const listInstalledSkills = Effect.fnUntraced(function* (
         skillsPath: string,
       ): Effect.fn.Return<
         ReadonlyArray<string>,
@@ -338,7 +325,7 @@ export class SkillCatalog extends Context.Service<
         return discoveredSkills.map((skill) => skill.skillName);
       });
 
-      const discoverInstalledSkills = Effect.fn("SkillCatalog.discoverInstalledSkills")(function* (
+      const discoverInstalledSkills = Effect.fnUntraced(function* (
         skillsPath: string,
       ): Effect.fn.Return<
         ReadonlyArray<InstalledSkill>,
@@ -360,7 +347,7 @@ export class SkillCatalog extends Context.Service<
         );
       });
 
-      const discoverSourceSkills = Effect.fn("SkillCatalog.discoverSourceSkills")(function* (
+      const discoverSourceSkills = Effect.fnUntraced(function* (
         sourceRoot: string,
         source: NormalizedSource,
       ): Effect.fn.Return<

@@ -12,11 +12,12 @@ import {
   runDotaiCli,
   SkillWorkflows,
 } from "../src/index";
-import { LockfileWriteError, MutationExecutionError } from "../src/dotai/domain";
-import * as BunServices from "@effect/platform-bun/BunServices";
-
+import { LockfileWriteError, MutationExecutionError } from "../src/domain";
 import {
   bunCliTestLayer,
+  bunCommandLayer,
+  bunCoreLayer,
+  makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   makePromptTerminalLayer,
@@ -143,7 +144,7 @@ describe("dotai skills update", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -253,10 +254,13 @@ describe("dotai skills update", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        bunCliTestLayer,
-        makeDotaiTestLayer(fixturePaths),
-        makePromptTerminalLayer([promptInput.down(), promptInput.enter()], terminalOutput),
+      makeDotaiCommandTestLayer(fixturePaths).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            bunCliTestLayer,
+            makePromptTerminalLayer([promptInput.down(), promptInput.enter()], terminalOutput),
+          ),
+        ),
       ),
     );
 
@@ -480,7 +484,7 @@ describe("dotai skills update", () => {
               : mutationExecutor.installSkill(target, skill),
         });
       }),
-    ).pipe(Layer.provide(MutationExecutor.layer), Layer.provide(BunServices.layer));
+    ).pipe(Layer.provide(MutationExecutor.layer), Layer.provide(bunCoreLayer));
 
     const failingRuntime = ManagedRuntime.make(
       makeDotaiTestLayer(fixturePaths, {

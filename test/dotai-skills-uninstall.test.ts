@@ -12,12 +12,12 @@ import {
   runDotaiCli,
   SkillWorkflows,
 } from "../src/index";
-import type { DotaiLockfile, ResolvedTarget } from "../src/dotai/domain";
-import { LockfileWriteError, MutationExecutionError } from "../src/dotai/domain";
-import * as BunServices from "@effect/platform-bun/BunServices";
-
+import type { DotaiLockfile, ResolvedTarget } from "../src/domain";
+import { LockfileWriteError, MutationExecutionError } from "../src/domain";
 import {
   bunCliTestLayer,
+  bunCommandLayer,
+  makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   makePromptTerminalLayer,
@@ -45,7 +45,7 @@ describe("dotai skills uninstall", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -123,7 +123,7 @@ describe("dotai skills uninstall", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(BunServices.layer, makeDotaiTestLayer(fixturePaths)),
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
     );
 
     await runtime.runPromise(
@@ -190,10 +190,13 @@ describe("dotai skills uninstall", () => {
     });
 
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        bunCliTestLayer,
-        makeDotaiTestLayer(fixturePaths),
-        makePromptTerminalLayer([promptInput.enter()], terminalOutput),
+      makeDotaiCommandTestLayer(fixturePaths).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            bunCliTestLayer,
+            makePromptTerminalLayer([promptInput.enter()], terminalOutput),
+          ),
+        ),
       ),
     );
 
