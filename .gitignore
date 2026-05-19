@@ -39,4 +39,4 @@ test-results/
 /.sandbox/
 
 # Repos for AI reference
-/.repos/
+/.dotai/

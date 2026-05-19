@@ -9,9 +9,11 @@ import type { BunServices as BunServicesContext } from "@effect/platform-bun/Bun
 
 import { LockfileStore } from "./LockfileStore";
 import { MutationExecutor } from "./MutationExecutor";
+import { Repos } from "./Repos";
 import { SkillCatalog } from "./SkillCatalog";
 import { SkillSelection } from "./SkillSelection";
-import { MainLayer, SkillWorkflows } from "./SkillWorkflows";
+import { MainLayer } from "./MainLayer";
+import { SkillWorkflows } from "./SkillWorkflows";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
 import { commandRoot } from "./commands/root";
@@ -20,6 +22,7 @@ import { cliVersion } from "./shared/cli";
 export type AppServices =
   | LockfileStore
   | MutationExecutor
+  | Repos
   | SkillCatalog
   | SkillSelection
   | SkillWorkflows

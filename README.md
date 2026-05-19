@@ -67,6 +67,16 @@ dotai skills uninstall alpha
 dotai skills list --global
 ```
 
+For managed reference repositories:
+
+```sh
+dotai repos init
+dotai repos add https://github.com/effect-ts/effect.git effect
+dotai repos list
+dotai repos update
+dotai repos link effect
+```
+
 If `install`, `update`, or `uninstall` is run without a skill name, `dotai` prompts for a selection.
 
 Supported source locators include:
@@ -82,8 +92,10 @@ Git must be available for git-backed sources.
 ## Files it manages
 
 - local skills: `.agents/skills/`
+- local reference repo links: `.dotai/repos/`
 - local lock file: `dotai-lock.json`
 - global skills: `~/.agents/skills/`
+- global managed reference repos: `~/.dotai/repos/`
 - global lock file: `~/.agents/.dotai-lock.json`
 
 ## Development

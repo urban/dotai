@@ -33,7 +33,7 @@ import {
 } from "./domain";
 import { DependencyPlanner } from "./DependencyPlanner";
 import { LockfileStore } from "./LockfileStore";
-import { MissingHomeDirectoryError, RuntimeDirectories } from "./RuntimeDirectories";
+import { MissingHomeDirectoryError } from "./RuntimeDirectories";
 import { SkillCatalog } from "./SkillCatalog";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
@@ -592,34 +592,3 @@ export class SkillWorkflows extends Context.Service<
     }),
   );
 }
-
-export interface MainLayerOptions {
-  readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
-  readonly mutationExecutorLayer?: Layer.Layer<MutationExecutor, never>;
-}
-
-const makeServiceLayer = (
-  runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
-  options?: MainLayerOptions,
-) => {
-  const baseLayer = Layer.mergeAll(
-    TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
-    SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
-    SkillCatalog.layer,
-    options?.mutationExecutorLayer ?? MutationExecutor.layer,
-    options?.lockfileStoreLayer ?? LockfileStore.layer,
-  );
-
-  return Layer.mergeAll(baseLayer, DependencyPlanner.layer.pipe(Layer.provide(baseLayer)));
-};
-
-export const makeMainLayer = (
-  runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
-  options?: MainLayerOptions,
-) => {
-  const serviceLayer = makeServiceLayer(runtimeDirectoriesLayer, options);
-
-  return Layer.mergeAll(serviceLayer, SkillWorkflows.layer.pipe(Layer.provide(serviceLayer)));
-};
-
-export const MainLayer = makeMainLayer(RuntimeDirectories.layer);
