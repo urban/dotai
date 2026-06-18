@@ -1,16 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 
-import { deriveManagedRepoName, Repos, runDotaiCli } from "../src/index";
+import { deriveManagedRepoName, Repos, runDotaiCli, WorkIndicator } from "../src/index";
 import {
+  bunCliTestLayer,
   bunCommandLayer,
   createBareGitSkillSource,
   initializeGitRepository,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
+  makePromptTerminalLayer,
   writeSkillFixture,
 } from "./dotai-test-kit";
 
@@ -134,6 +137,45 @@ describe("dotai repos", () => {
     expect(readFileSync(gitignorePath, "utf8")).toContain("/.dotai/repos/");
   });
 
+  it("reports successful repo updates in the final summary", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-update-");
+    const reposRoot = join(fixturePaths.homeRoot, ".dotai", "repos");
+    const sourceUrl = createBareGitSkillSource(
+      fixturePaths.fixtureRoot,
+      "updatable-source",
+      (workingTreePath) => {
+        writeSkillFixture(workingTreePath, ".", {
+          description: "Updatable source fixture",
+          name: "updatable-source",
+        });
+      },
+    );
+    const managedRepoName = basename(new URL(sourceUrl).pathname, ".git");
+    const managedRepoPath = join(reposRoot, managedRepoName);
+    const updateWorktreePath = join(fixturePaths.fixtureRoot, "remote-update-worktree");
+
+    mkdirSync(reposRoot, { recursive: true });
+    execFileSync("git", ["clone", sourceUrl, managedRepoPath], { stdio: "ignore" });
+    execFileSync("git", ["clone", sourceUrl, updateWorktreePath], { stdio: "ignore" });
+    execFileSync("git", ["-C", updateWorktreePath, "config", "user.email", "dotai@example.com"]);
+    execFileSync("git", ["-C", updateWorktreePath, "config", "user.name", "dotai"]);
+    writeFileSync(join(updateWorktreePath, "UPDATE.md"), "remote update\n");
+    execFileSync("git", ["-C", updateWorktreePath, "add", "."]);
+    execFileSync("git", ["-C", updateWorktreePath, "commit", "-m", "remote update"]);
+    execFileSync("git", ["-C", updateWorktreePath, "push", "origin", "HEAD"]);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "update"])),
+      "log",
+    );
+
+    expect(rendered).toContain(`ok ${managedRepoName}`);
+  });
+
   it("reports update skips for repos that cannot fast-forward from a remote", async () => {
     const fixturePaths = makeDotaiFixturePaths("dotai-repos-update-");
     const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "local-only");
@@ -152,5 +194,39 @@ describe("dotai repos", () => {
     );
 
     expect(rendered).toContain("SKIP local-only (not ff or no remote)");
+  });
+
+  it("shows per-repository update progress before rendering the final summary", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-update-");
+    const terminalOutput: Array<string> = [];
+
+    for (const repoName of ["alpha", "beta"]) {
+      const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", repoName);
+
+      mkdirSync(managedRepoPath, { recursive: true });
+      writeFileSync(join(managedRepoPath, "README.md"), `# ${repoName}\n`);
+      initializeGitRepository(managedRepoPath);
+    }
+
+    const runtime = ManagedRuntime.make(
+      makeDotaiTestLayer(fixturePaths, {
+        workIndicatorLayer: WorkIndicator.layer,
+      }).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer([], terminalOutput)),
+        ),
+      ),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "update"])),
+      "log",
+    );
+
+    expect(terminalOutput).toContain("\r⠋ Updating alpha...");
+    expect(terminalOutput).toContain("\r⠋ Updating beta...");
+    expect(terminalOutput.filter((text) => text === "\r\u001B[2K\r")).toHaveLength(2);
+    expect(rendered).toContain("SKIP alpha (not ff or no remote)");
+    expect(rendered).toContain("SKIP beta (not ff or no remote)");
   });
 });

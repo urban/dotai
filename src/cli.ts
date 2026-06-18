@@ -16,6 +16,7 @@ import { MainLayer } from "./MainLayer";
 import { SkillWorkflows } from "./SkillWorkflows";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
+import { WorkIndicator } from "./WorkIndicator";
 import { commandRoot } from "./commands/root";
 import { cliVersion } from "./shared/cli";
 
@@ -27,7 +28,8 @@ export type AppServices =
   | SkillSelection
   | SkillWorkflows
   | SourceWorkspace
-  | TargetPaths;
+  | TargetPaths
+  | WorkIndicator;
 
 export const AppLive: Layer.Layer<AppServices, never, BunServicesContext> = Layer.mergeAll(
   MainLayer,

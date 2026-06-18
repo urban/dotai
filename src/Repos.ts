@@ -6,6 +6,7 @@ import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import { MissingHomeDirectoryError, RuntimeDirectories } from "./RuntimeDirectories";
+import { WorkIndicator } from "./WorkIndicator";
 
 export const reposAgentsGuidance = [
   "## External Libraries",
@@ -175,6 +176,7 @@ export class Repos extends Context.Service<
       const path = yield* Path.Path;
       const runtimeDirectories = yield* RuntimeDirectories;
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const workIndicator = yield* WorkIndicator;
 
       const getReposPath = Effect.fnUntraced(function* (): Effect.fn.Return<
         string,
@@ -300,11 +302,12 @@ export class Repos extends Context.Service<
         return yield* Effect.forEach(names, (name) =>
           Effect.gen(function* () {
             const repoPath = path.join(reposPath, name);
-            const exitCode = yield* runGit(
-              ["-C", repoPath, "pull", "--ff-only", "--quiet"],
-              reposPath,
-              "Ignore",
-            ).pipe(Effect.catchTag("PlatformError", () => Effect.succeed(1)));
+            const exitCode = yield* workIndicator.applyIndicator(
+              runGit(["-C", repoPath, "pull", "--ff-only", "--quiet"], reposPath, "Ignore").pipe(
+                Effect.catchTag("PlatformError", () => Effect.succeed(1)),
+              ),
+              `Updating ${name}...`,
+            );
 
             return {
               name,

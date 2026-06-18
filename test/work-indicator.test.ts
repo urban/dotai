@@ -1,0 +1,87 @@
+import * as Terminal from "effect/Terminal";
+import { Effect, Layer } from "effect";
+import { describe, expect, it } from "@effect/vitest";
+
+import { WorkIndicator } from "../src/index";
+
+const makeTestTerminal = (writes: Array<string>): Terminal.Terminal =>
+  Terminal.make({
+    columns: Effect.succeed(80),
+    display: (text) =>
+      Effect.sync(() => {
+        writes.push(text);
+      }),
+    readInput: Effect.never,
+    readLine: Effect.never,
+    rows: Effect.succeed(24),
+  });
+
+const runWithWrites = <A, E>(
+  writes: Array<string>,
+  effect: Effect.Effect<A, E, WorkIndicator>,
+): Effect.Effect<A, E> =>
+  effect.pipe(
+    Effect.provide(
+      WorkIndicator.layer.pipe(
+        Layer.provide(Layer.succeed(Terminal.Terminal, makeTestTerminal(writes))),
+      ),
+    ),
+  );
+
+describe("WorkIndicator", () => {
+  it.effect("shows and clears a spinner with the default label while an effect runs", () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = [];
+      const result = yield* runWithWrites(
+        writes,
+        Effect.gen(function* () {
+          const workIndicator = yield* WorkIndicator;
+
+          return yield* workIndicator.applyIndicator(Effect.succeed("done"));
+        }),
+      );
+
+      expect(result).toBe("done");
+      expect(writes).toEqual(["\r⠋ Working...", "\r\u001B[2K\r"]);
+    }),
+  );
+
+  it.effect("shows and clears a spinner with a custom label while an effect runs", () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = [];
+      const result = yield* runWithWrites(
+        writes,
+        Effect.gen(function* () {
+          const workIndicator = yield* WorkIndicator;
+
+          return yield* workIndicator.applyIndicator(Effect.succeed("done"), "Thinking...");
+        }),
+      );
+
+      expect(result).toBe("done");
+      expect(writes).toEqual(["\r⠋ Thinking...", "\r\u001B[2K\r"]);
+    }),
+  );
+
+  it.effect("clears the spinner when the wrapped effect fails", () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = [];
+      const result = yield* runWithWrites(
+        writes,
+        Effect.gen(function* () {
+          const workIndicator = yield* WorkIndicator;
+
+          return yield* workIndicator.applyIndicator(Effect.fail("boom"), "Failing...").pipe(
+            Effect.match({
+              onFailure: (error) => `failed: ${error}`,
+              onSuccess: () => "unexpected success",
+            }),
+          );
+        }),
+      );
+
+      expect(result).toBe("failed: boom");
+      expect(writes).toEqual(["\r⠋ Failing...", "\r\u001B[2K\r"]);
+    }),
+  );
+});

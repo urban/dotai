@@ -9,6 +9,7 @@ export { MainLayer, makeMainLayer } from "./MainLayer";
 export { SkillWorkflows } from "./SkillWorkflows";
 export { SourceWorkspace } from "./SourceWorkspace";
 export { TargetPaths } from "./TargetPaths";
+export { WorkIndicator, SPINNER_FRAMES } from "./WorkIndicator";
 export { commandRoot as dotaiCommand, runDotaiCli } from "./commands/root";
 export { commandRepos } from "./commands/repos";
 export { skillsRootCommand } from "./commands/skills";

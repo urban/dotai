@@ -13,6 +13,8 @@ import { Cause, Effect, Layer, Option, Queue, Stdio, Terminal } from "effect";
 
 import { makeMainLayer, RuntimeDirectories, SkillSelection } from "../src/index";
 
+import type { MainLayerOptions } from "../src/MainLayer";
+
 export type DotaiFixturePaths = ReturnType<typeof makeDotaiFixturePaths>;
 
 export const makeDotaiFixturePaths = (prefix: string) => {
@@ -54,12 +56,12 @@ export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunT
 
 export const bunCliTestLayer = Layer.mergeAll(bunCoreLayer, Stdio.layerTest({}));
 
-export const makeDotaiTestLayer = (
+export const makeDotaiTestLayer = <WorkIndicatorRequirements = never>(
   paths: {
     readonly homeRoot: string;
     readonly projectRoot: string;
   },
-  options?: Parameters<typeof makeMainLayer>[1],
+  options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) =>
   makeMainLayer(
     RuntimeDirectories.layerForPaths({
@@ -69,12 +71,12 @@ export const makeDotaiTestLayer = (
     options,
   ).pipe(Layer.provide(bunCoreLayer));
 
-export const makeDotaiCommandTestLayer = (
+export const makeDotaiCommandTestLayer = <WorkIndicatorRequirements = never>(
   paths: {
     readonly homeRoot: string;
     readonly projectRoot: string;
   },
-  options?: Parameters<typeof makeMainLayer>[1],
+  options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) => {
   const dotaiLayer = makeDotaiTestLayer(paths, options);
 

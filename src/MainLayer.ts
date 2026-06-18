@@ -9,6 +9,7 @@ import { SkillCatalog } from "./SkillCatalog";
 import { SkillWorkflows } from "./SkillWorkflows";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
+import { WorkIndicator } from "./WorkIndicator";
 
 export type MainLayerServices =
   | DependencyPlanner
@@ -18,39 +19,46 @@ export type MainLayerServices =
   | SkillCatalog
   | SkillWorkflows
   | SourceWorkspace
-  | TargetPaths;
+  | TargetPaths
+  | WorkIndicator;
 
-export interface MainLayerOptions {
+export interface MainLayerOptions<WorkIndicatorRequirements = never> {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
   readonly mutationExecutorLayer?: Layer.Layer<MutationExecutor, never>;
+  readonly workIndicatorLayer?: Layer.Layer<WorkIndicator, never, WorkIndicatorRequirements>;
 }
 
-const makeServiceLayer = (
+const makeServiceLayer = <WorkIndicatorRequirements = never>(
   runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
-  options?: MainLayerOptions,
+  options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) => {
+  const workIndicatorLayer = options?.workIndicatorLayer ?? WorkIndicator.layerNoop;
+  const reposDependencyLayer = Layer.mergeAll(runtimeDirectoriesLayer, workIndicatorLayer);
   const baseLayer = Layer.mergeAll(
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SkillCatalog.layer,
     options?.mutationExecutorLayer ?? MutationExecutor.layer,
     options?.lockfileStoreLayer ?? LockfileStore.layer,
-    Repos.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
+    workIndicatorLayer,
+    Repos.layer.pipe(Layer.provide(reposDependencyLayer)),
   );
 
   return Layer.mergeAll(baseLayer, DependencyPlanner.layer.pipe(Layer.provide(baseLayer)));
 };
 
-export const makeMainLayer = (
+export const makeMainLayer = <WorkIndicatorRequirements = never>(
   runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
-  options?: MainLayerOptions,
+  options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) => {
   const serviceLayer = makeServiceLayer(runtimeDirectoriesLayer, options);
 
   return Layer.mergeAll(serviceLayer, SkillWorkflows.layer.pipe(Layer.provide(serviceLayer)));
 };
 
-const mainLayer = makeMainLayer(RuntimeDirectories.layer);
+const mainLayer = makeMainLayer(RuntimeDirectories.layer, {
+  workIndicatorLayer: WorkIndicator.layer,
+});
 
 export const MainLayer: Layer.Layer<
   MainLayerServices,
