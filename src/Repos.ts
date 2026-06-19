@@ -219,7 +219,7 @@ export class Repos extends Context.Service<
         reposPath: string,
       ): Effect.fn.Return<ReadonlyArray<string>, PlatformError> {
         const entries = yield* fileSystem.readDirectory(reposPath);
-        const sortedEntries = [...entries].sort();
+        const sortedEntries = [...entries].sort().filter((entry) => entry !== ".DS_Store");
         const repoNames = yield* Effect.forEach(sortedEntries, (entry) =>
           Effect.gen(function* () {
             const entryPath = path.join(reposPath, entry);

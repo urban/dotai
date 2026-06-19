@@ -68,6 +68,7 @@ describe("dotai repos", () => {
     mkdirSync(join(reposRoot, "alpha", ".git"), { recursive: true });
     mkdirSync(join(reposRoot, "beta", ".git"), { recursive: true });
     mkdirSync(join(reposRoot, "not-git"), { recursive: true });
+    writeFileSync(join(reposRoot, ".DS_Store"), "metadata\n");
 
     const runtime = ManagedRuntime.make(
       Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
@@ -194,6 +195,38 @@ describe("dotai repos", () => {
     );
 
     expect(rendered).toContain("SKIP local-only (not ff or no remote)");
+  });
+
+  it("ignores macOS .DS_Store directories when updating repos", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-update-");
+    const reposRoot = join(fixturePaths.homeRoot, ".dotai", "repos");
+    const managedRepoPath = join(reposRoot, "alpha");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+    writeFileSync(join(managedRepoPath, "README.md"), "# alpha\n");
+    initializeGitRepository(managedRepoPath);
+    mkdirSync(join(reposRoot, ".DS_Store", ".git"), { recursive: true });
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const repos = yield* Repos;
+        const result = yield* repos.list();
+
+        expect(result).toEqual(["alpha"]);
+      }),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "update"])),
+      "log",
+    );
+
+    expect(rendered).toContain("SKIP alpha (not ff or no remote)");
+    expect(rendered).not.toContain(".DS_Store");
   });
 
   it("shows per-repository update progress before rendering the final summary", async () => {
