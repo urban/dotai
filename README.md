@@ -76,7 +76,14 @@ dotai repos list
 dotai repos update
 dotai repos link effect
 dotai repos unlink effect
+dotai repos delete effect
+dotai repos delete effect --force
 ```
+
+`repos delete` removes a managed global checkout after verifying that its Git working tree is
+clean. Use `--force` to remove a dirty checkout or one whose Git status cannot be determined. The
+command also cleans up registered project links that still target the checkout and warns about any
+links that require manual removal.
 
 If `install`, `update`, or `uninstall` is run without a skill name, `dotai` prompts for a selection.
 

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -441,6 +442,210 @@ describe("dotai repos", () => {
 
     expect(unlinkError).toContain(`${unlinkRegistryPath} is malformed`);
     expect(lstatSync(localRepoPath).isSymbolicLink()).toBe(true);
+  });
+
+  it("deletes a clean managed checkout and only its registered matching links", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-delete-clean-");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+    const matchingLink = join(fixturePaths.fixtureRoot, "matching", "effect");
+    const repointedLink = join(fixturePaths.fixtureRoot, "repointed", "effect");
+    const missingLink = join(fixturePaths.fixtureRoot, "missing", "effect");
+    const alternateTarget = join(fixturePaths.fixtureRoot, "alternate-target");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+    writeFileSync(join(managedRepoPath, "README.md"), "managed\n");
+    initializeGitRepository(managedRepoPath);
+    mkdirSync(join(fixturePaths.fixtureRoot, "matching"));
+    mkdirSync(join(fixturePaths.fixtureRoot, "repointed"));
+    mkdirSync(alternateTarget);
+    symlinkSync(managedRepoPath, matchingLink);
+    symlinkSync(alternateTarget, repointedLink);
+    writeFileSync(
+      registryPath,
+      `{"version":1,"links":{"effect":["${matchingLink}","${missingLink}","${repointedLink}"]}}\n`,
+    );
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect"])),
+      "log",
+    );
+
+    expect(rendered).toContain(`deleted ${managedRepoPath}`);
+    expect(existsSync(managedRepoPath)).toBe(false);
+    expect(existsSync(matchingLink)).toBe(false);
+    expect(lstatSync(repointedLink).isSymbolicLink()).toBe(true);
+    expect(existsSync(alternateTarget)).toBe(true);
+    expect(existsSync(missingLink)).toBe(false);
+    expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+  });
+
+  it("refuses dirty managed checkouts, including untracked files", async () => {
+    for (const dirtyKind of ["Tracked", "Untracked"]) {
+      const fixturePaths = makeDotaiFixturePaths(
+        `dotai-repos-delete-dirty-${dirtyKind.toLowerCase()}-`,
+      );
+      const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+
+      mkdirSync(managedRepoPath, { recursive: true });
+      writeFileSync(join(managedRepoPath, "README.md"), "managed\n");
+      initializeGitRepository(managedRepoPath);
+      writeFileSync(
+        join(managedRepoPath, dirtyKind === "Tracked" ? "README.md" : "untracked.txt"),
+        "dirty\n",
+      );
+
+      const runtime = ManagedRuntime.make(
+        Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+      );
+      const rendered = await captureConsole(
+        () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect"])),
+        "error",
+      );
+
+      expect(rendered).toContain("has uncommitted changes; use --force to delete it");
+      expect(existsSync(managedRepoPath)).toBe(true);
+    }
+  });
+
+  it("requires force when Git status is unavailable and force deletes either case", async () => {
+    for (const checkoutKind of ["Dirty", "Unavailable"]) {
+      const fixturePaths = makeDotaiFixturePaths(
+        `dotai-repos-delete-force-${checkoutKind.toLowerCase()}-`,
+      );
+      const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+
+      mkdirSync(join(managedRepoPath, ".git"), { recursive: true });
+
+      if (checkoutKind === "Dirty") {
+        writeFileSync(join(managedRepoPath, "README.md"), "managed\n");
+        initializeGitRepository(managedRepoPath);
+        writeFileSync(join(managedRepoPath, "untracked.txt"), "dirty\n");
+      } else {
+        const runtime = ManagedRuntime.make(
+          Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+        );
+        const rendered = await captureConsole(
+          () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect"])),
+          "error",
+        );
+
+        expect(rendered).toContain("could not determine Git status");
+        expect(existsSync(managedRepoPath)).toBe(true);
+      }
+
+      const runtime = ManagedRuntime.make(
+        Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+      );
+
+      await runtime.runPromise(runDotaiCli(["repos", "delete", "effect", "--force"]));
+
+      expect(existsSync(managedRepoPath)).toBe(false);
+    }
+  });
+
+  it("refuses invalid names and non-managed targets even with force", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-delete-invalid-");
+    const reposPath = join(fixturePaths.homeRoot, ".dotai", "repos");
+    const directoryWithoutGit = join(reposPath, "directory");
+    const regularFile = join(reposPath, "file");
+    const externalRepo = join(fixturePaths.fixtureRoot, "external");
+    const linkedRepo = join(reposPath, "linked");
+
+    mkdirSync(directoryWithoutGit, { recursive: true });
+    writeFileSync(regularFile, "not a checkout\n");
+    mkdirSync(externalRepo);
+    writeFileSync(join(externalRepo, "README.md"), "external\n");
+    initializeGitRepository(externalRepo);
+    symlinkSync(externalRepo, linkedRepo);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    for (const repoName of ["directory", "file", "linked"]) {
+      const rendered = await captureConsole(
+        () => runtime.runPromise(runDotaiCli(["repos", "delete", repoName, "--force"])),
+        "error",
+      );
+
+      expect(rendered).toContain("is not a managed Git checkout");
+    }
+
+    const invalidNameError = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "delete", "../external", "--force"])),
+      "error",
+    );
+    const missingError = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "delete", "missing", "--force"])),
+      "error",
+    );
+
+    expect(invalidNameError).toContain("repo name must be a single directory name");
+    expect(missingError).toContain(`${join(reposPath, "missing")} does not exist`);
+    expect(existsSync(directoryWithoutGit)).toBe(true);
+    expect(readFileSync(regularFile, "utf8")).toBe("not a checkout\n");
+    expect(lstatSync(linkedRepo).isSymbolicLink()).toBe(true);
+    expect(existsSync(externalRepo)).toBe(true);
+  });
+
+  it("blocks deletion before mutation when the link registry is malformed", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-delete-malformed-");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(join(managedRepoPath, ".git"), { recursive: true });
+    writeFileSync(registryPath, "not json\n");
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect", "--force"])),
+      "error",
+    );
+
+    expect(rendered).toContain(`${registryPath} is malformed`);
+    expect(existsSync(managedRepoPath)).toBe(true);
+    expect(readFileSync(registryPath, "utf8")).toBe("not json\n");
+  });
+
+  it("warns about failed registered-link cleanup without blocking deletion", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-delete-warning-");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+    const linkParent = join(fixturePaths.fixtureRoot, "read-only-project");
+    const linkPath = join(linkParent, "effect");
+
+    mkdirSync(join(managedRepoPath, ".git"), { recursive: true });
+    mkdirSync(linkParent);
+    symlinkSync(managedRepoPath, linkPath);
+    writeFileSync(registryPath, `{"version":1,"links":{"effect":["${linkPath}"]}}\n`);
+    chmodSync(linkParent, 0o500);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    try {
+      const rendered = await captureConsole(
+        () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect", "--force"])),
+        "log",
+      );
+
+      expect(rendered).toContain(`deleted ${managedRepoPath}`);
+      expect(rendered).toContain(
+        `warning: could not remove registered link ${linkPath}; remove it manually`,
+      );
+      expect(existsSync(managedRepoPath)).toBe(false);
+      expect(lstatSync(linkPath).isSymbolicLink()).toBe(true);
+      expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+    } finally {
+      chmodSync(linkParent, 0o700);
+    }
   });
 
   it("blocks link mutation when registry state is unreadable", async () => {

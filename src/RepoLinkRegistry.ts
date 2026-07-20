@@ -75,6 +75,15 @@ export class RepoLinkRegistry extends Context.Service<
       | RepoLinkRegistryParseError
       | RepoLinkRegistryWriteError
     >;
+    readonly removeAll: (
+      repoName: string,
+    ) => Effect.Effect<
+      void,
+      | PlatformError
+      | MissingHomeDirectoryError
+      | RepoLinkRegistryParseError
+      | RepoLinkRegistryWriteError
+    >;
     readonly unregister: (
       repoName: string,
       absoluteLinkPath: string,
@@ -235,12 +244,36 @@ export class RepoLinkRegistry extends Context.Service<
         });
       });
 
+      const removeAll = Effect.fnUntraced(function* (
+        repoName: string,
+      ): Effect.fn.Return<
+        void,
+        | PlatformError
+        | MissingHomeDirectoryError
+        | RepoLinkRegistryParseError
+        | RepoLinkRegistryWriteError
+      > {
+        const registry = yield* read();
+
+        if (getOwnRegisteredPaths(registry.links, repoName) === undefined) {
+          return;
+        }
+
+        yield* write({
+          version: 1,
+          links: Object.fromEntries(
+            Object.entries(registry.links).filter(([name]) => name !== repoName),
+          ),
+        });
+      });
+
       return RepoLinkRegistry.of({
         lookup: (repoName) =>
           read().pipe(
             Effect.map((registry) => getOwnRegisteredPaths(registry.links, repoName) ?? []),
           ),
         register,
+        removeAll,
         unregister,
         validate: () => read().pipe(Effect.asVoid),
       });

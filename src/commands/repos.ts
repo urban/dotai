@@ -1,5 +1,5 @@
 import { Console, Effect, Option } from "effect";
-import { Argument, Command } from "effect/unstable/cli";
+import { Argument, Command, Flag } from "effect/unstable/cli";
 
 import { Repos } from "../Repos";
 import { renderPlatformFailureReason } from "../shared/cli";
@@ -13,6 +13,9 @@ type LocalRepoAlreadyExistsError = import("../Repos").LocalRepoAlreadyExistsErro
 type LocalRepoAlreadyLinkedElsewhereError = import("../Repos").LocalRepoAlreadyLinkedElsewhereError;
 type LocalReposPathNotDirectoryError = import("../Repos").LocalReposPathNotDirectoryError;
 type ManagedRepoNotFoundError = import("../Repos").ManagedRepoNotFoundError;
+type ManagedRepoInvalidTargetError = import("../Repos").ManagedRepoInvalidTargetError;
+type ManagedRepoDirtyError = import("../Repos").ManagedRepoDirtyError;
+type ManagedRepoStatusUnavailableError = import("../Repos").ManagedRepoStatusUnavailableError;
 type ReposDirectoryMissingError = import("../Repos").ReposDirectoryMissingError;
 type MissingHomeDirectoryError = import("../RuntimeDirectories").MissingHomeDirectoryError;
 
@@ -22,6 +25,9 @@ type ReposCommandError =
   | ReposDirectoryMissingError
   | InvalidManagedRepoNameError
   | ManagedRepoNotFoundError
+  | ManagedRepoInvalidTargetError
+  | ManagedRepoDirtyError
+  | ManagedRepoStatusUnavailableError
   | LocalReposPathNotDirectoryError
   | LocalRepoAlreadyLinkedElsewhereError
   | LocalRepoAlreadyExistsError
@@ -41,6 +47,12 @@ const renderReposError = (error: ReposCommandError): string => {
       return "error: repo name must be a single directory name";
     case "ManagedRepoNotFoundError":
       return `error: ${error.path} does not exist`;
+    case "ManagedRepoInvalidTargetError":
+      return `error: ${error.path} is not a managed Git checkout`;
+    case "ManagedRepoDirtyError":
+      return `error: ${error.path} has uncommitted changes; use --force to delete it`;
+    case "ManagedRepoStatusUnavailableError":
+      return `error: could not determine Git status for ${error.path}; use --force to delete it`;
     case "LocalReposPathNotDirectoryError":
       return `error: ${error.path} exists and is not a directory`;
     case "LocalRepoAlreadyLinkedElsewhereError":
@@ -179,6 +191,31 @@ const unlinkCommand = Command.make(
   }),
 );
 
+const deleteCommand = Command.make(
+  "delete",
+  {
+    force: Flag.boolean("force"),
+    repoName: Argument.string("repo"),
+  },
+  Effect.fnUntraced(function* (input) {
+    const repos = yield* Repos;
+
+    yield* Effect.matchEffect(repos.delete(input), {
+      onFailure: (error) => Console.error(renderReposError(error)),
+      onSuccess: (result) =>
+        Console.log(
+          [
+            result.message,
+            ...result.failedLinkPaths.map(
+              (failedPath) =>
+                `warning: could not remove registered link ${failedPath}; remove it manually`,
+            ),
+          ].join("\n"),
+        ),
+    });
+  }),
+);
+
 export const commandRepos = Command.make("repos").pipe(
   Command.withSubcommands([
     initCommand,
@@ -187,5 +224,6 @@ export const commandRepos = Command.make("repos").pipe(
     addCommand,
     linkCommand,
     unlinkCommand,
+    deleteCommand,
   ]),
 );

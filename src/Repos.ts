@@ -1,6 +1,6 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
@@ -78,6 +78,27 @@ export class GitCommandFailedError extends Schema.TaggedErrorClass<GitCommandFai
   },
 ) {}
 
+export class ManagedRepoInvalidTargetError extends Schema.TaggedErrorClass<ManagedRepoInvalidTargetError>()(
+  "ManagedRepoInvalidTargetError",
+  {
+    path: Schema.String,
+  },
+) {}
+
+export class ManagedRepoDirtyError extends Schema.TaggedErrorClass<ManagedRepoDirtyError>()(
+  "ManagedRepoDirtyError",
+  {
+    path: Schema.String,
+  },
+) {}
+
+export class ManagedRepoStatusUnavailableError extends Schema.TaggedErrorClass<ManagedRepoStatusUnavailableError>()(
+  "ManagedRepoStatusUnavailableError",
+  {
+    path: Schema.String,
+  },
+) {}
+
 export interface ReposAddInput {
   readonly directoryName: Option.Option<string>;
   readonly repository: string;
@@ -88,6 +109,11 @@ export interface ReposLinkInput {
 }
 
 export interface ReposUnlinkInput {
+  readonly repoName: string;
+}
+
+export interface ReposDeleteInput {
+  readonly force: boolean;
   readonly repoName: string;
 }
 
@@ -113,6 +139,11 @@ export interface ReposLinkResult {
 }
 
 export interface ReposUnlinkResult {
+  readonly message: string;
+}
+
+export interface ReposDeleteResult {
+  readonly failedLinkPaths: ReadonlyArray<string>;
   readonly message: string;
 }
 
@@ -159,6 +190,20 @@ export class Repos extends Context.Service<
       | GitCommandFailedError
     >;
     readonly init: () => Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError>;
+    readonly delete: (
+      input: ReposDeleteInput,
+    ) => Effect.Effect<
+      ReposDeleteResult,
+      | PlatformError
+      | MissingHomeDirectoryError
+      | InvalidManagedRepoNameError
+      | ManagedRepoNotFoundError
+      | ManagedRepoInvalidTargetError
+      | ManagedRepoDirtyError
+      | ManagedRepoStatusUnavailableError
+      | RepoLinkRegistryParseError
+      | RepoLinkRegistryWriteError
+    >;
     readonly link: (
       input: ReposLinkInput,
     ) => Effect.Effect<
@@ -422,6 +467,131 @@ export class Repos extends Context.Service<
           ),
         );
 
+      const requireManagedRepo = Effect.fnUntraced(function* (
+        repoName: string,
+      ): Effect.fn.Return<
+        string,
+        | PlatformError
+        | MissingHomeDirectoryError
+        | ManagedRepoNotFoundError
+        | ManagedRepoInvalidTargetError
+      > {
+        const reposPath = yield* getReposPath();
+        const repoPath = path.join(reposPath, repoName);
+        const exists = yield* fileSystem.exists(repoPath);
+
+        if (!exists) {
+          return yield* new ManagedRepoNotFoundError({ path: repoPath });
+        }
+
+        const repoLinkTarget = yield* readLinkIfPresent(repoPath);
+        const repoIsDirectory = yield* isDirectory(repoPath);
+
+        if (Option.isSome(repoLinkTarget) || !repoIsDirectory) {
+          return yield* new ManagedRepoInvalidTargetError({ path: repoPath });
+        }
+
+        const gitPath = path.join(repoPath, ".git");
+        const gitLinkTarget = yield* readLinkIfPresent(gitPath);
+        const gitPathIsDirectory = yield* isDirectory(gitPath);
+
+        if (Option.isSome(gitLinkTarget) || !gitPathIsDirectory) {
+          return yield* new ManagedRepoInvalidTargetError({ path: repoPath });
+        }
+
+        return repoPath;
+      });
+
+      const gitStatus = Effect.fnUntraced(function* (
+        repoPath: string,
+      ): Effect.fn.Return<{ readonly exitCode: number; readonly output: string }, PlatformError> {
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* childProcessSpawner.spawn(
+              ChildProcess.make("git", ["status", "--porcelain=v1", "--untracked-files=all"], {
+                cwd: repoPath,
+                stderr: "ignore",
+                stdout: "pipe",
+              }),
+            );
+            const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
+            const exitCode = yield* handle.exitCode;
+
+            return { exitCode, output };
+          }),
+        );
+      });
+
+      const deleteRepo = Effect.fnUntraced(function* (
+        input: ReposDeleteInput,
+      ): Effect.fn.Return<
+        ReposDeleteResult,
+        | PlatformError
+        | MissingHomeDirectoryError
+        | InvalidManagedRepoNameError
+        | ManagedRepoNotFoundError
+        | ManagedRepoInvalidTargetError
+        | ManagedRepoDirtyError
+        | ManagedRepoStatusUnavailableError
+        | RepoLinkRegistryParseError
+        | RepoLinkRegistryWriteError
+      > {
+        const repoName = yield* validateManagedRepoName(input.repoName);
+        const repoPath = yield* requireManagedRepo(repoName);
+        const registeredPaths = yield* repoLinkRegistry.lookup(repoName);
+
+        if (!input.force) {
+          const status = yield* gitStatus(repoPath).pipe(
+            Effect.mapError(() => new ManagedRepoStatusUnavailableError({ path: repoPath })),
+          );
+
+          if (status.exitCode !== 0) {
+            return yield* new ManagedRepoStatusUnavailableError({ path: repoPath });
+          }
+
+          if (status.output.length > 0) {
+            return yield* new ManagedRepoDirtyError({ path: repoPath });
+          }
+        }
+
+        const failedLinkPaths = yield* Effect.forEach(registeredPaths, (registeredPath) =>
+          (path.isAbsolute(registeredPath)
+            ? readLinkIfPresent(registeredPath)
+            : Effect.succeed(Option.none<string>())
+          ).pipe(
+            Effect.flatMap((linkTarget) => {
+              if (Option.isNone(linkTarget)) {
+                return Effect.succeed(Option.none<string>());
+              }
+
+              const absoluteTarget = path.resolve(path.dirname(registeredPath), linkTarget.value);
+
+              return absoluteTarget === repoPath
+                ? fileSystem.remove(registeredPath).pipe(
+                    Effect.as(Option.none<string>()),
+                    Effect.catchTag("PlatformError", () =>
+                      Effect.succeed(Option.some(registeredPath)),
+                    ),
+                  )
+                : Effect.succeed(Option.none<string>());
+            }),
+            Effect.catchTag("PlatformError", () => Effect.succeed(Option.some(registeredPath))),
+          ),
+        ).pipe(
+          Effect.map((results) =>
+            results.filter(Option.isSome).map((failedPath) => failedPath.value),
+          ),
+        );
+
+        yield* repoLinkRegistry.removeAll(repoName);
+        yield* fileSystem.remove(repoPath, { recursive: true });
+
+        return {
+          failedLinkPaths,
+          message: `deleted ${repoPath}`,
+        };
+      });
+
       const ensureGitignoreEntry = Effect.fnUntraced(function* (
         projectRoot: string,
       ): Effect.fn.Return<Option.Option<string>, PlatformError> {
@@ -569,6 +739,7 @@ export class Repos extends Context.Service<
 
       return Repos.of({
         add,
+        delete: deleteRepo,
         init,
         link,
         list,
