@@ -1,12 +1,16 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
+import { RepoLinkRegistry } from "./RepoLinkRegistry";
 import { MissingHomeDirectoryError, RuntimeDirectories } from "./RuntimeDirectories";
 import { WorkIndicator } from "./WorkIndicator";
+
+type PlatformError = import("effect/PlatformError").PlatformError;
+type RepoLinkRegistryParseError = import("./RepoLinkRegistry").RepoLinkRegistryParseError;
+type RepoLinkRegistryWriteError = import("./RepoLinkRegistry").RepoLinkRegistryWriteError;
 
 export const reposAgentsGuidance = [
   "## External Libraries",
@@ -83,6 +87,10 @@ export interface ReposLinkInput {
   readonly repoName: string;
 }
 
+export interface ReposUnlinkInput {
+  readonly repoName: string;
+}
+
 export interface ReposInitResult {
   readonly guidance: string;
   readonly message: string;
@@ -101,6 +109,10 @@ export interface ReposAddResult {
 
 export interface ReposLinkResult {
   readonly gitignoreMessage: Option.Option<string>;
+  readonly message: string;
+}
+
+export interface ReposUnlinkResult {
   readonly message: string;
 }
 
@@ -158,10 +170,23 @@ export class Repos extends Context.Service<
       | LocalReposPathNotDirectoryError
       | LocalRepoAlreadyLinkedElsewhereError
       | LocalRepoAlreadyExistsError
+      | RepoLinkRegistryParseError
+      | RepoLinkRegistryWriteError
     >;
     readonly list: () => Effect.Effect<
       ReadonlyArray<string>,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
+    >;
+    readonly unlink: (
+      input: ReposUnlinkInput,
+    ) => Effect.Effect<
+      ReposUnlinkResult,
+      | PlatformError
+      | MissingHomeDirectoryError
+      | InvalidManagedRepoNameError
+      | LocalRepoAlreadyExistsError
+      | RepoLinkRegistryParseError
+      | RepoLinkRegistryWriteError
     >;
     readonly update: () => Effect.Effect<
       ReadonlyArray<ReposUpdateResult>,
@@ -175,6 +200,7 @@ export class Repos extends Context.Service<
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const runtimeDirectories = yield* RuntimeDirectories;
+      const repoLinkRegistry = yield* RepoLinkRegistry;
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const workIndicator = yield* WorkIndicator;
 
@@ -384,9 +410,15 @@ export class Repos extends Context.Service<
         fileSystem.readLink(linkPath).pipe(
           Effect.map(Option.some),
           Effect.catchTag("PlatformError", (error) =>
-            error.reason._tag === "NotFound" || error.reason._tag === "InvalidData"
+            error.reason._tag === "NotFound"
               ? Effect.succeed(Option.none())
-              : Effect.fail(error),
+              : fileSystem
+                  .exists(linkPath)
+                  .pipe(
+                    Effect.flatMap((exists) =>
+                      exists ? Effect.succeed(Option.none()) : Effect.fail(error),
+                    ),
+                  ),
           ),
         );
 
@@ -427,9 +459,12 @@ export class Repos extends Context.Service<
         | LocalReposPathNotDirectoryError
         | LocalRepoAlreadyLinkedElsewhereError
         | LocalRepoAlreadyExistsError
+        | RepoLinkRegistryParseError
+        | RepoLinkRegistryWriteError
       > {
         const repoName = yield* validateManagedRepoName(input.repoName);
         const directories = yield* runtimeDirectories.getDirectories();
+        yield* repoLinkRegistry.validate();
         const reposPath = yield* getReposPath();
         const sourceRepoPath = path.join(reposPath, repoName);
         const sourceExists = yield* isDirectory(sourceRepoPath);
@@ -457,6 +492,8 @@ export class Repos extends Context.Service<
 
         if (Option.isSome(linkTarget)) {
           if (linkTarget.value === sourceRepoPath) {
+            yield* repoLinkRegistry.register(repoName, localRepoPath);
+
             return {
               gitignoreMessage,
               message: `.dotai/repos/${repoName} already linked`,
@@ -476,10 +513,57 @@ export class Repos extends Context.Service<
         }
 
         yield* fileSystem.symlink(sourceRepoPath, localRepoPath);
+        yield* repoLinkRegistry.register(repoName, localRepoPath);
 
         return {
           gitignoreMessage,
           message: `linked .dotai/repos/${repoName} -> ${sourceRepoPath}`,
+        };
+      });
+
+      const unlink = Effect.fnUntraced(function* (
+        input: ReposUnlinkInput,
+      ): Effect.fn.Return<
+        ReposUnlinkResult,
+        | PlatformError
+        | MissingHomeDirectoryError
+        | InvalidManagedRepoNameError
+        | LocalRepoAlreadyExistsError
+        | RepoLinkRegistryParseError
+        | RepoLinkRegistryWriteError
+      > {
+        const repoName = yield* validateManagedRepoName(input.repoName);
+        const directories = yield* runtimeDirectories.getDirectories();
+        yield* repoLinkRegistry.validate();
+        const localRepoPath = path.join(
+          directories.currentWorkingDirectory,
+          ".dotai",
+          "repos",
+          repoName,
+        );
+        const linkTarget = yield* readLinkIfPresent(localRepoPath);
+
+        if (Option.isSome(linkTarget)) {
+          yield* fileSystem.remove(localRepoPath);
+          yield* repoLinkRegistry.unregister(repoName, localRepoPath);
+
+          return {
+            message: `unlinked .dotai/repos/${repoName}`,
+          };
+        }
+
+        const localRepoExists = yield* fileSystem.exists(localRepoPath);
+
+        if (localRepoExists) {
+          return yield* new LocalRepoAlreadyExistsError({
+            path: `.dotai/repos/${repoName}`,
+          });
+        }
+
+        yield* repoLinkRegistry.unregister(repoName, localRepoPath);
+
+        return {
+          message: `.dotai/repos/${repoName} already unlinked`,
         };
       });
 
@@ -488,6 +572,7 @@ export class Repos extends Context.Service<
         init,
         link,
         list,
+        unlink,
         update,
       });
     }),

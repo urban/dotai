@@ -1,6 +1,7 @@
 export { DependencyPlanner } from "./DependencyPlanner";
 export { LockfileStore } from "./LockfileStore";
 export { MutationExecutor } from "./MutationExecutor";
+export { RepoLinkRegistry } from "./RepoLinkRegistry";
 export { Repos, deriveManagedRepoName, reposAgentsGuidance } from "./Repos";
 export { RuntimeDirectories } from "./RuntimeDirectories";
 export { SkillCatalog } from "./SkillCatalog";

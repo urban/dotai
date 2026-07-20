@@ -1,20 +1,20 @@
-import type { PlatformError } from "effect/PlatformError";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command } from "effect/unstable/cli";
 
 import { Repos } from "../Repos";
 import { renderPlatformFailureReason } from "../shared/cli";
 
-import type {
-  GitCommandFailedError,
-  InvalidManagedRepoNameError,
-  LocalRepoAlreadyExistsError,
-  LocalRepoAlreadyLinkedElsewhereError,
-  LocalReposPathNotDirectoryError,
-  ManagedRepoNotFoundError,
-  ReposDirectoryMissingError,
-} from "../Repos";
-import type { MissingHomeDirectoryError } from "../RuntimeDirectories";
+type PlatformError = import("effect/PlatformError").PlatformError;
+type RepoLinkRegistryParseError = import("../RepoLinkRegistry").RepoLinkRegistryParseError;
+type RepoLinkRegistryWriteError = import("../RepoLinkRegistry").RepoLinkRegistryWriteError;
+type GitCommandFailedError = import("../Repos").GitCommandFailedError;
+type InvalidManagedRepoNameError = import("../Repos").InvalidManagedRepoNameError;
+type LocalRepoAlreadyExistsError = import("../Repos").LocalRepoAlreadyExistsError;
+type LocalRepoAlreadyLinkedElsewhereError = import("../Repos").LocalRepoAlreadyLinkedElsewhereError;
+type LocalReposPathNotDirectoryError = import("../Repos").LocalReposPathNotDirectoryError;
+type ManagedRepoNotFoundError = import("../Repos").ManagedRepoNotFoundError;
+type ReposDirectoryMissingError = import("../Repos").ReposDirectoryMissingError;
+type MissingHomeDirectoryError = import("../RuntimeDirectories").MissingHomeDirectoryError;
 
 type ReposCommandError =
   | PlatformError
@@ -25,7 +25,9 @@ type ReposCommandError =
   | LocalReposPathNotDirectoryError
   | LocalRepoAlreadyLinkedElsewhereError
   | LocalRepoAlreadyExistsError
-  | GitCommandFailedError;
+  | GitCommandFailedError
+  | RepoLinkRegistryParseError
+  | RepoLinkRegistryWriteError;
 
 const renderReposError = (error: ReposCommandError): string => {
   switch (error._tag) {
@@ -47,6 +49,10 @@ const renderReposError = (error: ReposCommandError): string => {
       return `error: ${error.path} already exists and is not a symlink`;
     case "GitCommandFailedError":
       return `error: git ${error.command.toLowerCase()} failed for ${error.path}`;
+    case "RepoLinkRegistryParseError":
+      return `error: ${error.path} is malformed: ${error.reason}`;
+    case "RepoLinkRegistryWriteError":
+      return `error: could not update ${error.path}: ${error.reason}`;
     default: {
       const _exhaustive: never = error;
 
@@ -158,6 +164,28 @@ const linkCommand = Command.make(
   }),
 );
 
+const unlinkCommand = Command.make(
+  "unlink",
+  {
+    repoName: Argument.string("repo"),
+  },
+  Effect.fnUntraced(function* (input) {
+    const repos = yield* Repos;
+
+    yield* Effect.matchEffect(repos.unlink({ repoName: input.repoName }), {
+      onFailure: (error) => Console.error(renderReposError(error)),
+      onSuccess: (result) => Console.log(result.message),
+    });
+  }),
+);
+
 export const commandRepos = Command.make("repos").pipe(
-  Command.withSubcommands([initCommand, listCommand, updateCommand, addCommand, linkCommand]),
+  Command.withSubcommands([
+    initCommand,
+    listCommand,
+    updateCommand,
+    addCommand,
+    linkCommand,
+    unlinkCommand,
+  ]),
 );

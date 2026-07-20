@@ -75,6 +75,7 @@ dotai repos add https://github.com/effect-ts/effect.git effect
 dotai repos list
 dotai repos update
 dotai repos link effect
+dotai repos unlink effect
 ```
 
 If `install`, `update`, or `uninstall` is run without a skill name, `dotai` prompts for a selection.
@@ -96,6 +97,7 @@ Git must be available for git-backed sources.
 - local lock file: `dotai-lock.json`
 - global skills: `~/.agents/skills/`
 - global managed reference repos: `~/.dotai/repos/`
+- global reference repo link registry: `~/.dotai/repo-links.json`
 - global lock file: `~/.agents/.dotai-lock.json`
 
 ## Development

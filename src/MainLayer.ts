@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { DependencyPlanner } from "./DependencyPlanner";
 import { LockfileStore } from "./LockfileStore";
 import { MutationExecutor } from "./MutationExecutor";
+import { RepoLinkRegistry } from "./RepoLinkRegistry";
 import { Repos } from "./Repos";
 import { RuntimeDirectories } from "./RuntimeDirectories";
 import { SkillCatalog } from "./SkillCatalog";
@@ -15,6 +16,7 @@ export type MainLayerServices =
   | DependencyPlanner
   | LockfileStore
   | MutationExecutor
+  | RepoLinkRegistry
   | Repos
   | SkillCatalog
   | SkillWorkflows
@@ -33,13 +35,19 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
   options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) => {
   const workIndicatorLayer = options?.workIndicatorLayer ?? WorkIndicator.layerNoop;
-  const reposDependencyLayer = Layer.mergeAll(runtimeDirectoriesLayer, workIndicatorLayer);
+  const repoLinkRegistryLayer = RepoLinkRegistry.layer.pipe(Layer.provide(runtimeDirectoriesLayer));
+  const reposDependencyLayer = Layer.mergeAll(
+    runtimeDirectoriesLayer,
+    repoLinkRegistryLayer,
+    workIndicatorLayer,
+  );
   const baseLayer = Layer.mergeAll(
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SkillCatalog.layer,
     options?.mutationExecutorLayer ?? MutationExecutor.layer,
     options?.lockfileStoreLayer ?? LockfileStore.layer,
+    repoLinkRegistryLayer,
     workIndicatorLayer,
     Repos.layer.pipe(Layer.provide(reposDependencyLayer)),
   );

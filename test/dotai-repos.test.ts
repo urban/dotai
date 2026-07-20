@@ -1,11 +1,24 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 
-import { deriveManagedRepoName, Repos, runDotaiCli, WorkIndicator } from "../src/index";
+import {
+  deriveManagedRepoName,
+  RepoLinkRegistry,
+  Repos,
+  runDotaiCli,
+  WorkIndicator,
+} from "../src/index";
 import {
   bunCliTestLayer,
   bunCommandLayer,
@@ -119,6 +132,8 @@ describe("dotai repos", () => {
     const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-");
     const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
     const gitignorePath = join(fixturePaths.projectRoot, ".gitignore");
+    const localRepoPath = join(fixturePaths.projectRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
 
     mkdirSync(managedRepoPath, { recursive: true });
     writeFileSync(gitignorePath, "dist\n");
@@ -134,8 +149,320 @@ describe("dotai repos", () => {
 
     expect(rendered).toContain("added /.dotai/repos/ to .gitignore");
     expect(rendered).toContain(`linked .dotai/repos/effect -> ${managedRepoPath}`);
-    expect(existsSync(join(fixturePaths.projectRoot, ".dotai", "repos", "effect"))).toBe(true);
+    expect(existsSync(localRepoPath)).toBe(true);
     expect(readFileSync(gitignorePath, "utf8")).toContain("/.dotai/repos/");
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"effect":["${localRepoPath}"]}}\n`,
+    );
+    expect(existsSync(`${registryPath}.tmp`)).toBe(false);
+  });
+
+  it("repairs the registry for an already-correct project link", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-repair-");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const localReposPath = join(fixturePaths.projectRoot, ".dotai", "repos");
+    const localRepoPath = join(localReposPath, "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+    mkdirSync(localReposPath, { recursive: true });
+    symlinkSync(managedRepoPath, localRepoPath);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "link", "effect"])),
+      "log",
+    );
+
+    expect(rendered).toContain(".dotai/repos/effect already linked");
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"effect":["${localRepoPath}"]}}\n`,
+    );
+  });
+
+  it("retains every registered project path for a managed repository", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-projects-");
+    const secondProjectRoot = join(fixturePaths.fixtureRoot, "second-project");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+    const firstLinkPath = join(fixturePaths.projectRoot, ".dotai", "repos", "effect");
+    const secondLinkPath = join(secondProjectRoot, ".dotai", "repos", "effect");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+    mkdirSync(secondProjectRoot);
+
+    const firstRuntime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+    const secondRuntime = ManagedRuntime.make(
+      Layer.mergeAll(
+        bunCommandLayer,
+        makeDotaiTestLayer({
+          homeRoot: fixturePaths.homeRoot,
+          projectRoot: secondProjectRoot,
+        }),
+      ),
+    );
+
+    await firstRuntime.runPromise(runDotaiCli(["repos", "link", "effect"]));
+    await secondRuntime.runPromise(runDotaiCli(["repos", "link", "effect"]));
+
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"effect":["${firstLinkPath}","${secondLinkPath}"]}}\n`,
+    );
+
+    await firstRuntime.runPromise(runDotaiCli(["repos", "unlink", "effect"]));
+
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"effect":["${secondLinkPath}"]}}\n`,
+    );
+    expect(existsSync(firstLinkPath)).toBe(false);
+    expect(existsSync(secondLinkPath)).toBe(true);
+  });
+
+  it("writes registry entries in deterministic repository-name order", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-order-");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    for (const repoName of ["beta", "alpha"]) {
+      mkdirSync(join(fixturePaths.homeRoot, ".dotai", "repos", repoName), {
+        recursive: true,
+      });
+    }
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    await runtime.runPromise(runDotaiCli(["repos", "link", "beta"]));
+    await runtime.runPromise(runDotaiCli(["repos", "link", "alpha"]));
+
+    const localReposPath = join(fixturePaths.projectRoot, ".dotai", "repos");
+
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"alpha":["${join(localReposPath, "alpha")}"],"beta":["${join(localReposPath, "beta")}"]}}\n`,
+    );
+    expect(existsSync(`${registryPath}.tmp`)).toBe(false);
+  });
+
+  it("links and unlinks prototype-like repository names", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-prototype-name-");
+    const repoName = "__proto__";
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", repoName);
+    const localRepoPath = join(fixturePaths.projectRoot, ".dotai", "repos", repoName);
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    await runtime.runPromise(runDotaiCli(["repos", "link", repoName]));
+
+    const registeredPaths = await runtime.runPromise(
+      Effect.gen(function* () {
+        const registry = yield* RepoLinkRegistry;
+
+        return yield* registry.lookup(repoName);
+      }),
+    );
+
+    expect(registeredPaths).toEqual([localRepoPath]);
+    expect(existsSync(localRepoPath)).toBe(true);
+    expect(readFileSync(registryPath, "utf8")).toBe(
+      `{"version":1,"links":{"__proto__":["${localRepoPath}"]}}\n`,
+    );
+
+    await runtime.runPromise(runDotaiCli(["repos", "unlink", repoName]));
+    await runtime.runPromise(runDotaiCli(["repos", "unlink", repoName]));
+
+    const remainingRegisteredPaths = await runtime.runPromise(
+      Effect.gen(function* () {
+        const registry = yield* RepoLinkRegistry;
+
+        return yield* registry.lookup(repoName);
+      }),
+    );
+
+    expect(remainingRegisteredPaths).toEqual([]);
+    expect(existsSync(localRepoPath)).toBe(false);
+    expect(existsSync(managedRepoPath)).toBe(true);
+    expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+  });
+
+  it("unlinks the current project without deleting the managed checkout", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-unlink-");
+    const managedRepoPath = join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
+    const localRepoPath = join(fixturePaths.projectRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(managedRepoPath, { recursive: true });
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    await runtime.runPromise(runDotaiCli(["repos", "link", "effect"]));
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "unlink", "effect"])),
+      "log",
+    );
+
+    expect(rendered).toContain("unlinked .dotai/repos/effect");
+    expect(existsSync(localRepoPath)).toBe(false);
+    expect(existsSync(managedRepoPath)).toBe(true);
+    expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+  });
+
+  it("unlinks a repointed symlink regardless of its target", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-unlink-repointed-");
+    const alternateTarget = join(fixturePaths.fixtureRoot, "alternate-target");
+    const localReposPath = join(fixturePaths.projectRoot, ".dotai", "repos");
+    const localRepoPath = join(localReposPath, "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(alternateTarget, { recursive: true });
+    mkdirSync(localReposPath, { recursive: true });
+    mkdirSync(join(fixturePaths.homeRoot, ".dotai"), { recursive: true });
+    symlinkSync(alternateTarget, localRepoPath);
+    writeFileSync(registryPath, `{"version":1,"links":{"effect":["${localRepoPath}"]}}\n`);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    await runtime.runPromise(runDotaiCli(["repos", "unlink", "effect"]));
+
+    expect(existsSync(localRepoPath)).toBe(false);
+    expect(existsSync(alternateTarget)).toBe(true);
+    expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+  });
+
+  it("removes a stale current-path registry entry when unlink is already absent", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-unlink-absent-");
+    const localRepoPath = join(fixturePaths.projectRoot, ".dotai", "repos", "effect");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(join(fixturePaths.homeRoot, ".dotai"), { recursive: true });
+    writeFileSync(registryPath, `{"version":1,"links":{"effect":["${localRepoPath}"]}}\n`);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "unlink", "effect"])),
+      "log",
+    );
+
+    expect(rendered).toContain(".dotai/repos/effect already unlinked");
+    expect(readFileSync(registryPath, "utf8")).toBe(`{"version":1,"links":{}}\n`);
+    expect(existsSync(join(fixturePaths.homeRoot, ".dotai", "repos", "effect"))).toBe(false);
+  });
+
+  it("refuses to unlink regular files and directories", async () => {
+    for (const occupiedType of ["File", "Directory"]) {
+      const fixturePaths = makeDotaiFixturePaths(
+        `dotai-repos-unlink-${occupiedType.toLowerCase()}-`,
+      );
+      const localReposPath = join(fixturePaths.projectRoot, ".dotai", "repos");
+      const localRepoPath = join(localReposPath, "effect");
+
+      mkdirSync(localReposPath, { recursive: true });
+
+      if (occupiedType === "File") {
+        writeFileSync(localRepoPath, "do not remove\n");
+      } else {
+        mkdirSync(localRepoPath);
+      }
+
+      const runtime = ManagedRuntime.make(
+        Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+      );
+
+      const rendered = await captureConsole(
+        () => runtime.runPromise(runDotaiCli(["repos", "unlink", "effect"])),
+        "error",
+      );
+
+      expect(rendered).toContain("error: .dotai/repos/effect already exists and is not a symlink");
+      expect(lstatSync(localRepoPath).isSymbolicLink()).toBe(false);
+    }
+  });
+
+  it("blocks link and unlink mutations when the registry is malformed", async () => {
+    const linkFixturePaths = makeDotaiFixturePaths("dotai-repos-link-malformed-");
+    const linkRegistryPath = join(linkFixturePaths.homeRoot, ".dotai", "repo-links.json");
+    const gitignorePath = join(linkFixturePaths.projectRoot, ".gitignore");
+
+    mkdirSync(join(linkFixturePaths.homeRoot, ".dotai", "repos", "effect"), {
+      recursive: true,
+    });
+    writeFileSync(linkRegistryPath, "not json\n");
+    writeFileSync(gitignorePath, "dist\n");
+
+    const linkRuntime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(linkFixturePaths)),
+    );
+
+    const linkError = await captureConsole(
+      () => linkRuntime.runPromise(runDotaiCli(["repos", "link", "effect"])),
+      "error",
+    );
+
+    expect(linkError).toContain(`${linkRegistryPath} is malformed`);
+    expect(existsSync(join(linkFixturePaths.projectRoot, ".dotai", "repos"))).toBe(false);
+    expect(readFileSync(gitignorePath, "utf8")).toBe("dist\n");
+
+    const unlinkFixturePaths = makeDotaiFixturePaths("dotai-repos-unlink-malformed-");
+    const unlinkRegistryPath = join(unlinkFixturePaths.homeRoot, ".dotai", "repo-links.json");
+    const localReposPath = join(unlinkFixturePaths.projectRoot, ".dotai", "repos");
+    const localRepoPath = join(localReposPath, "effect");
+    const alternateTarget = join(unlinkFixturePaths.fixtureRoot, "alternate-target");
+
+    mkdirSync(alternateTarget);
+    mkdirSync(localReposPath, { recursive: true });
+    mkdirSync(join(unlinkFixturePaths.homeRoot, ".dotai"), { recursive: true });
+    symlinkSync(alternateTarget, localRepoPath);
+    writeFileSync(unlinkRegistryPath, "{}\n");
+
+    const unlinkRuntime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(unlinkFixturePaths)),
+    );
+
+    const unlinkError = await captureConsole(
+      () => unlinkRuntime.runPromise(runDotaiCli(["repos", "unlink", "effect"])),
+      "error",
+    );
+
+    expect(unlinkError).toContain(`${unlinkRegistryPath} is malformed`);
+    expect(lstatSync(localRepoPath).isSymbolicLink()).toBe(true);
+  });
+
+  it("blocks link mutation when registry state is unreadable", async () => {
+    const fixturePaths = makeDotaiFixturePaths("dotai-repos-link-unreadable-");
+    const registryPath = join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
+
+    mkdirSync(join(fixturePaths.homeRoot, ".dotai", "repos", "effect"), {
+      recursive: true,
+    });
+    mkdirSync(registryPath);
+
+    const runtime = ManagedRuntime.make(
+      Layer.mergeAll(bunCommandLayer, makeDotaiTestLayer(fixturePaths)),
+    );
+
+    const rendered = await captureConsole(
+      () => runtime.runPromise(runDotaiCli(["repos", "link", "effect"])),
+      "error",
+    );
+
+    expect(rendered).toContain("error:");
+    expect(existsSync(join(fixturePaths.projectRoot, ".dotai", "repos"))).toBe(false);
   });
 
   it("reports successful repo updates in the final summary", async () => {
