@@ -37,6 +37,11 @@ test-results/
 /.specs
 TODO.md
 
+# Ralph loop
+/.ralph-tm/HANDOFF.md
+/.ralph-tm/HANDOFF.md.tmp
+/.ralph-snapshot-*/
+
 # Sandbox state dir
 /.sandbox/
 
