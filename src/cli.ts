@@ -2,17 +2,19 @@
 
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import { Command } from "effect/unstable/cli";
 
-import type { BunServices as BunServicesContext } from "@effect/platform-bun/BunServices";
+type BunServicesContext = import("@effect/platform-bun/BunServices").BunServices;
+
+import "./EffectCliParamRcCompatibility";
 
 import { LockfileStore } from "./LockfileStore";
+import { MainLayer } from "./MainLayer";
 import { MutationExecutor } from "./MutationExecutor";
 import { Repos } from "./Repos";
 import { SkillCatalog } from "./SkillCatalog";
 import { SkillSelection } from "./SkillSelection";
-import { MainLayer } from "./MainLayer";
 import { SkillWorkflows } from "./SkillWorkflows";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
@@ -38,6 +40,15 @@ export const AppLive: Layer.Layer<AppServices, never, BunServicesContext> = Laye
 
 export const main = Command.run(commandRoot, {
   version: cliVersion,
-}).pipe(Effect.provide(AppLive), Effect.scoped);
+}).pipe(Effect.scoped);
 
-main.pipe(Effect.provide(BunServices.layer), BunRuntime.runMain);
+const appRuntime = ManagedRuntime.make(
+  Layer.mergeAll(AppLive.pipe(Layer.provide(BunServices.layer)), BunServices.layer),
+);
+
+BunRuntime.runMain(
+  appRuntime.contextEffect.pipe(
+    Effect.flatMap((context) => Effect.provideContext(main, context)),
+    Effect.ensuring(appRuntime.disposeEffect),
+  ),
+);

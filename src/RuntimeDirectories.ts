@@ -1,8 +1,8 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 
-import type { RuntimeDirectoryConfig } from "./domain";
+type RuntimeDirectoryConfig = import("./domain").RuntimeDirectoryConfig;
 
-export class MissingHomeDirectoryError extends Schema.TaggedErrorClass<MissingHomeDirectoryError>()(
+export class MissingHomeDirectoryError extends Schema.TaggedError<MissingHomeDirectoryError>()(
   "MissingHomeDirectoryError",
   {
     message: Schema.String,
@@ -12,18 +12,24 @@ export class MissingHomeDirectoryError extends Schema.TaggedErrorClass<MissingHo
 export class RuntimeDirectories extends Context.Service<
   RuntimeDirectories,
   {
-    readonly getDirectories: () => Effect.Effect<RuntimeDirectoryConfig, MissingHomeDirectoryError>;
+    readonly getDirectories: Effect.Effect<RuntimeDirectoryConfig, MissingHomeDirectoryError>;
   }
->()("dotai/RuntimeDirectories") {
+>()("@urban/dotai/RuntimeDirectories") {
   static readonly layer = Layer.effect(
     RuntimeDirectories,
     Effect.sync(() =>
       RuntimeDirectories.of({
-        getDirectories: Effect.fnUntraced(function* () {
-          const homeDirectory = process.env.HOME ?? process.env.USERPROFILE;
+        getDirectories: Effect.gen(function* () {
+          const environment = yield* Config.all({
+            home: Config.option(Config.string("HOME")),
+            userProfile: Config.option(Config.string("USERPROFILE")),
+          });
+          const homeDirectory = Option.getOrElse(environment.home, () =>
+            Option.getOrUndefined(environment.userProfile),
+          );
 
           if (homeDirectory === undefined) {
-            return yield* new MissingHomeDirectoryError({
+            return yield* MissingHomeDirectoryError.make({
               message: "Could not resolve the user home directory.",
             });
           }
@@ -32,16 +38,22 @@ export class RuntimeDirectories extends Context.Service<
             currentWorkingDirectory: process.cwd(),
             homeDirectory,
           };
-        }),
+        }).pipe(
+          Effect.mapError(() =>
+            MissingHomeDirectoryError.make({
+              message: "Could not resolve the user home directory.",
+            }),
+          ),
+        ),
       }),
     ),
   );
 
-  static layerForPaths = (config: RuntimeDirectoryConfig) =>
+  static layerForPaths = (config: RuntimeDirectoryConfig): Layer.Layer<RuntimeDirectories> =>
     Layer.succeed(
       RuntimeDirectories,
       RuntimeDirectories.of({
-        getDirectories: () => Effect.succeed(config),
+        getDirectories: Effect.succeed(config),
       }),
     );
 }

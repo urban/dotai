@@ -27,7 +27,7 @@ const nextFrameIndex = (index: number): number => (index + 1) % SPINNER_FRAMES.l
 const displayIgnoringErrors =
   (terminal: Terminal.Terminal) =>
   (text: string): Effect.Effect<void> =>
-    terminal.display(text).pipe(Effect.catch(() => Effect.void));
+    terminal.display(text).pipe(Effect.ignore);
 
 const runSpinner = (
   display: (text: string) => Effect.Effect<void>,
@@ -49,10 +49,10 @@ export class WorkIndicator extends Context.Service<
   {
     readonly applyIndicator: <A, E, R>(
       effect: Effect.Effect<A, E, R>,
-      label?: string | undefined,
+      label?: string,
     ) => Effect.Effect<A, E, R>;
   }
->()("dotai/WorkIndicator") {
+>()("@urban/dotai/WorkIndicator") {
   static readonly layer = Layer.effect(
     WorkIndicator,
     Effect.gen(function* () {

@@ -1,20 +1,17 @@
-import type { PlatformError } from "effect/PlatformError";
-import type * as Scope from "effect/Scope";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-import type {
-  DiscoveredSkill,
-  DotaiLockfile,
-  InstallPlan,
-  InstallPlanStep,
-  InstalledSkill,
-  LockEntry,
-  NormalizedSource,
-  SourceInventory,
-  StagedSource,
-  UninstallPlan,
-  UpdatePlan,
-} from "./domain";
+type DiscoveredSkill = import("./domain").DiscoveredSkill;
+type DotaiLockfile = import("./domain").DotaiLockfile;
+type InstallPlan = import("./domain").InstallPlan;
+type InstallPlanStep = import("./domain").InstallPlanStep;
+type InstalledSkill = import("./domain").InstalledSkill;
+type LockEntry = import("./domain").LockEntry;
+type NormalizedSource = import("./domain").NormalizedSource;
+type SourceInventory = import("./domain").SourceInventory;
+type StagedSource = import("./domain").StagedSource;
+type UninstallPlan = import("./domain").UninstallPlan;
+type UpdatePlan = import("./domain").UpdatePlan;
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
@@ -29,7 +26,7 @@ import {
 } from "./domain";
 import { SkillCatalog } from "./SkillCatalog";
 import { SourceWorkspace } from "./SourceWorkspace";
-import type { MissingHomeDirectoryError } from "./RuntimeDirectories";
+type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 
 interface MutablePlannedSkill {
   readonly skill: DiscoveredSkill;
@@ -113,37 +110,37 @@ const mapDependencySourceFailure = (
 ): DependencySourceResolutionError => {
   switch (error._tag) {
     case "PlatformError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: error.reason.message,
         requiredBy,
       });
     case "MissingHomeDirectoryError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: error.message,
         requiredBy,
       });
     case "InvalidSourceLocatorError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: error.reason,
         requiredBy,
       });
     case "DiscoveryRootNotFoundError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: `Path not found: ${error.path}`,
         requiredBy,
       });
     case "SkillManifestInvalidError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: `Invalid manifest: ${error.manifestPath} (${error.reason})`,
         requiredBy,
       });
     case "SourceMaterializationFailedError":
-      return new DependencySourceResolutionError({
+      return DependencySourceResolutionError.make({
         dependencyLocator,
         reason: error.reason,
         requiredBy,
@@ -205,7 +202,7 @@ export class DependencyPlanner extends Context.Service<
       | InvalidSourceLocatorError
       | SkillManifestInvalidError
       | SourceMaterializationFailedError,
-      Scope.Scope
+      import("effect/Scope").Scope
     >;
     readonly planUninstall: (
       currentLockfile: DotaiLockfile,
@@ -229,10 +226,10 @@ export class DependencyPlanner extends Context.Service<
       | SourceMaterializationFailedError
       | UpdateProvenanceNotFoundError
       | UpdateSourceRefreshError,
-      Scope.Scope
+      import("effect/Scope").Scope
     >;
   }
->()("dotai/DependencyPlanner") {
+>()("@urban/dotai/DependencyPlanner") {
   static readonly layer = Layer.effect(
     DependencyPlanner,
     Effect.gen(function* () {
@@ -255,7 +252,7 @@ export class DependencyPlanner extends Context.Service<
         | InvalidSourceLocatorError
         | SkillManifestInvalidError
         | SourceMaterializationFailedError,
-        Scope.Scope
+        import("effect/Scope").Scope
       > {
         const visibleSkillsByName = new Map(
           rootSourceContext.inventory.visibleSkills.map(
@@ -268,7 +265,7 @@ export class DependencyPlanner extends Context.Service<
           const requestedSkill = visibleSkillsByName.get(requestedSkillName);
 
           if (requestedSkill === undefined) {
-            return yield* new RequestedSkillNotFoundError({
+            return yield* RequestedSkillNotFoundError.make({
               skillName: requestedSkillName,
               source: rootSourceContext.stagedSource.sourceLocator,
             });
@@ -323,7 +320,7 @@ export class DependencyPlanner extends Context.Service<
           | InvalidSourceLocatorError
           | SkillManifestInvalidError
           | SourceMaterializationFailedError,
-          Scope.Scope
+          import("effect/Scope").Scope
         > {
           const stagedSource = yield* sourceWorkspace
             .stage(dependencyLocator)
@@ -370,13 +367,13 @@ export class DependencyPlanner extends Context.Service<
           | InvalidSourceLocatorError
           | SkillManifestInvalidError
           | SourceMaterializationFailedError,
-          Scope.Scope
+          import("effect/Scope").Scope
         > {
           const skillNodeKey = makeSkillNodeKey(skill);
           const cycleStartIndex = inProgressSkillKeys.indexOf(skillNodeKey);
 
           if (cycleStartIndex !== -1) {
-            return yield* new DependencyCycleDetectedError({
+            return yield* DependencyCycleDetectedError.make({
               cyclePath: [
                 ...inProgressSkillLabels.slice(cycleStartIndex),
                 makeSkillNodeLabel(skill),
@@ -412,7 +409,7 @@ export class DependencyPlanner extends Context.Service<
               | InvalidSourceLocatorError
               | SkillManifestInvalidError
               | SourceMaterializationFailedError,
-              Scope.Scope
+              import("effect/Scope").Scope
             > {
               if (!isDependencySourceLocator(dependencyName)) {
                 const allSkillsByName = new Map(
@@ -423,7 +420,7 @@ export class DependencyPlanner extends Context.Service<
                 const sameSourceDependency = allSkillsByName.get(dependencyName);
 
                 if (sameSourceDependency === undefined) {
-                  return yield* new DependencySkillNotFoundError({
+                  return yield* DependencySkillNotFoundError.make({
                     dependencyName,
                     requiredBy: skill.skillName,
                     source: formatNormalizedSource(
@@ -446,7 +443,7 @@ export class DependencyPlanner extends Context.Service<
               );
 
               if ("reason" in selectedDependencySkill) {
-                return yield* new DependencySourceResolutionError({
+                return yield* DependencySourceResolutionError.make({
                   dependencyLocator: dependencyName,
                   reason: selectedDependencySkill.reason,
                   requiredBy: skill.skillName,
@@ -467,7 +464,7 @@ export class DependencyPlanner extends Context.Service<
             const dependencySourceContext = sourceContextsByKey.get(dependencySourceContextKey);
 
             if (dependencySourceContext === undefined) {
-              return yield* new DependencySourceResolutionError({
+              return yield* DependencySourceResolutionError.make({
                 dependencyLocator: formatNormalizedSource(dependencySkill.source),
                 reason: "Dependency source context was not available for planning.",
                 requiredBy: skill.skillName,
@@ -631,7 +628,7 @@ export class DependencyPlanner extends Context.Service<
         | SourceMaterializationFailedError
         | UpdateProvenanceNotFoundError
         | UpdateSourceRefreshError,
-        Scope.Scope
+        import("effect/Scope").Scope
       > {
         const updateRootNames =
           requestedSkillName === undefined
@@ -703,12 +700,12 @@ export class DependencyPlanner extends Context.Service<
           | SourceMaterializationFailedError
           | UpdateProvenanceNotFoundError
           | UpdateSourceRefreshError,
-          Scope.Scope
+          import("effect/Scope").Scope
         > {
           const lockEntry = currentLockfile.skills[skillName];
 
           if (lockEntry === undefined) {
-            return yield* new UpdateProvenanceNotFoundError({
+            return yield* UpdateProvenanceNotFoundError.make({
               reason: "No recorded lock-file provenance is available for this skill.",
               skillName,
             });
@@ -719,31 +716,31 @@ export class DependencyPlanner extends Context.Service<
             Effect.mapError((error) => {
               switch (error._tag) {
                 case "PlatformError":
-                  return new UpdateSourceRefreshError({
+                  return UpdateSourceRefreshError.make({
                     reason: error.reason.message,
                     skillName,
                     source: sourceLocator,
                   });
                 case "MissingHomeDirectoryError":
-                  return new UpdateSourceRefreshError({
+                  return UpdateSourceRefreshError.make({
                     reason: error.message,
                     skillName,
                     source: sourceLocator,
                   });
                 case "InvalidSourceLocatorError":
-                  return new UpdateSourceRefreshError({
+                  return UpdateSourceRefreshError.make({
                     reason: error.reason,
                     skillName,
                     source: sourceLocator,
                   });
                 case "DiscoveryRootNotFoundError":
-                  return new UpdateSourceRefreshError({
+                  return UpdateSourceRefreshError.make({
                     reason: `Path not found: ${error.path}`,
                     skillName,
                     source: sourceLocator,
                   });
                 case "SourceMaterializationFailedError":
-                  return new UpdateSourceRefreshError({
+                  return UpdateSourceRefreshError.make({
                     reason: error.reason,
                     skillName,
                     source: sourceLocator,
@@ -769,19 +766,19 @@ export class DependencyPlanner extends Context.Service<
               Effect.mapError((error) => {
                 switch (error._tag) {
                   case "PlatformError":
-                    return new UpdateSourceRefreshError({
+                    return UpdateSourceRefreshError.make({
                       reason: error.reason.message,
                       skillName,
                       source: sourceLocator,
                     });
                   case "DiscoveryRootNotFoundError":
-                    return new UpdateSourceRefreshError({
+                    return UpdateSourceRefreshError.make({
                       reason: `Path not found: ${error.path}`,
                       skillName,
                       source: sourceLocator,
                     });
                   case "SkillManifestInvalidError":
-                    return new UpdateSourceRefreshError({
+                    return UpdateSourceRefreshError.make({
                       reason: `Invalid manifest: ${error.manifestPath} (${error.reason})`,
                       skillName,
                       source: sourceLocator,
@@ -816,7 +813,7 @@ export class DependencyPlanner extends Context.Service<
           | InvalidSourceLocatorError
           | SkillManifestInvalidError
           | SourceMaterializationFailedError,
-          Scope.Scope
+          import("effect/Scope").Scope
         > {
           const stagedSource = yield* sourceWorkspace
             .stage(dependencyLocator)
@@ -863,13 +860,13 @@ export class DependencyPlanner extends Context.Service<
           | InvalidSourceLocatorError
           | SkillManifestInvalidError
           | SourceMaterializationFailedError,
-          Scope.Scope
+          import("effect/Scope").Scope
         > {
           const skillNodeKey = makeSkillNodeKey(skill);
           const cycleStartIndex = inProgressSkillKeys.indexOf(skillNodeKey);
 
           if (cycleStartIndex !== -1) {
-            return yield* new DependencyCycleDetectedError({
+            return yield* DependencyCycleDetectedError.make({
               cyclePath: [
                 ...inProgressSkillLabels.slice(cycleStartIndex),
                 makeSkillNodeLabel(skill),
@@ -905,7 +902,7 @@ export class DependencyPlanner extends Context.Service<
               | InvalidSourceLocatorError
               | SkillManifestInvalidError
               | SourceMaterializationFailedError,
-              Scope.Scope
+              import("effect/Scope").Scope
             > {
               if (!isDependencySourceLocator(dependencyName)) {
                 const allSkillsByName = new Map(
@@ -916,7 +913,7 @@ export class DependencyPlanner extends Context.Service<
                 const sameSourceDependency = allSkillsByName.get(dependencyName);
 
                 if (sameSourceDependency === undefined) {
-                  return yield* new DependencySkillNotFoundError({
+                  return yield* DependencySkillNotFoundError.make({
                     dependencyName,
                     requiredBy: skill.skillName,
                     source: formatNormalizedSource(
@@ -939,7 +936,7 @@ export class DependencyPlanner extends Context.Service<
               );
 
               if ("reason" in selectedDependencySkill) {
-                return yield* new DependencySourceResolutionError({
+                return yield* DependencySourceResolutionError.make({
                   dependencyLocator: dependencyName,
                   reason: selectedDependencySkill.reason,
                   requiredBy: skill.skillName,
@@ -961,7 +958,7 @@ export class DependencyPlanner extends Context.Service<
             const dependencySourceContext = sourceContextsByKey.get(dependencySourceContextKey);
 
             if (dependencySourceContext === undefined) {
-              return yield* new DependencySourceResolutionError({
+              return yield* DependencySourceResolutionError.make({
                 dependencyLocator: formatNormalizedSource(dependencySkill.source),
                 reason: "Dependency source context was not available for planning.",
                 requiredBy: skill.skillName,
@@ -990,7 +987,7 @@ export class DependencyPlanner extends Context.Service<
           const requestedSkill = visibleSkillsByName.get(rootSkillName);
 
           if (requestedSkill === undefined) {
-            return yield* new RequestedSkillNotFoundError({
+            return yield* RequestedSkillNotFoundError.make({
               skillName: rootSkillName,
               source: rootSourceContext.stagedSource.sourceLocator,
             });

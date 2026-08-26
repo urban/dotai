@@ -1,9 +1,9 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer, Schema } from "effect";
 
-import type { DotaiLockfile } from "./domain";
+type DotaiLockfile = import("./domain").DotaiLockfile;
 import { LockfileParseError, LockfileWriteError } from "./domain";
 
 const LocalSourceSchema = Schema.TaggedStruct("LocalSource", {
@@ -55,7 +55,7 @@ export class LockfileStore extends Context.Service<
       lockfile: DotaiLockfile,
     ) => Effect.Effect<void, PlatformError | LockfileWriteError>;
   }
->()("dotai/LockfileStore") {
+>()("@urban/dotai/LockfileStore") {
   static readonly layer = Layer.effect(
     LockfileStore,
     Effect.gen(function* () {
@@ -74,12 +74,11 @@ export class LockfileStore extends Context.Service<
         const content = yield* fileSystem.readFileString(lockfilePath);
 
         return yield* decodeLockfileJson(content).pipe(
-          Effect.mapError(
-            (error) =>
-              new LockfileParseError({
-                lockfilePath,
-                reason: formatSchemaError(error),
-              }),
+          Effect.mapError((error) =>
+            LockfileParseError.make({
+              lockfilePath,
+              reason: formatSchemaError(error),
+            }),
           ),
         );
       });
@@ -97,12 +96,11 @@ export class LockfileStore extends Context.Service<
 
         const json = yield* encodeLockfileJson(lockfile).pipe(
           Effect.map((encodedLockfile) => `${encodedLockfile}\n`),
-          Effect.mapError(
-            (error) =>
-              new LockfileWriteError({
-                lockfilePath,
-                reason: formatSchemaError(error),
-              }),
+          Effect.mapError((error) =>
+            LockfileWriteError.make({
+              lockfilePath,
+              reason: formatSchemaError(error),
+            }),
           ),
         );
 
@@ -110,10 +108,10 @@ export class LockfileStore extends Context.Service<
           Effect.andThen(fileSystem.rename(temporaryLockfilePath, lockfilePath)),
           Effect.catchTag("PlatformError", (error) =>
             fileSystem.remove(temporaryLockfilePath, { force: true }).pipe(
-              Effect.catch(() => Effect.void),
+              Effect.ignore,
               Effect.andThen(
                 Effect.fail(
-                  new LockfileWriteError({
+                  LockfileWriteError.make({
                     lockfilePath,
                     reason: formatPlatformError(error),
                   }),

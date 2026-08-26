@@ -1,11 +1,11 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import * as Terminal from "effect/Terminal";
 import { Context, Effect, Layer, Option } from "effect";
 import { Prompt } from "effect/unstable/cli";
 
-import type { InstallWorkflowInput } from "./domain";
+type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
 import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
@@ -14,7 +14,7 @@ import {
   SourceMaterializationFailedError,
 } from "./domain";
 import { LockfileStore } from "./LockfileStore";
-import { type MissingHomeDirectoryError } from "./RuntimeDirectories";
+type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 import { SkillCatalog } from "./SkillCatalog";
 import { SourceWorkspace } from "./SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
@@ -86,7 +86,7 @@ export class SkillSelection extends Context.Service<
       | Terminal.QuitError
     >;
   }
->()("dotai/SkillSelection") {
+>()("@urban/dotai/SkillSelection") {
   static readonly layer = Layer.effect(
     SkillSelection,
     Effect.gen(function* () {

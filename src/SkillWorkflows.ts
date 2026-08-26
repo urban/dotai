@@ -1,18 +1,16 @@
-import type { PlatformError } from "effect/PlatformError";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-import type {
-  DiscoverWorkflowInput,
-  DiscoverWorkflowResult,
-  InstallWorkflowInput,
-  InstallWorkflowResult,
-  ListWorkflowInput,
-  ListWorkflowResult,
-  UninstallWorkflowInput,
-  UninstallWorkflowResult,
-  UpdateWorkflowInput,
-  UpdateWorkflowResult,
-} from "./domain";
+type DiscoverWorkflowInput = import("./domain").DiscoverWorkflowInput;
+type DiscoverWorkflowResult = import("./domain").DiscoverWorkflowResult;
+type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
+type InstallWorkflowResult = import("./domain").InstallWorkflowResult;
+type ListWorkflowInput = import("./domain").ListWorkflowInput;
+type ListWorkflowResult = import("./domain").ListWorkflowResult;
+type UninstallWorkflowInput = import("./domain").UninstallWorkflowInput;
+type UninstallWorkflowResult = import("./domain").UninstallWorkflowResult;
+type UpdateWorkflowInput = import("./domain").UpdateWorkflowInput;
+type UpdateWorkflowResult = import("./domain").UpdateWorkflowResult;
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
@@ -116,7 +114,7 @@ export class SkillWorkflows extends Context.Service<
       | UpdateSourceRefreshError
     >;
   }
->()("dotai/SkillWorkflows") {
+>()("@urban/dotai/SkillWorkflows") {
   static readonly layer = Layer.effect(
     SkillWorkflows,
     Effect.gen(function* () {
@@ -128,7 +126,7 @@ export class SkillWorkflows extends Context.Service<
       const sourceWorkspace = yield* SourceWorkspace;
 
       const toUninstallRollbackError = (error: LockfileWriteError): UninstallRollbackError =>
-        new UninstallRollbackError({
+        UninstallRollbackError.make({
           lockfilePath: error.lockfilePath,
           reason: error.reason,
         });
@@ -136,7 +134,7 @@ export class SkillWorkflows extends Context.Service<
       const toUpdateMutationRollbackError = (
         error: MutationExecutionError,
       ): UpdateMutationRollbackError =>
-        new UpdateMutationRollbackError({
+        UpdateMutationRollbackError.make({
           path: error.path,
           reason: error.reason,
         });
@@ -144,7 +142,7 @@ export class SkillWorkflows extends Context.Service<
       const toUpdateLockfileRollbackError = (
         error: LockfileWriteError,
       ): UpdateLockfileRollbackError =>
-        new UpdateLockfileRollbackError({
+        UpdateLockfileRollbackError.make({
           lockfilePath: error.lockfilePath,
           reason: error.reason,
         });
@@ -267,10 +265,7 @@ export class SkillWorkflows extends Context.Service<
             const rollbackCopiedSkills = () =>
               Effect.forEach(
                 [...copiedSkillNames].reverse(),
-                (skillName) =>
-                  mutationExecutor
-                    .removeSkill(target, skillName)
-                    .pipe(Effect.catch(() => Effect.void)),
+                (skillName) => mutationExecutor.removeSkill(target, skillName).pipe(Effect.ignore),
                 {
                   discard: true,
                 },
@@ -388,7 +383,7 @@ export class SkillWorkflows extends Context.Service<
 
             yield* mutationExecutor
               .commitStagedSkillRemoval(target, uninstallPlan.requestedSkillName)
-              .pipe(Effect.catch(() => Effect.void));
+              .pipe(Effect.ignore);
 
             return {
               _tag: "UninstallWorkflowResult",
@@ -561,9 +556,7 @@ export class SkillWorkflows extends Context.Service<
             yield* Effect.forEach(
               stagedSkillNames,
               (skillName) =>
-                mutationExecutor
-                  .commitStagedSkillRemoval(target, skillName)
-                  .pipe(Effect.catch(() => Effect.void)),
+                mutationExecutor.commitStagedSkillRemoval(target, skillName).pipe(Effect.ignore),
               {
                 discard: true,
               },

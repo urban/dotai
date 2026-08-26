@@ -1,31 +1,34 @@
+import { dual } from "effect/Function";
+import * as Predicate from "effect/Predicate";
+
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
   DependencySourceResolutionError,
   DiscoveryRootNotFoundError,
-  type DiscoverWorkflowInput,
-  type DiscoverWorkflowResult,
-  type InstallWorkflowInput,
-  type InstallWorkflowResult,
   InvalidSourceLocatorError,
   LockfileParseError,
   LockfileWriteError,
-  type ListWorkflowResult,
   MutationExecutionError,
   RequestedSkillNotFoundError,
   SkillManifestInvalidError,
   SourceMaterializationFailedError,
-  type ResolvedTarget,
   UninstallRollbackError,
-  type UninstallWorkflowResult,
-  type UpdateWorkflowInput,
   UpdateLockfileRollbackError,
   UpdateMutationRollbackError,
-  type UpdateWorkflowResult,
   UpdateProvenanceNotFoundError,
   UpdateSourceRefreshError,
 } from "./domain";
-import type { MissingHomeDirectoryError } from "./RuntimeDirectories";
+type DiscoverWorkflowInput = import("./domain").DiscoverWorkflowInput;
+type DiscoverWorkflowResult = import("./domain").DiscoverWorkflowResult;
+type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
+type InstallWorkflowResult = import("./domain").InstallWorkflowResult;
+type ListWorkflowResult = import("./domain").ListWorkflowResult;
+type ResolvedTarget = import("./domain").ResolvedTarget;
+type UninstallWorkflowResult = import("./domain").UninstallWorkflowResult;
+type UpdateWorkflowInput = import("./domain").UpdateWorkflowInput;
+type UpdateWorkflowResult = import("./domain").UpdateWorkflowResult;
+type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 
 interface RenderTargetContext {
   readonly rootPath: string;
@@ -91,10 +94,12 @@ const renderContext = (
   ...(context.lockfilePath === undefined ? [] : [`Lock file: ${context.lockfilePath}`]),
 ];
 
-export const renderNoMutationNoop = (
-  reason: string,
-  context: FailureContext & { readonly lockfilePath: string },
-): string =>
+type NoMutationContext = FailureContext & { readonly lockfilePath: string };
+
+export const renderNoMutationNoop: {
+  (context: NoMutationContext): (reason: string) => string;
+  (reason: string, context: NoMutationContext): string;
+} = dual(2, (reason: string, context: NoMutationContext): string =>
   renderResult({
     headline: "No changes",
     contextLines: renderContext(context),
@@ -103,10 +108,11 @@ export const renderNoMutationNoop = (
       lines: [reason],
     },
     footer: "No files or lock file were changed.",
-  });
+  }),
+);
 
-export const renderListWorkflowResult = (result: ListWorkflowResult): string => {
-  return renderResult({
+export const renderListWorkflowResult = (result: ListWorkflowResult): string =>
+  renderResult({
     headline: "Installed skills",
     contextLines: renderContext({
       skillsDirectory: result.target.skillsPath,
@@ -120,10 +126,9 @@ export const renderListWorkflowResult = (result: ListWorkflowResult): string => 
           : result.installedSkills.map((skillName) => skillName),
     },
   });
-};
 
-export const renderDiscoverWorkflowResult = (result: DiscoverWorkflowResult): string => {
-  return renderResult({
+export const renderDiscoverWorkflowResult = (result: DiscoverWorkflowResult): string =>
+  renderResult({
     headline: "Discovered skills",
     contextLines: renderContext({
       source: result.source.sourceLocator,
@@ -138,7 +143,6 @@ export const renderDiscoverWorkflowResult = (result: DiscoverWorkflowResult): st
           : result.visibleSkills.map((skill) => skill.skillName),
     },
   });
-};
 
 export const renderInstallWorkflowResult = (result: InstallWorkflowResult): string => {
   switch (result._tag) {
@@ -297,11 +301,14 @@ const renderFailure = (
     footer,
   });
 
-export const renderReadOnlyFailure = (
-  headline: string,
-  context: FailureContext,
-  causeLines: ReadonlyArray<string>,
-): string => renderFailure(headline, context, causeLines);
+export const renderReadOnlyFailure: {
+  (context: FailureContext, causeLines: ReadonlyArray<string>): (headline: string) => string;
+  (headline: string, context: FailureContext, causeLines: ReadonlyArray<string>): string;
+} = dual(
+  3,
+  (headline: string, context: FailureContext, causeLines: ReadonlyArray<string>): string =>
+    renderFailure(headline, context, causeLines),
+);
 
 const renderMissingHomeDirectoryFailure = (
   error: MissingHomeDirectoryError,
@@ -387,229 +394,246 @@ const renderMutationExecutionFailure = (
   context: FailureContext,
 ): string => renderFailure(headline, context, [`Path: ${error.path}`, error.reason]);
 
-export const renderListWorkflowFailure = (
-  error: MissingHomeDirectoryError | DiscoveryRootNotFoundError | SkillManifestInvalidError,
-  target?: ResolvedTarget,
-): string => {
-  switch (error._tag) {
-    case "MissingHomeDirectoryError":
-      return renderMissingHomeDirectoryFailure(error, { target });
-    case "DiscoveryRootNotFoundError":
-      return renderDiscoveryRootNotFoundFailure(error, { target });
-    case "SkillManifestInvalidError":
-      return renderInvalidManifestFailure(error, { target });
-    default: {
-      const _exhaustive: never = error;
+type ListWorkflowFailure =
+  | MissingHomeDirectoryError
+  | DiscoveryRootNotFoundError
+  | SkillManifestInvalidError;
+type DiscoverWorkflowFailure =
+  | ListWorkflowFailure
+  | InvalidSourceLocatorError
+  | SourceMaterializationFailedError;
+type InstallWorkflowFailure =
+  | DiscoverWorkflowFailure
+  | RequestedSkillNotFoundError
+  | DependencySkillNotFoundError
+  | DependencySourceResolutionError
+  | DependencyCycleDetectedError
+  | MutationExecutionError
+  | LockfileParseError
+  | LockfileWriteError;
+type UninstallWorkflowFailure =
+  | ListWorkflowFailure
+  | LockfileParseError
+  | MutationExecutionError
+  | UninstallRollbackError
+  | LockfileWriteError;
+type UpdateWorkflowFailure =
+  | InstallWorkflowFailure
+  | UpdateMutationRollbackError
+  | UpdateLockfileRollbackError
+  | UpdateProvenanceNotFoundError
+  | UpdateSourceRefreshError;
 
-      return _exhaustive;
+export const renderListWorkflowFailure: {
+  (target?: ResolvedTarget): (error: ListWorkflowFailure) => string;
+  (error: ListWorkflowFailure, target?: ResolvedTarget): string;
+} = dual(
+  (args) => Predicate.hasProperty(args[0], "_tag"),
+  (error: ListWorkflowFailure, target?: ResolvedTarget): string => {
+    switch (error._tag) {
+      case "MissingHomeDirectoryError":
+        return renderMissingHomeDirectoryFailure(error, { target });
+      case "DiscoveryRootNotFoundError":
+        return renderDiscoveryRootNotFoundFailure(error, { target });
+      case "SkillManifestInvalidError":
+        return renderInvalidManifestFailure(error, { target });
+      default: {
+        const _exhaustive: never = error;
+
+        return _exhaustive;
+      }
     }
-  }
-};
+  },
+);
 
-export const renderDiscoverWorkflowFailure = (
-  error:
-    | MissingHomeDirectoryError
-    | DiscoveryRootNotFoundError
-    | InvalidSourceLocatorError
-    | SkillManifestInvalidError
-    | SourceMaterializationFailedError,
-  input: DiscoverWorkflowInput,
-  target?: ResolvedTarget,
-): string => {
-  switch (error._tag) {
-    case "MissingHomeDirectoryError":
-      return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
-    case "InvalidSourceLocatorError":
-      return renderInvalidSourceLocatorFailure(error, target);
-    case "SourceMaterializationFailedError":
-      return renderSourceMaterializationFailure(error, target);
-    case "DiscoveryRootNotFoundError":
-      return renderDiscoveryRootNotFoundFailure(error, {
-        source: error.source ?? input.source,
-        target,
-      });
-    case "SkillManifestInvalidError":
-      return renderInvalidManifestFailure(error, { source: error.source ?? input.source, target });
-    default: {
-      const _exhaustive: never = error;
+export const renderDiscoverWorkflowFailure: {
+  (
+    input: DiscoverWorkflowInput,
+    target?: ResolvedTarget,
+  ): (error: DiscoverWorkflowFailure) => string;
+  (error: DiscoverWorkflowFailure, input: DiscoverWorkflowInput, target?: ResolvedTarget): string;
+} = dual(
+  (args) => Predicate.hasProperty(args[0], "_tag"),
+  (
+    error: DiscoverWorkflowFailure,
+    input: DiscoverWorkflowInput,
+    target?: ResolvedTarget,
+  ): string => {
+    switch (error._tag) {
+      case "MissingHomeDirectoryError":
+        return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
+      case "InvalidSourceLocatorError":
+        return renderInvalidSourceLocatorFailure(error, target);
+      case "SourceMaterializationFailedError":
+        return renderSourceMaterializationFailure(error, target);
+      case "DiscoveryRootNotFoundError":
+        return renderDiscoveryRootNotFoundFailure(error, {
+          source: error.source ?? input.source,
+          target,
+        });
+      case "SkillManifestInvalidError":
+        return renderInvalidManifestFailure(error, {
+          source: error.source ?? input.source,
+          target,
+        });
+      default: {
+        const _exhaustive: never = error;
 
-      return _exhaustive;
+        return _exhaustive;
+      }
     }
-  }
-};
+  },
+);
 
-export const renderInstallWorkflowFailure = (
-  error:
-    | MissingHomeDirectoryError
-    | DiscoveryRootNotFoundError
-    | InvalidSourceLocatorError
-    | SkillManifestInvalidError
-    | SourceMaterializationFailedError
-    | RequestedSkillNotFoundError
-    | DependencySkillNotFoundError
-    | DependencySourceResolutionError
-    | DependencyCycleDetectedError
-    | MutationExecutionError
-    | LockfileParseError
-    | LockfileWriteError,
-  input: InstallWorkflowInput,
-  target?: ResolvedTarget,
-): string => {
-  switch (error._tag) {
-    case "MissingHomeDirectoryError":
-      return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
-    case "InvalidSourceLocatorError":
-      return renderInvalidSourceLocatorFailure(error, target);
-    case "SourceMaterializationFailedError":
-      return renderSourceMaterializationFailure(error, target);
-    case "DiscoveryRootNotFoundError":
-      return renderDiscoveryRootNotFoundFailure(error, {
-        source: error.source ?? input.source,
-        target,
-      });
-    case "SkillManifestInvalidError":
-      return renderInvalidManifestFailure(error, { source: error.source ?? input.source, target });
-    case "RequestedSkillNotFoundError":
-      return renderRequestedSkillNotFoundFailure(error, target);
-    case "DependencySkillNotFoundError":
-      return renderDependencySkillNotFoundFailure(error, target);
-    case "DependencySourceResolutionError":
-      return renderDependencySourceResolutionFailure(error, { source: input.source, target });
-    case "DependencyCycleDetectedError":
-      return renderDependencyCycleDetectedFailure(error, { source: input.source, target });
-    case "MutationExecutionError":
-      return renderMutationExecutionFailure("Error: failed to install skill", error, {
-        source: input.source,
-        target,
-      });
-    case "LockfileParseError":
-      return renderLockfileParseFailure(error, { source: input.source, target });
-    case "LockfileWriteError":
-      return renderLockfileWriteFailure(error, { source: input.source, target });
-    default: {
-      const _exhaustive: never = error;
+export const renderInstallWorkflowFailure: {
+  (input: InstallWorkflowInput, target?: ResolvedTarget): (error: InstallWorkflowFailure) => string;
+  (error: InstallWorkflowFailure, input: InstallWorkflowInput, target?: ResolvedTarget): string;
+} = dual(
+  (args) => Predicate.hasProperty(args[0], "_tag"),
+  (error: InstallWorkflowFailure, input: InstallWorkflowInput, target?: ResolvedTarget): string => {
+    switch (error._tag) {
+      case "MissingHomeDirectoryError":
+        return renderMissingHomeDirectoryFailure(error, { source: input.source, target });
+      case "InvalidSourceLocatorError":
+        return renderInvalidSourceLocatorFailure(error, target);
+      case "SourceMaterializationFailedError":
+        return renderSourceMaterializationFailure(error, target);
+      case "DiscoveryRootNotFoundError":
+        return renderDiscoveryRootNotFoundFailure(error, {
+          source: error.source ?? input.source,
+          target,
+        });
+      case "SkillManifestInvalidError":
+        return renderInvalidManifestFailure(error, {
+          source: error.source ?? input.source,
+          target,
+        });
+      case "RequestedSkillNotFoundError":
+        return renderRequestedSkillNotFoundFailure(error, target);
+      case "DependencySkillNotFoundError":
+        return renderDependencySkillNotFoundFailure(error, target);
+      case "DependencySourceResolutionError":
+        return renderDependencySourceResolutionFailure(error, { source: input.source, target });
+      case "DependencyCycleDetectedError":
+        return renderDependencyCycleDetectedFailure(error, { source: input.source, target });
+      case "MutationExecutionError":
+        return renderMutationExecutionFailure("Error: failed to install skill", error, {
+          source: input.source,
+          target,
+        });
+      case "LockfileParseError":
+        return renderLockfileParseFailure(error, { source: input.source, target });
+      case "LockfileWriteError":
+        return renderLockfileWriteFailure(error, { source: input.source, target });
+      default: {
+        const _exhaustive: never = error;
 
-      return _exhaustive;
+        return _exhaustive;
+      }
     }
-  }
-};
+  },
+);
 
-export const renderUninstallWorkflowFailure = (
-  error:
-    | MissingHomeDirectoryError
-    | DiscoveryRootNotFoundError
-    | SkillManifestInvalidError
-    | LockfileParseError
-    | MutationExecutionError
-    | UninstallRollbackError
-    | LockfileWriteError,
-  target?: ResolvedTarget,
-): string => {
-  switch (error._tag) {
-    case "MissingHomeDirectoryError":
-      return renderMissingHomeDirectoryFailure(error, { target });
-    case "DiscoveryRootNotFoundError":
-      return renderDiscoveryRootNotFoundFailure(error, { target });
-    case "SkillManifestInvalidError":
-      return renderInvalidManifestFailure(error, { target });
-    case "LockfileParseError":
-      return renderLockfileParseFailure(error, { target });
-    case "MutationExecutionError":
-      return renderMutationExecutionFailure("Error: failed to uninstall skill", error, { target });
-    case "LockfileWriteError":
-      return renderLockfileWriteFailure(error, { target });
-    case "UninstallRollbackError":
-      return renderFailure(
-        "Error: failed to write lock file",
-        { target },
-        [`Lock file: ${error.lockfilePath}`, error.reason],
-        "Staged filesystem changes were rolled back. The previously committed state was restored.",
-      );
-    default: {
-      const _exhaustive: never = error;
+export const renderUninstallWorkflowFailure: {
+  (target?: ResolvedTarget): (error: UninstallWorkflowFailure) => string;
+  (error: UninstallWorkflowFailure, target?: ResolvedTarget): string;
+} = dual(
+  (args) => Predicate.hasProperty(args[0], "_tag"),
+  (error: UninstallWorkflowFailure, target?: ResolvedTarget): string => {
+    switch (error._tag) {
+      case "MissingHomeDirectoryError":
+        return renderMissingHomeDirectoryFailure(error, { target });
+      case "DiscoveryRootNotFoundError":
+        return renderDiscoveryRootNotFoundFailure(error, { target });
+      case "SkillManifestInvalidError":
+        return renderInvalidManifestFailure(error, { target });
+      case "LockfileParseError":
+        return renderLockfileParseFailure(error, { target });
+      case "MutationExecutionError":
+        return renderMutationExecutionFailure("Error: failed to uninstall skill", error, {
+          target,
+        });
+      case "LockfileWriteError":
+        return renderLockfileWriteFailure(error, { target });
+      case "UninstallRollbackError":
+        return renderFailure(
+          "Error: failed to write lock file",
+          { target },
+          [`Lock file: ${error.lockfilePath}`, error.reason],
+          "Staged filesystem changes were rolled back. The previously committed state was restored.",
+        );
+      default: {
+        const _exhaustive: never = error;
 
-      return _exhaustive;
+        return _exhaustive;
+      }
     }
-  }
-};
+  },
+);
 
-export const renderUpdateWorkflowFailure = (
-  error:
-    | MissingHomeDirectoryError
-    | DiscoveryRootNotFoundError
-    | InvalidSourceLocatorError
-    | SkillManifestInvalidError
-    | SourceMaterializationFailedError
-    | RequestedSkillNotFoundError
-    | DependencySkillNotFoundError
-    | DependencySourceResolutionError
-    | DependencyCycleDetectedError
-    | MutationExecutionError
-    | LockfileParseError
-    | LockfileWriteError
-    | UpdateMutationRollbackError
-    | UpdateLockfileRollbackError
-    | UpdateProvenanceNotFoundError
-    | UpdateSourceRefreshError,
-  _input: UpdateWorkflowInput,
-  target?: ResolvedTarget,
-): string => {
-  switch (error._tag) {
-    case "MissingHomeDirectoryError":
-      return renderMissingHomeDirectoryFailure(error, { target });
-    case "InvalidSourceLocatorError":
-      return renderInvalidSourceLocatorFailure(error, target);
-    case "SourceMaterializationFailedError":
-      return renderSourceMaterializationFailure(error, target);
-    case "DiscoveryRootNotFoundError":
-      return renderDiscoveryRootNotFoundFailure(error, { source: error.source, target });
-    case "SkillManifestInvalidError":
-      return renderInvalidManifestFailure(error, { source: error.source, target });
-    case "RequestedSkillNotFoundError":
-      return renderRequestedSkillNotFoundFailure(error, target);
-    case "DependencySkillNotFoundError":
-      return renderDependencySkillNotFoundFailure(error, target);
-    case "DependencySourceResolutionError":
-      return renderDependencySourceResolutionFailure(error, { target });
-    case "DependencyCycleDetectedError":
-      return renderDependencyCycleDetectedFailure(error, { target });
-    case "MutationExecutionError":
-      return renderMutationExecutionFailure("Error: failed to refresh installed skill", error, {
-        target,
-      });
-    case "LockfileParseError":
-      return renderLockfileParseFailure(error, { target });
-    case "LockfileWriteError":
-      return renderLockfileWriteFailure(error, { target });
-    case "UpdateMutationRollbackError":
-      return renderFailure(
-        "Error: failed to refresh installed skill",
-        { target },
-        [...(error.path === undefined ? [] : [`Path: ${error.path}`]), error.reason],
-        "Staged filesystem changes were rolled back. The previously committed state was restored.",
-      );
-    case "UpdateLockfileRollbackError":
-      return renderFailure(
-        "Error: failed to write lock file",
-        { target },
-        [`Lock file: ${error.lockfilePath}`, error.reason],
-        "Staged filesystem changes were rolled back. The previously committed state was restored.",
-      );
-    case "UpdateProvenanceNotFoundError":
-      return renderFailure("Error: missing recorded provenance", { target }, [
-        `Skill: ${error.skillName}`,
-        error.reason,
-      ]);
-    case "UpdateSourceRefreshError":
-      return renderFailure(
-        "Error: failed to refresh recorded source",
-        { source: error.source, target },
-        [`Skill: ${error.skillName}`, error.reason],
-      );
-    default: {
-      const _exhaustive: never = error;
+export const renderUpdateWorkflowFailure: {
+  (input: UpdateWorkflowInput, target?: ResolvedTarget): (error: UpdateWorkflowFailure) => string;
+  (error: UpdateWorkflowFailure, input: UpdateWorkflowInput, target?: ResolvedTarget): string;
+} = dual(
+  (args) => Predicate.hasProperty(args[0], "_tag"),
+  (error: UpdateWorkflowFailure, _input: UpdateWorkflowInput, target?: ResolvedTarget): string => {
+    switch (error._tag) {
+      case "MissingHomeDirectoryError":
+        return renderMissingHomeDirectoryFailure(error, { target });
+      case "InvalidSourceLocatorError":
+        return renderInvalidSourceLocatorFailure(error, target);
+      case "SourceMaterializationFailedError":
+        return renderSourceMaterializationFailure(error, target);
+      case "DiscoveryRootNotFoundError":
+        return renderDiscoveryRootNotFoundFailure(error, { source: error.source, target });
+      case "SkillManifestInvalidError":
+        return renderInvalidManifestFailure(error, { source: error.source, target });
+      case "RequestedSkillNotFoundError":
+        return renderRequestedSkillNotFoundFailure(error, target);
+      case "DependencySkillNotFoundError":
+        return renderDependencySkillNotFoundFailure(error, target);
+      case "DependencySourceResolutionError":
+        return renderDependencySourceResolutionFailure(error, { target });
+      case "DependencyCycleDetectedError":
+        return renderDependencyCycleDetectedFailure(error, { target });
+      case "MutationExecutionError":
+        return renderMutationExecutionFailure("Error: failed to refresh installed skill", error, {
+          target,
+        });
+      case "LockfileParseError":
+        return renderLockfileParseFailure(error, { target });
+      case "LockfileWriteError":
+        return renderLockfileWriteFailure(error, { target });
+      case "UpdateMutationRollbackError":
+        return renderFailure(
+          "Error: failed to refresh installed skill",
+          { target },
+          [...(error.path === undefined ? [] : [`Path: ${error.path}`]), error.reason],
+          "Staged filesystem changes were rolled back. The previously committed state was restored.",
+        );
+      case "UpdateLockfileRollbackError":
+        return renderFailure(
+          "Error: failed to write lock file",
+          { target },
+          [`Lock file: ${error.lockfilePath}`, error.reason],
+          "Staged filesystem changes were rolled back. The previously committed state was restored.",
+        );
+      case "UpdateProvenanceNotFoundError":
+        return renderFailure("Error: missing recorded provenance", { target }, [
+          `Skill: ${error.skillName}`,
+          error.reason,
+        ]);
+      case "UpdateSourceRefreshError":
+        return renderFailure(
+          "Error: failed to refresh recorded source",
+          { source: error.source, target },
+          [`Skill: ${error.skillName}`, error.reason],
+        );
+      default: {
+        const _exhaustive: never = error;
 
-      return _exhaustive;
+        return _exhaustive;
+      }
     }
-  }
-};
+  },
+);

@@ -27,35 +27,35 @@ export const reposAgentsGuidance = [
   "- Do not import from `.dotai/repos/` - application code should continue importing from normal package dependencies",
 ].join("\n");
 
-export class ReposDirectoryMissingError extends Schema.TaggedErrorClass<ReposDirectoryMissingError>()(
+export class ReposDirectoryMissingError extends Schema.TaggedError<ReposDirectoryMissingError>()(
   "ReposDirectoryMissingError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class InvalidManagedRepoNameError extends Schema.TaggedErrorClass<InvalidManagedRepoNameError>()(
+export class InvalidManagedRepoNameError extends Schema.TaggedError<InvalidManagedRepoNameError>()(
   "InvalidManagedRepoNameError",
   {
     repoName: Schema.String,
   },
 ) {}
 
-export class ManagedRepoNotFoundError extends Schema.TaggedErrorClass<ManagedRepoNotFoundError>()(
+export class ManagedRepoNotFoundError extends Schema.TaggedError<ManagedRepoNotFoundError>()(
   "ManagedRepoNotFoundError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class LocalReposPathNotDirectoryError extends Schema.TaggedErrorClass<LocalReposPathNotDirectoryError>()(
+export class LocalReposPathNotDirectoryError extends Schema.TaggedError<LocalReposPathNotDirectoryError>()(
   "LocalReposPathNotDirectoryError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class LocalRepoAlreadyLinkedElsewhereError extends Schema.TaggedErrorClass<LocalRepoAlreadyLinkedElsewhereError>()(
+export class LocalRepoAlreadyLinkedElsewhereError extends Schema.TaggedError<LocalRepoAlreadyLinkedElsewhereError>()(
   "LocalRepoAlreadyLinkedElsewhereError",
   {
     path: Schema.String,
@@ -63,14 +63,14 @@ export class LocalRepoAlreadyLinkedElsewhereError extends Schema.TaggedErrorClas
   },
 ) {}
 
-export class LocalRepoAlreadyExistsError extends Schema.TaggedErrorClass<LocalRepoAlreadyExistsError>()(
+export class LocalRepoAlreadyExistsError extends Schema.TaggedError<LocalRepoAlreadyExistsError>()(
   "LocalRepoAlreadyExistsError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class GitCommandFailedError extends Schema.TaggedErrorClass<GitCommandFailedError>()(
+export class GitCommandFailedError extends Schema.TaggedError<GitCommandFailedError>()(
   "GitCommandFailedError",
   {
     command: Schema.Literals(["Clone", "Pull"]),
@@ -78,21 +78,21 @@ export class GitCommandFailedError extends Schema.TaggedErrorClass<GitCommandFai
   },
 ) {}
 
-export class ManagedRepoInvalidTargetError extends Schema.TaggedErrorClass<ManagedRepoInvalidTargetError>()(
+export class ManagedRepoInvalidTargetError extends Schema.TaggedError<ManagedRepoInvalidTargetError>()(
   "ManagedRepoInvalidTargetError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class ManagedRepoDirtyError extends Schema.TaggedErrorClass<ManagedRepoDirtyError>()(
+export class ManagedRepoDirtyError extends Schema.TaggedError<ManagedRepoDirtyError>()(
   "ManagedRepoDirtyError",
   {
     path: Schema.String,
   },
 ) {}
 
-export class ManagedRepoStatusUnavailableError extends Schema.TaggedErrorClass<ManagedRepoStatusUnavailableError>()(
+export class ManagedRepoStatusUnavailableError extends Schema.TaggedError<ManagedRepoStatusUnavailableError>()(
   "ManagedRepoStatusUnavailableError",
   {
     path: Schema.String,
@@ -170,7 +170,7 @@ const validateManagedRepoName = (
 ): Effect.Effect<string, InvalidManagedRepoNameError> =>
   isValidManagedRepoName(repoName)
     ? Effect.succeed(repoName)
-    : Effect.fail(new InvalidManagedRepoNameError({ repoName }));
+    : Effect.fail(InvalidManagedRepoNameError.make({ repoName }));
 
 const toAddRepoName = (input: ReposAddInput): string =>
   Option.isSome(input.directoryName)
@@ -189,7 +189,7 @@ export class Repos extends Context.Service<
       | InvalidManagedRepoNameError
       | GitCommandFailedError
     >;
-    readonly init: () => Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError>;
+    readonly init: Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError>;
     readonly delete: (
       input: ReposDeleteInput,
     ) => Effect.Effect<
@@ -218,7 +218,7 @@ export class Repos extends Context.Service<
       | RepoLinkRegistryParseError
       | RepoLinkRegistryWriteError
     >;
-    readonly list: () => Effect.Effect<
+    readonly list: Effect.Effect<
       ReadonlyArray<string>,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     >;
@@ -233,12 +233,12 @@ export class Repos extends Context.Service<
       | RepoLinkRegistryParseError
       | RepoLinkRegistryWriteError
     >;
-    readonly update: () => Effect.Effect<
+    readonly update: Effect.Effect<
       ReadonlyArray<ReposUpdateResult>,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     >;
   }
->()("dotai/Repos") {
+>()("@urban/dotai/Repos") {
   static readonly layer = Layer.effect(
     Repos,
     Effect.gen(function* () {
@@ -253,7 +253,7 @@ export class Repos extends Context.Service<
         string,
         MissingHomeDirectoryError
       > {
-        const directories = yield* runtimeDirectories.getDirectories();
+        const directories = yield* runtimeDirectories.getDirectories;
 
         return path.join(directories.homeDirectory, ".dotai", "repos");
       });
@@ -280,7 +280,7 @@ export class Repos extends Context.Service<
         const exists = yield* isDirectory(reposPath);
 
         if (!exists) {
-          return yield* new ReposDirectoryMissingError({ path: reposPath });
+          return yield* ReposDirectoryMissingError.make({ path: reposPath });
         }
 
         return reposPath;
@@ -337,36 +337,34 @@ export class Repos extends Context.Service<
           }),
         );
 
-      const init = Effect.fnUntraced(function* (): Effect.fn.Return<
-        ReposInitResult,
-        PlatformError | MissingHomeDirectoryError
-      > {
-        const reposPath = yield* getReposPath();
-        const exists = yield* isDirectory(reposPath);
+      const init: Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError> =
+        Effect.gen(function* () {
+          const reposPath = yield* getReposPath();
+          const exists = yield* isDirectory(reposPath);
 
-        if (!exists) {
-          yield* fileSystem.makeDirectory(reposPath, { recursive: true });
-        }
+          if (!exists) {
+            yield* fileSystem.makeDirectory(reposPath, { recursive: true });
+          }
 
-        return {
-          guidance: reposAgentsGuidance,
-          message: exists ? "~/.dotai/repos already exists" : "~/.dotai/repos created",
-        };
-      });
+          return {
+            guidance: reposAgentsGuidance,
+            message: exists ? "~/.dotai/repos already exists" : "~/.dotai/repos created",
+          };
+        });
 
-      const list = Effect.fnUntraced(function* (): Effect.fn.Return<
+      const list: Effect.Effect<
         ReadonlyArray<string>,
         PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
-      > {
+      > = Effect.gen(function* () {
         const reposPath = yield* requireReposDirectory();
 
         return yield* managedRepoNames(reposPath);
       });
 
-      const update = Effect.fnUntraced(function* (): Effect.fn.Return<
+      const update: Effect.Effect<
         ReadonlyArray<ReposUpdateResult>,
         PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
-      > {
+      > = Effect.gen(function* () {
         const reposPath = yield* requireReposDirectory();
         const names = yield* managedRepoNames(reposPath);
 
@@ -398,7 +396,7 @@ export class Repos extends Context.Service<
         | GitCommandFailedError
       > {
         const repoName = yield* validateManagedRepoName(toAddRepoName(input));
-        const directories = yield* runtimeDirectories.getDirectories();
+        const directories = yield* runtimeDirectories.getDirectories;
         const reposPath = yield* getReposPath();
         const repoPath = path.join(reposPath, repoName);
         const existingRepo = yield* isDirectory(repoPath);
@@ -408,7 +406,7 @@ export class Repos extends Context.Service<
         const exitCode = yield* runGit(args, directories.currentWorkingDirectory, "Inherit");
 
         if (exitCode !== 0) {
-          return yield* new GitCommandFailedError({
+          return yield* GitCommandFailedError.make({
             command: existingRepo ? "Pull" : "Clone",
             path: repoPath,
           });
@@ -481,14 +479,14 @@ export class Repos extends Context.Service<
         const exists = yield* fileSystem.exists(repoPath);
 
         if (!exists) {
-          return yield* new ManagedRepoNotFoundError({ path: repoPath });
+          return yield* ManagedRepoNotFoundError.make({ path: repoPath });
         }
 
         const repoLinkTarget = yield* readLinkIfPresent(repoPath);
         const repoIsDirectory = yield* isDirectory(repoPath);
 
         if (Option.isSome(repoLinkTarget) || !repoIsDirectory) {
-          return yield* new ManagedRepoInvalidTargetError({ path: repoPath });
+          return yield* ManagedRepoInvalidTargetError.make({ path: repoPath });
         }
 
         const gitPath = path.join(repoPath, ".git");
@@ -496,7 +494,7 @@ export class Repos extends Context.Service<
         const gitPathIsDirectory = yield* isDirectory(gitPath);
 
         if (Option.isSome(gitLinkTarget) || !gitPathIsDirectory) {
-          return yield* new ManagedRepoInvalidTargetError({ path: repoPath });
+          return yield* ManagedRepoInvalidTargetError.make({ path: repoPath });
         }
 
         return repoPath;
@@ -542,15 +540,15 @@ export class Repos extends Context.Service<
 
         if (!input.force) {
           const status = yield* gitStatus(repoPath).pipe(
-            Effect.mapError(() => new ManagedRepoStatusUnavailableError({ path: repoPath })),
+            Effect.mapError(() => ManagedRepoStatusUnavailableError.make({ path: repoPath })),
           );
 
           if (status.exitCode !== 0) {
-            return yield* new ManagedRepoStatusUnavailableError({ path: repoPath });
+            return yield* ManagedRepoStatusUnavailableError.make({ path: repoPath });
           }
 
           if (status.output.length > 0) {
-            return yield* new ManagedRepoDirtyError({ path: repoPath });
+            return yield* ManagedRepoDirtyError.make({ path: repoPath });
           }
         }
 
@@ -633,14 +631,14 @@ export class Repos extends Context.Service<
         | RepoLinkRegistryWriteError
       > {
         const repoName = yield* validateManagedRepoName(input.repoName);
-        const directories = yield* runtimeDirectories.getDirectories();
-        yield* repoLinkRegistry.validate();
+        const directories = yield* runtimeDirectories.getDirectories;
+        yield* repoLinkRegistry.validate;
         const reposPath = yield* getReposPath();
         const sourceRepoPath = path.join(reposPath, repoName);
         const sourceExists = yield* isDirectory(sourceRepoPath);
 
         if (!sourceExists) {
-          return yield* new ManagedRepoNotFoundError({ path: sourceRepoPath });
+          return yield* ManagedRepoNotFoundError.make({ path: sourceRepoPath });
         }
 
         const localReposPath = path.join(directories.currentWorkingDirectory, ".dotai", "repos");
@@ -653,7 +651,7 @@ export class Repos extends Context.Service<
           const localReposIsDirectory = yield* isDirectory(localReposPath);
 
           if (!localReposIsDirectory) {
-            return yield* new LocalReposPathNotDirectoryError({ path: ".dotai/repos" });
+            return yield* LocalReposPathNotDirectoryError.make({ path: ".dotai/repos" });
           }
         }
 
@@ -670,7 +668,7 @@ export class Repos extends Context.Service<
             };
           }
 
-          return yield* new LocalRepoAlreadyLinkedElsewhereError({
+          return yield* LocalRepoAlreadyLinkedElsewhereError.make({
             path: `.dotai/repos/${repoName}`,
             target: linkTarget.value,
           });
@@ -679,7 +677,7 @@ export class Repos extends Context.Service<
         const localRepoExists = yield* fileSystem.exists(localRepoPath);
 
         if (localRepoExists) {
-          return yield* new LocalRepoAlreadyExistsError({ path: `.dotai/repos/${repoName}` });
+          return yield* LocalRepoAlreadyExistsError.make({ path: `.dotai/repos/${repoName}` });
         }
 
         yield* fileSystem.symlink(sourceRepoPath, localRepoPath);
@@ -703,8 +701,8 @@ export class Repos extends Context.Service<
         | RepoLinkRegistryWriteError
       > {
         const repoName = yield* validateManagedRepoName(input.repoName);
-        const directories = yield* runtimeDirectories.getDirectories();
-        yield* repoLinkRegistry.validate();
+        const directories = yield* runtimeDirectories.getDirectories;
+        yield* repoLinkRegistry.validate;
         const localRepoPath = path.join(
           directories.currentWorkingDirectory,
           ".dotai",
@@ -725,7 +723,7 @@ export class Repos extends Context.Service<
         const localRepoExists = yield* fileSystem.exists(localRepoPath);
 
         if (localRepoExists) {
-          return yield* new LocalRepoAlreadyExistsError({
+          return yield* LocalRepoAlreadyExistsError.make({
             path: `.dotai/repos/${repoName}`,
           });
         }

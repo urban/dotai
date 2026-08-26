@@ -4,14 +4,14 @@ export const ListWorkflowInput = Schema.Struct({
   global: Schema.Boolean,
 });
 
-export type ListWorkflowInput = Schema.Schema.Type<typeof ListWorkflowInput>;
+export type ListWorkflowInput = typeof ListWorkflowInput.Type;
 
 export const DiscoverWorkflowInput = Schema.Struct({
   global: Schema.Boolean,
   source: Schema.String,
 });
 
-export type DiscoverWorkflowInput = Schema.Schema.Type<typeof DiscoverWorkflowInput>;
+export type DiscoverWorkflowInput = typeof DiscoverWorkflowInput.Type;
 
 export const InstallWorkflowInput = Schema.Struct({
   global: Schema.Boolean,
@@ -19,21 +19,21 @@ export const InstallWorkflowInput = Schema.Struct({
   source: Schema.String,
 });
 
-export type InstallWorkflowInput = Schema.Schema.Type<typeof InstallWorkflowInput>;
+export type InstallWorkflowInput = typeof InstallWorkflowInput.Type;
 
 export const UninstallWorkflowInput = Schema.Struct({
   global: Schema.Boolean,
   requestedSkillName: Schema.String,
 });
 
-export type UninstallWorkflowInput = Schema.Schema.Type<typeof UninstallWorkflowInput>;
+export type UninstallWorkflowInput = typeof UninstallWorkflowInput.Type;
 
 export const UpdateWorkflowInput = Schema.Struct({
   global: Schema.Boolean,
   requestedSkillName: Schema.optional(Schema.String),
 });
 
-export type UpdateWorkflowInput = Schema.Schema.Type<typeof UpdateWorkflowInput>;
+export type UpdateWorkflowInput = typeof UpdateWorkflowInput.Type;
 
 export interface ResolvedTarget {
   readonly targetKind: "local" | "global";
@@ -228,7 +228,7 @@ export interface RuntimeDirectoryConfig {
   readonly homeDirectory: string;
 }
 
-export class InvalidSourceLocatorError extends Schema.TaggedErrorClass<InvalidSourceLocatorError>()(
+export class InvalidSourceLocatorError extends Schema.TaggedError<InvalidSourceLocatorError>()(
   "InvalidSourceLocatorError",
   {
     reason: Schema.String,
@@ -238,7 +238,7 @@ export class InvalidSourceLocatorError extends Schema.TaggedErrorClass<InvalidSo
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class SourceMaterializationFailedError extends Schema.TaggedErrorClass<SourceMaterializationFailedError>()(
+export class SourceMaterializationFailedError extends Schema.TaggedError<SourceMaterializationFailedError>()(
   "SourceMaterializationFailedError",
   {
     reason: Schema.String,
@@ -248,7 +248,7 @@ export class SourceMaterializationFailedError extends Schema.TaggedErrorClass<So
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class DiscoveryRootNotFoundError extends Schema.TaggedErrorClass<DiscoveryRootNotFoundError>()(
+export class DiscoveryRootNotFoundError extends Schema.TaggedError<DiscoveryRootNotFoundError>()(
   "DiscoveryRootNotFoundError",
   {
     path: Schema.String,
@@ -258,7 +258,7 @@ export class DiscoveryRootNotFoundError extends Schema.TaggedErrorClass<Discover
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class SkillManifestInvalidError extends Schema.TaggedErrorClass<SkillManifestInvalidError>()(
+export class SkillManifestInvalidError extends Schema.TaggedError<SkillManifestInvalidError>()(
   "SkillManifestInvalidError",
   {
     manifestPath: Schema.String,
@@ -269,7 +269,7 @@ export class SkillManifestInvalidError extends Schema.TaggedErrorClass<SkillMani
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class RequestedSkillNotFoundError extends Schema.TaggedErrorClass<RequestedSkillNotFoundError>()(
+export class RequestedSkillNotFoundError extends Schema.TaggedError<RequestedSkillNotFoundError>()(
   "RequestedSkillNotFoundError",
   {
     skillName: Schema.String,
@@ -279,7 +279,7 @@ export class RequestedSkillNotFoundError extends Schema.TaggedErrorClass<Request
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class DependencySkillNotFoundError extends Schema.TaggedErrorClass<DependencySkillNotFoundError>()(
+export class DependencySkillNotFoundError extends Schema.TaggedError<DependencySkillNotFoundError>()(
   "DependencySkillNotFoundError",
   {
     dependencyName: Schema.String,
@@ -290,7 +290,7 @@ export class DependencySkillNotFoundError extends Schema.TaggedErrorClass<Depend
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class DependencySourceResolutionError extends Schema.TaggedErrorClass<DependencySourceResolutionError>()(
+export class DependencySourceResolutionError extends Schema.TaggedError<DependencySourceResolutionError>()(
   "DependencySourceResolutionError",
   {
     dependencyLocator: Schema.String,
@@ -301,7 +301,7 @@ export class DependencySourceResolutionError extends Schema.TaggedErrorClass<Dep
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class DependencyCycleDetectedError extends Schema.TaggedErrorClass<DependencyCycleDetectedError>()(
+export class DependencyCycleDetectedError extends Schema.TaggedError<DependencyCycleDetectedError>()(
   "DependencyCycleDetectedError",
   {
     cyclePath: Schema.Array(Schema.String),
@@ -321,7 +321,7 @@ export interface DotaiLockfile {
   readonly version: 1;
 }
 
-export class LockfileParseError extends Schema.TaggedErrorClass<LockfileParseError>()(
+export class LockfileParseError extends Schema.TaggedError<LockfileParseError>()(
   "LockfileParseError",
   {
     lockfilePath: Schema.String,
@@ -331,7 +331,7 @@ export class LockfileParseError extends Schema.TaggedErrorClass<LockfileParseErr
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class LockfileWriteError extends Schema.TaggedErrorClass<LockfileWriteError>()(
+export class LockfileWriteError extends Schema.TaggedError<LockfileWriteError>()(
   "LockfileWriteError",
   {
     lockfilePath: Schema.String,
@@ -341,7 +341,7 @@ export class LockfileWriteError extends Schema.TaggedErrorClass<LockfileWriteErr
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class MutationExecutionError extends Schema.TaggedErrorClass<MutationExecutionError>()(
+export class MutationExecutionError extends Schema.TaggedError<MutationExecutionError>()(
   "MutationExecutionError",
   {
     path: Schema.String,
@@ -351,7 +351,7 @@ export class MutationExecutionError extends Schema.TaggedErrorClass<MutationExec
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class UninstallRollbackError extends Schema.TaggedErrorClass<UninstallRollbackError>()(
+export class UninstallRollbackError extends Schema.TaggedError<UninstallRollbackError>()(
   "UninstallRollbackError",
   {
     lockfilePath: Schema.String,
@@ -361,7 +361,7 @@ export class UninstallRollbackError extends Schema.TaggedErrorClass<UninstallRol
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class UpdateMutationRollbackError extends Schema.TaggedErrorClass<UpdateMutationRollbackError>()(
+export class UpdateMutationRollbackError extends Schema.TaggedError<UpdateMutationRollbackError>()(
   "UpdateMutationRollbackError",
   {
     path: Schema.optional(Schema.String),
@@ -371,7 +371,7 @@ export class UpdateMutationRollbackError extends Schema.TaggedErrorClass<UpdateM
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class UpdateLockfileRollbackError extends Schema.TaggedErrorClass<UpdateLockfileRollbackError>()(
+export class UpdateLockfileRollbackError extends Schema.TaggedError<UpdateLockfileRollbackError>()(
   "UpdateLockfileRollbackError",
   {
     lockfilePath: Schema.String,
@@ -381,7 +381,7 @@ export class UpdateLockfileRollbackError extends Schema.TaggedErrorClass<UpdateL
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class UpdateProvenanceNotFoundError extends Schema.TaggedErrorClass<UpdateProvenanceNotFoundError>()(
+export class UpdateProvenanceNotFoundError extends Schema.TaggedError<UpdateProvenanceNotFoundError>()(
   "UpdateProvenanceNotFoundError",
   {
     reason: Schema.String,
@@ -391,7 +391,7 @@ export class UpdateProvenanceNotFoundError extends Schema.TaggedErrorClass<Updat
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-export class UpdateSourceRefreshError extends Schema.TaggedErrorClass<UpdateSourceRefreshError>()(
+export class UpdateSourceRefreshError extends Schema.TaggedError<UpdateSourceRefreshError>()(
   "UpdateSourceRefreshError",
   {
     reason: Schema.String,

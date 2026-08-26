@@ -1,7 +1,8 @@
 import * as Path from "effect/Path";
 import { Context, Effect, Layer } from "effect";
 
-import type { ListWorkflowInput, ResolvedTarget } from "./domain";
+type ListWorkflowInput = import("./domain").ListWorkflowInput;
+type ResolvedTarget = import("./domain").ResolvedTarget;
 import { MissingHomeDirectoryError, RuntimeDirectories } from "./RuntimeDirectories";
 
 export class TargetPaths extends Context.Service<
@@ -11,7 +12,7 @@ export class TargetPaths extends Context.Service<
       input: ListWorkflowInput,
     ) => Effect.Effect<ResolvedTarget, MissingHomeDirectoryError>;
   }
->()("dotai/TargetPaths") {
+>()("@urban/dotai/TargetPaths") {
   static readonly layer = Layer.effect(
     TargetPaths,
     Effect.gen(function* () {
@@ -21,7 +22,7 @@ export class TargetPaths extends Context.Service<
       const resolve = Effect.fnUntraced(function* (
         input: ListWorkflowInput,
       ): Effect.fn.Return<ResolvedTarget, MissingHomeDirectoryError> {
-        const directories = yield* runtimeDirectories.getDirectories();
+        const directories = yield* runtimeDirectories.getDirectories;
 
         if (input.global) {
           const agentsRoot = path.join(directories.homeDirectory, ".agents");

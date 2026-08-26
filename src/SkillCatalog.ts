@@ -1,17 +1,14 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-import {
-  DiscoveryRootNotFoundError,
-  type DiscoveredSkill,
-  type InstalledSkill,
-  type NormalizedSource,
-  SkillManifestInvalidError,
-  type SkillManifest,
-  type SourceInventory,
-} from "./domain";
+import { DiscoveryRootNotFoundError, SkillManifestInvalidError } from "./domain";
+type DiscoveredSkill = import("./domain").DiscoveredSkill;
+type InstalledSkill = import("./domain").InstalledSkill;
+type NormalizedSource = import("./domain").NormalizedSource;
+type SkillManifest = import("./domain").SkillManifest;
+type SourceInventory = import("./domain").SourceInventory;
 
 interface ParsedSkillDirectory {
   readonly manifest: SkillManifest;
@@ -172,7 +169,7 @@ export class SkillCatalog extends Context.Service<
       PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
     >;
   }
->()("dotai/SkillCatalog") {
+>()("@urban/dotai/SkillCatalog") {
   static readonly layer = Layer.effect(
     SkillCatalog,
     Effect.gen(function* () {
@@ -188,7 +185,7 @@ export class SkillCatalog extends Context.Service<
         const manifestResult = parseSkillManifest(manifestFile);
 
         if ("reason" in manifestResult) {
-          return yield* new SkillManifestInvalidError({
+          return yield* SkillManifestInvalidError.make({
             manifestPath,
             reason: manifestResult.reason,
             source,
@@ -209,7 +206,7 @@ export class SkillCatalog extends Context.Service<
         const sourceRootExists = yield* fileSystem.exists(sourceRoot);
 
         if (!sourceRootExists) {
-          return yield* new DiscoveryRootNotFoundError({
+          return yield* DiscoveryRootNotFoundError.make({
             path: sourceRoot,
             source,
           });
@@ -218,7 +215,7 @@ export class SkillCatalog extends Context.Service<
         const sourceRootInfo = yield* fileSystem.stat(sourceRoot);
 
         if (sourceRootInfo.type !== "Directory") {
-          return yield* new DiscoveryRootNotFoundError({
+          return yield* DiscoveryRootNotFoundError.make({
             path: sourceRoot,
             source,
           });

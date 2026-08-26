@@ -19,14 +19,15 @@ const makeTestTerminal = (writes: Array<string>): Terminal.Terminal =>
 const runWithWrites = <A, E>(
   writes: Array<string>,
   effect: Effect.Effect<A, E, WorkIndicator>,
-): Effect.Effect<A, E> =>
-  effect.pipe(
-    Effect.provide(
-      WorkIndicator.layer.pipe(
-        Layer.provide(Layer.succeed(Terminal.Terminal, makeTestTerminal(writes))),
-      ),
-    ),
+): Effect.Effect<A, E> => {
+  const layer = WorkIndicator.layer.pipe(
+    Layer.provide(Layer.succeed(Terminal.Terminal, makeTestTerminal(writes))),
   );
+
+  return Effect.scoped(
+    Layer.build(layer).pipe(Effect.flatMap((context) => Effect.provideContext(effect, context))),
+  );
+};
 
 describe("WorkIndicator", () => {
   it.effect("shows and clears a spinner with the default label while an effect runs", () =>

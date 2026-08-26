@@ -4,6 +4,8 @@
 
 Draft for execution planning.
 
+Implementation is blocked by TaskMaster Ticket `edu44v` (`Upgrade to latest Effect v4 RC`). Every implementation Ticket derived from this PRD must record `edu44v` as a dependency.
+
 ## Summary
 
 Add a project-context synchronization capability to the existing `dotai` CLI:
@@ -65,6 +67,7 @@ Maintainers currently have to copy skill directories manually, keep relative res
 - Implementing a general-purpose `.gitignore` parser or rewriting broad ignore rules.
 - Adding noninteractive selection flags in the first release.
 - Adding context-level add, install, update, remove, or clear commands in the first release.
+- Detecting or rejecting same-name skills across `.agents/skills/` and `.agents/context/project-skills/`; agents may disambiguate them from their routes and paths.
 
 ## Personas
 
@@ -336,6 +339,8 @@ Registry rules:
 - Retired entries preserve their last valid registry metadata while retained.
 - `retired` is derived from absence in the current catalog and is not persisted as permanent identity.
 
+`sourceDigest` is SHA-256 over the installed-toolbox projection rather than the raw source directory. Begin with the UTF-8 bytes `dotai-project-skill-v1\0`, then enumerate included regular files by normalized POSIX relative path in deterministic code-point order. For each file, hash this binary record: unsigned 32-bit big-endian UTF-8 path-byte length, path bytes, one byte whose value is `1` when any executable permission bit is set and `0` otherwise, unsigned 64-bit big-endian content-byte length, and exact content bytes. Hidden entries are excluded and symlinks are rejected before hashing. Encode the digest as lowercase `sha256:<64 hex characters>`. Use Effect v4's crypto capability after `edu44v`; do not call Node or Bun crypto APIs directly.
+
 The registry must not be merged into `dotai-lock.json` in the first release. A malformed project-context registry must not block unrelated `dotai skills` commands.
 
 ## Catalog Discovery and Validation
@@ -351,7 +356,11 @@ The registry must not be merged into `dotai-lock.json` in the first release. A m
 
 ### Frontmatter
 
-Use a standards-compliant YAML parser. A source `SKILL.md` must:
+Extract the leading YAML frontmatter document from each `SKILL.md`, parse it with Effect v4's `effect/unstable/encoding/Yaml` module, and decode the resulting `unknown` value with Effect `Schema`. Convert `Yaml.parse` defects, frontmatter delimiter failures, and schema failures into the project-context manifest error type. Do not add another YAML dependency or a hand-written YAML parser.
+
+The frontmatter decoder is shared infrastructure: replace the current manual parser in `SkillCatalog` and make both `dotai skills` and `dotai context` consume the same decoder for their common Agent Skills fields. Each domain may apply its own policy after decoding; project context still ignores unknown fields and does not resolve dependencies or hide internal skills.
+
+A source `SKILL.md` must:
 
 - start with a leading YAML frontmatter document;
 - decode to a mapping;
@@ -403,21 +412,16 @@ Rules:
 
 ## `AGENTS.md` Routing
 
-Dotai owns one exact marked section in the target root `AGENTS.md`:
+Dotai owns one exact marked section in the target root `AGENTS.md`. Use a compact link-based route so each skill costs one list item rather than a heading, description paragraph, and repeated instruction:
 
 ```md
 <!-- dotai context start -->
 
 ## Project skills
 
-Read the matching project skill before working on a task covered by its description.
+Use matching skills:
 
-### `effect-core`
-
-Complete routing description.
-
-Read `./.agents/context/project-skills/effect-core/SKILL.md`.
-
+- [`effect-core`](./.agents/context/project-skills/effect-core/SKILL.md) — Complete routing description.
 <!-- dotai context end -->
 ```
 
@@ -425,7 +429,8 @@ Rules:
 
 - Render selected skills in deterministic name order.
 - Use the exact decoded name and complete description.
-- Route to `.agents/context/project-skills/<name>/SKILL.md`.
+- Link the exact name to `./.agents/context/project-skills/<name>/SKILL.md` and place the complete decoded description after the em dash without truncation, rewriting, or paraphrasing.
+- For a multiline description, render the first line after the em dash and indent every subsequent line, including blank and Markdown-structural lines, enough to remain in the same generated list item. The container indentation is not part of the description; removing it must recover the exact decoded value.
 - Do not add draft or retired labels to runtime routing.
 - Append the section when absent and at least one skill is selected.
 - Replace exactly one valid existing managed section in place.
@@ -440,8 +445,7 @@ Rules:
 - `dotai context` never removes a path not owned by its registry.
 - `dotai skills` continues to own `.agents/skills/` and `dotai-lock.json`.
 - `dotai context` owns `.agents/context/project-skills/`, `.agents/context/project-skills.json`, and its marked `AGENTS.md` section.
-- A project-context skill name that conflicts with a native `.agents/skills/<name>` installation is rejected to avoid ambiguous instructions.
-- Existing and future `dotai skills install` operations must reject a name already owned by the project-context registry.
+- Same-name entries may coexist across `.agents/skills/` and `.agents/context/project-skills/`; neither command namespace reads the other's registry or rejects a name solely because the other namespace uses it.
 - Unrelated `.agents/context/` content is preserved.
 
 ## Failure and Recovery Model
@@ -488,7 +492,6 @@ Expected failures include:
 - malformed or unsupported registry;
 - malformed routing ownership;
 - unmanaged destination collision;
-- native skill name conflict;
 - file read, copy, write, permission, or removal failure.
 
 Behavior:
@@ -506,7 +509,7 @@ Implement project context as a sibling domain inside Dotai rather than extending
 The capability should expose a small synchronization interface while keeping catalog and filesystem mechanics internal. Expected responsibilities include:
 
 - context command composition;
-- source acquisition adapter using shared Dotai source semantics where cohesive;
+- source staging through the existing `SourceWorkspace.stage` service;
 - project-context catalog discovery and validation;
 - deterministic project-skills registry;
 - pure desired-state planning;
@@ -515,15 +518,23 @@ The capability should expose a small synchronization interface while keeping cat
 - filesystem synchronization;
 - context status inspection.
 
-Reuse directly where semantics match:
+Reuse existing modules and Effect v4 capabilities where their contracts match:
 
-- root Effect CLI composition;
-- Bun runtime and platform layers;
-- filesystem, path, terminal, and crypto capabilities;
-- source locator normalization and Git materialization where they can be consumed without existing lockfile coupling;
-- shared work indication where useful.
+- compose `commandContext` into the existing root `effect/unstable/cli` subcommands;
+- extract the domain-agnostic Prompt environment provider currently local to `SkillSelection` into the shared CLI owner; migrate `SkillSelection` and reuse that helper for project-context selection and confirmation while keeping native selection policy in `SkillSelection`;
+- reuse `SourceWorkspace.stage` and the existing `NormalizedSource` model for locator normalization, scoped Git materialization, and provenance; extend that owner only if project-relative local-source portability requires it;
+- move the `LocalSource`, `GitSource`, and `NormalizedSource` runtime schemas currently private to `LockfileStore` into the source-contract owner, derive their TypeScript types from those schemas, and reuse the schemas in `SourceWorkspace`, `LockfileStore`, and the project-context registry;
+- reuse `RuntimeDirectories` for the invocation working directory, but add project-context target resolution because `TargetPaths` encodes `.agents/skills`, lockfile, staging, and global semantics that do not apply here;
+- reuse `WorkIndicator` around source materialization and other cohesive long-running work;
+- use the existing Bun runtime/platform layers and Effect `FileSystem`, `Path`, `Terminal`, and crypto capabilities rather than Node or Bun filesystem/process helpers;
+- extract a shared Agent Skills frontmatter decoder from `SkillCatalog`, implemented with `effect/unstable/encoding/Yaml` plus Effect `Schema`, and migrate existing `dotai skills` discovery to it;
+- extract the Schema-backed JSON decode/encode and temporary-write/rename/cleanup mechanism already duplicated by `LockfileStore` and `RepoLinkRegistry` into one shared internal persistence helper; migrate both stores and use it from the separate project-context registry while each store retains its schema, missing-file policy, ordering, formatting, paths, and tagged errors;
+- have the project-context registry request two-space JSON indentation and exactly one trailing newline from that persistence helper;
+- extend the existing output-formatting owner with context-specific renderers instead of duplicating generic console layout and platform-error formatting;
+- register project-context services through `MainLayerServices`, `makeMainLayer`, and `AppLive`, preserving injectable layers for application-failure tests;
+- extend `test/dotai-test-kit.ts` and its Bun layers, prompt terminal, disposable fixtures, and Git-source helper rather than creating a parallel context test harness.
 
-Do not reuse existing modules merely because their names mention skills. Existing shallow discovery, dependency planning, `.agents/skills` target resolution, native lock schema, and additive mutation behavior remain owned by `dotai skills`.
+Do not reuse a module when its policy differs. Existing native catalog traversal and visibility policy, dependency planning, `SkillSelection`, `.agents/skills` target resolution, lockfile store/schema, and additive/rollback-oriented `MutationExecutor` behavior remain owned by `dotai skills`. Project context may share lower-level decoding and platform capabilities without coupling its desired-state domain to those native policies.
 
 ## Test Strategy
 
@@ -531,15 +542,17 @@ Do not reuse existing modules merely because their names mention skills. Existin
 
 Cover:
 
-- YAML decoding, including quoted, folded, and literal descriptions;
+- frontmatter extraction plus `effect/unstable/encoding/Yaml` parsing, including quoted, folded, and literal descriptions, with `Yaml.parse` defects mapped into typed manifest failures;
+- shared frontmatter-decoder behavior used by both native skill discovery and project-context discovery;
 - malformed metadata and name-directory mismatches;
 - duplicate identities and deterministic catalog order;
+- canonical toolbox digest stability across filesystem enumeration order, plus digest changes for path, content, and executable-state changes and exclusion of hidden entries;
 - draft and category classification;
 - deterministic registry decoding and encoding;
 - current versus retired classification;
 - desired-state add, replace, retain-retired, delete, and no-op planning;
 - managed routing insertion, replacement, removal, malformed markers, line endings, and idempotency;
-- complete unmodified descriptions in routing.
+- complete unmodified descriptions in routing, including multiline literal text with blank lines, a heading, and a list item whose generated indentation can be removed to recover the exact decoded description.
 
 ### Filesystem integration
 
@@ -555,7 +568,7 @@ Use disposable source and target directories. Cover:
 - deselection removing only registry-owned paths;
 - unmanaged collision rejection;
 - unrelated `.agents/context/` content preservation;
-- native `.agents/skills` name-conflict detection;
+- same-name `.agents/skills/<name>` coexistence without cross-namespace rejection or mutation;
 - registry written after bodies and routing;
 - an injected application failure being reported as potentially partial without rollback claims.
 
@@ -610,7 +623,7 @@ Update Dotai's product charter or equivalent maintained product documentation to
 12. Tracked skill bodies are stored under `.agents/context/project-skills/<name>/`.
 13. Deterministic ownership metadata is stored separately at `.agents/context/project-skills.json` and is not merged into `dotai-lock.json`.
 14. Root `AGENTS.md` contains at most one valid `dotai context` routing section with exact names, complete descriptions, and local entrypoint paths.
-15. `.agents/skills/` and existing `dotai skills` semantics remain separate; ambiguous cross-namespace names are rejected.
+15. `.agents/skills/` and existing `dotai skills` semantics remain separate; same-name entries may coexist without cross-namespace rejection or mutation.
 16. Dotai does not intentionally ignore the registry, project-skill bodies, or managed routing.
 17. Dotai creates no persistent transaction journal and promises no rollback after application begins.
 18. Application failures report possible partial working-tree changes and direct users to Git for inspection or recovery.
@@ -629,7 +642,7 @@ Execution tickets should deliver tracer-bullet behavior through public commands 
 4. Copy one selected current toolbox into tracked storage and route it from `AGENTS.md`.
 5. Synchronize complete desired state with categorized preview, confirmation, replacement, and deletion.
 6. Retain and remove retired tracked skills safely.
-7. Enforce unmanaged-path and `.agents/skills` coexistence rules.
+7. Enforce unmanaged-path ownership while preserving independent `.agents/skills` coexistence.
 8. Complete failure reporting, Git guidance, documentation, and end-to-end validation.
 
-Ticket decomposition may combine or split these slices when required to keep each ticket independently testable and reviewable.
+Ticket decomposition may combine or split these slices when required to keep each ticket independently testable and reviewable. Every implementation Ticket must be blocked by `edu44v` until the Effect v4 RC upgrade is complete.

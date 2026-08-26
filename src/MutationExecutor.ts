@@ -1,9 +1,10 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-import type { DiscoveredSkill, ResolvedTarget } from "./domain";
+type DiscoveredSkill = import("./domain").DiscoveredSkill;
+type ResolvedTarget = import("./domain").ResolvedTarget;
 import { MutationExecutionError } from "./domain";
 
 const formatPlatformError = (error: PlatformError): string => error.reason.message;
@@ -38,7 +39,7 @@ export class MutationExecutor extends Context.Service<
       skillName: string,
     ) => Effect.Effect<void, PlatformError>;
   }
->()("dotai/MutationExecutor") {
+>()("@urban/dotai/MutationExecutor") {
   static readonly layer = Layer.effect(
     MutationExecutor,
     Effect.gen(function* () {
@@ -72,7 +73,7 @@ export class MutationExecutor extends Context.Service<
             continue;
           }
 
-          return yield* new MutationExecutionError({
+          return yield* MutationExecutionError.make({
             path: sourceEntryPath,
             reason: "Only regular files and directories can be installed.",
           });
@@ -87,7 +88,7 @@ export class MutationExecutor extends Context.Service<
         const destinationExists = yield* fileSystem.exists(destinationPath);
 
         if (destinationExists) {
-          return yield* new MutationExecutionError({
+          return yield* MutationExecutionError.make({
             path: destinationPath,
             reason: `Skill '${skill.skillName}' is already installed.`,
           });
@@ -100,7 +101,7 @@ export class MutationExecutor extends Context.Service<
         return yield* copyDirectory(skill.skillPath, destinationPath).pipe(
           Effect.catchTag("PlatformError", (error) =>
             Effect.fail(
-              new MutationExecutionError({
+              MutationExecutionError.make({
                 path: destinationPath,
                 reason: formatPlatformError(error),
               }),
@@ -140,7 +141,7 @@ export class MutationExecutor extends Context.Service<
         const destinationExists = yield* fileSystem.exists(stagedRemoval.originalPath);
 
         if (!destinationExists) {
-          return yield* new MutationExecutionError({
+          return yield* MutationExecutionError.make({
             path: stagedRemoval.originalPath,
             reason: `Skill '${skillName}' is not installed.`,
           });
@@ -162,7 +163,7 @@ export class MutationExecutor extends Context.Service<
         return yield* fileSystem.rename(stagedRemoval.originalPath, stagedRemoval.backupPath).pipe(
           Effect.catchTag("PlatformError", (error) =>
             Effect.fail(
-              new MutationExecutionError({
+              MutationExecutionError.make({
                 path: stagedRemoval.originalPath,
                 reason: formatPlatformError(error),
               }),
@@ -189,7 +190,7 @@ export class MutationExecutor extends Context.Service<
         return yield* fileSystem.rename(stagedRemoval.backupPath, stagedRemoval.originalPath).pipe(
           Effect.catchTag("PlatformError", (error) =>
             Effect.fail(
-              new MutationExecutionError({
+              MutationExecutionError.make({
                 path: stagedRemoval.originalPath,
                 reason: formatPlatformError(error),
               }),

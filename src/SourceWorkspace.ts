@@ -1,7 +1,6 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import type * as Scope from "effect/Scope";
 import { Context, Effect, Layer } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
@@ -9,12 +8,13 @@ import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawne
 import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
-  type GitSource,
-  type LocalSource,
   SourceMaterializationFailedError,
-  type StagedSource,
 } from "./domain";
-import { RuntimeDirectories, type MissingHomeDirectoryError } from "./RuntimeDirectories";
+type GitSource = import("./domain").GitSource;
+type LocalSource = import("./domain").LocalSource;
+type StagedSource = import("./domain").StagedSource;
+import { RuntimeDirectories } from "./RuntimeDirectories";
+type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 
 const normalizeRef = (value: string): string | undefined => {
   const trimmed = value.trim();
@@ -156,10 +156,10 @@ export class SourceWorkspace extends Context.Service<
       | DiscoveryRootNotFoundError
       | InvalidSourceLocatorError
       | SourceMaterializationFailedError,
-      Scope.Scope
+      import("effect/Scope").Scope
     >;
   }
->()("dotai/SourceWorkspace") {
+>()("@urban/dotai/SourceWorkspace") {
   static readonly layer = Layer.effect(
     SourceWorkspace,
     Effect.gen(function* () {
@@ -177,20 +177,20 @@ export class SourceWorkspace extends Context.Service<
         | DiscoveryRootNotFoundError
         | InvalidSourceLocatorError
         | SourceMaterializationFailedError,
-        Scope.Scope
+        import("effect/Scope").Scope
       > {
-        const directories = yield* runtimeDirectories.getDirectories();
+        const directories = yield* runtimeDirectories.getDirectories;
         const trimmedSource = source.trim();
 
         if (trimmedSource.length === 0) {
-          return yield* new InvalidSourceLocatorError({
+          return yield* InvalidSourceLocatorError.make({
             reason: "Source locator cannot be empty.",
             source,
           });
         }
 
         if (isUnsupportedUrlLocator(trimmedSource)) {
-          return yield* new InvalidSourceLocatorError({
+          return yield* InvalidSourceLocatorError.make({
             reason:
               "Unsupported source locator. Use a local path, file URL, github:, gitlab:, or a git repository URL.",
             source,
@@ -209,7 +209,7 @@ export class SourceWorkspace extends Context.Service<
                   force: true,
                   recursive: true,
                 })
-                .pipe(Effect.catch(() => Effect.void)),
+                .pipe(Effect.ignore),
           );
           const repositoryPath = path.join(workspacePath, "repo");
           const cloneArguments =
@@ -233,7 +233,7 @@ export class SourceWorkspace extends Context.Service<
           );
 
           if (exitCode !== 0) {
-            return yield* new SourceMaterializationFailedError({
+            return yield* SourceMaterializationFailedError.make({
               reason: "git clone failed.",
               source: trimmedSource,
             });
@@ -246,7 +246,7 @@ export class SourceWorkspace extends Context.Service<
           const selectionExists = yield* fileSystem.exists(selectionPath);
 
           if (!selectionExists) {
-            return yield* new DiscoveryRootNotFoundError({
+            return yield* DiscoveryRootNotFoundError.make({
               path: selectionPath,
               source: trimmedSource,
             });
@@ -265,7 +265,7 @@ export class SourceWorkspace extends Context.Service<
         const sourceExists = yield* fileSystem.exists(localSourcePath);
 
         if (!sourceExists) {
-          return yield* new DiscoveryRootNotFoundError({
+          return yield* DiscoveryRootNotFoundError.make({
             path: localSourcePath,
             source: trimmedSource,
           });

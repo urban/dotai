@@ -1,4 +1,5 @@
 import { Layer } from "effect";
+import { dual } from "effect/Function";
 
 import { DependencyPlanner } from "./DependencyPlanner";
 import { LockfileStore } from "./LockfileStore";
@@ -24,11 +25,21 @@ export type MainLayerServices =
   | TargetPaths
   | WorkIndicator;
 
-export interface MainLayerOptions<WorkIndicatorRequirements = never> {
+export type MainLayerOptions<WorkIndicatorRequirements = never> = {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
   readonly mutationExecutorLayer?: Layer.Layer<MutationExecutor, never>;
   readonly workIndicatorLayer?: Layer.Layer<WorkIndicator, never, WorkIndicatorRequirements>;
-}
+};
+
+type ChildProcessSpawner =
+  import("effect/unstable/process/ChildProcessSpawner").ChildProcessSpawner;
+type FileSystem = import("effect/FileSystem").FileSystem;
+type Path = import("effect/Path").Path;
+type MainLayerResult<WorkIndicatorRequirements> = Layer.Layer<
+  MainLayerServices,
+  never,
+  WorkIndicatorRequirements | ChildProcessSpawner | FileSystem | Path
+>;
 
 const makeServiceLayer = <WorkIndicatorRequirements = never>(
   runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
@@ -55,14 +66,26 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
   return Layer.mergeAll(baseLayer, DependencyPlanner.layer.pipe(Layer.provide(baseLayer)));
 };
 
-export const makeMainLayer = <WorkIndicatorRequirements = never>(
+const makeMainLayerImpl = <WorkIndicatorRequirements = never>(
   runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
   options?: MainLayerOptions<WorkIndicatorRequirements>,
-) => {
+): MainLayerResult<WorkIndicatorRequirements> => {
   const serviceLayer = makeServiceLayer(runtimeDirectoriesLayer, options);
 
   return Layer.mergeAll(serviceLayer, SkillWorkflows.layer.pipe(Layer.provide(serviceLayer)));
 };
+
+export const makeMainLayer: {
+  <WorkIndicatorRequirements = never>(
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): (
+    runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
+  ) => MainLayerResult<WorkIndicatorRequirements>;
+  <WorkIndicatorRequirements = never>(
+    runtimeDirectoriesLayer: Layer.Layer<RuntimeDirectories, never>,
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): MainLayerResult<WorkIndicatorRequirements>;
+} = dual((args) => Layer.isLayer(args[0]), makeMainLayerImpl);
 
 const mainLayer = makeMainLayer(RuntimeDirectories.layer, {
   workIndicatorLayer: WorkIndicator.layer,

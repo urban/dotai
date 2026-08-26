@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./dist/tsconfig.tools.tsbuildinfo"
+  },
+  "files": [],
+  "include": ["vitest.config.ts", "vitest.setup.ts", "oxfmt.config.ts"]
+}

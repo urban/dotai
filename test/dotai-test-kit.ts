@@ -1,52 +1,56 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-
 import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import * as BunStdio from "@effect/platform-bun/BunStdio";
 import * as BunTerminal from "@effect/platform-bun/BunTerminal";
-import { Cause, Effect, Layer, Option, Queue, Stdio, Terminal } from "effect";
+import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Stdio, Terminal } from "effect";
+import { dual } from "effect/Function";
+import * as Schema from "effect/Schema";
+import * as Predicate from "effect/Predicate";
+import * as ChildProcess from "effect/unstable/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import { makeMainLayer, RuntimeDirectories, SkillSelection } from "../src/index";
 
-import type { MainLayerOptions } from "../src/MainLayer";
+type MainLayerOptions<Requirements = never> =
+  import("../src/MainLayer").MainLayerOptions<Requirements>;
 
-export type DotaiFixturePaths = ReturnType<typeof makeDotaiFixturePaths>;
+export type DotaiFixturePaths = Effect.Success<ReturnType<typeof makeDotaiFixturePaths>>;
 
-export const makeDotaiFixturePaths = (prefix: string) => {
-  const fixtureRoot = mkdtempSync(join(tmpdir(), prefix));
-  const projectRoot = join(fixtureRoot, "project");
-  const homeRoot = join(fixtureRoot, "home");
-  const sourceRoot = join(fixtureRoot, "source");
-  const localSkillsRoot = join(projectRoot, ".agents", "skills");
-  const globalSkillsRoot = join(homeRoot, ".agents", "skills");
+export const makeDotaiFixturePaths = (prefix: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const fixtureRoot = yield* fileSystem.makeTempDirectory({ prefix });
+    const projectRoot = path.join(fixtureRoot, "project");
+    const homeRoot = path.join(fixtureRoot, "home");
+    const sourceRoot = path.join(fixtureRoot, "source");
+    const localSkillsRoot = path.join(projectRoot, ".agents", "skills");
+    const globalSkillsRoot = path.join(homeRoot, ".agents", "skills");
 
-  mkdirSync(projectRoot, { recursive: true });
-  mkdirSync(homeRoot, { recursive: true });
-  mkdirSync(sourceRoot, { recursive: true });
-  mkdirSync(localSkillsRoot, { recursive: true });
-  mkdirSync(globalSkillsRoot, { recursive: true });
+    yield* Effect.all(
+      [projectRoot, homeRoot, sourceRoot, localSkillsRoot, globalSkillsRoot].map((directory) =>
+        fileSystem.makeDirectory(directory, { recursive: true }),
+      ),
+      { concurrency: "unbounded" },
+    );
 
-  return {
-    alphaManifestPath: join(projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-    alphaVersionPath: join(projectRoot, ".agents", "skills", "alpha", "version.txt"),
-    betaManifestPath: join(projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-    betaVersionPath: join(projectRoot, ".agents", "skills", "beta", "version.txt"),
-    fixtureRoot,
-    gammaVersionPath: join(projectRoot, ".agents", "skills", "gamma", "version.txt"),
-    globalSkillsRoot,
-    homeRoot,
-    installedSkillRoot: join(projectRoot, ".agents", "skills", "alpha"),
-    localSkillsRoot,
-    lockfilePath: join(projectRoot, "dotai-lock.json"),
-    projectRoot,
-    sourceRoot,
-  };
-};
+    return {
+      alphaManifestPath: path.join(projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
+      alphaVersionPath: path.join(projectRoot, ".agents", "skills", "alpha", "version.txt"),
+      betaManifestPath: path.join(projectRoot, ".agents", "skills", "beta", "SKILL.md"),
+      betaVersionPath: path.join(projectRoot, ".agents", "skills", "beta", "version.txt"),
+      fixtureRoot,
+      gammaVersionPath: path.join(projectRoot, ".agents", "skills", "gamma", "version.txt"),
+      globalSkillsRoot,
+      homeRoot,
+      installedSkillRoot: path.join(projectRoot, ".agents", "skills", "alpha"),
+      localSkillsRoot,
+      lockfilePath: path.join(projectRoot, "dotai-lock.json"),
+      projectRoot,
+      sourceRoot,
+    };
+  });
 
 export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
@@ -56,11 +60,21 @@ export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunT
 
 export const bunCliTestLayer = Layer.mergeAll(bunCoreLayer, Stdio.layerTest({}));
 
-export const makeDotaiTestLayer = <WorkIndicatorRequirements = never>(
-  paths: {
-    readonly homeRoot: string;
-    readonly projectRoot: string;
-  },
+const LockfileJson = Schema.Struct({
+  skills: Schema.Record(Schema.String, Schema.Unknown),
+  version: Schema.Literal(1),
+});
+
+export const decodeJson = (input: string) =>
+  Schema.decodeEffect(Schema.fromJsonString(LockfileJson))(input);
+
+type DotaiTestPaths = {
+  readonly homeRoot: string;
+  readonly projectRoot: string;
+};
+
+const makeDotaiTestLayerImpl = <WorkIndicatorRequirements = never>(
+  paths: DotaiTestPaths,
   options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) =>
   makeMainLayer(
@@ -71,11 +85,20 @@ export const makeDotaiTestLayer = <WorkIndicatorRequirements = never>(
     options,
   ).pipe(Layer.provide(bunCoreLayer));
 
-export const makeDotaiCommandTestLayer = <WorkIndicatorRequirements = never>(
-  paths: {
-    readonly homeRoot: string;
-    readonly projectRoot: string;
-  },
+export const makeDotaiTestLayer: {
+  <WorkIndicatorRequirements = never>(
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): (
+    paths: DotaiTestPaths,
+  ) => ReturnType<typeof makeDotaiTestLayerImpl<WorkIndicatorRequirements>>;
+  <WorkIndicatorRequirements = never>(
+    paths: DotaiTestPaths,
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): ReturnType<typeof makeDotaiTestLayerImpl<WorkIndicatorRequirements>>;
+} = dual((args) => Predicate.hasProperty(args[0], "homeRoot"), makeDotaiTestLayerImpl);
+
+const makeDotaiCommandTestLayerImpl = <WorkIndicatorRequirements = never>(
+  paths: DotaiTestPaths,
   options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) => {
   const dotaiLayer = makeDotaiTestLayer(paths, options);
@@ -85,6 +108,18 @@ export const makeDotaiCommandTestLayer = <WorkIndicatorRequirements = never>(
     SkillSelection.layer.pipe(Layer.provide(dotaiLayer), Layer.provide(bunCoreLayer)),
   );
 };
+
+export const makeDotaiCommandTestLayer: {
+  <WorkIndicatorRequirements = never>(
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): (
+    paths: DotaiTestPaths,
+  ) => ReturnType<typeof makeDotaiCommandTestLayerImpl<WorkIndicatorRequirements>>;
+  <WorkIndicatorRequirements = never>(
+    paths: DotaiTestPaths,
+    options?: MainLayerOptions<WorkIndicatorRequirements>,
+  ): ReturnType<typeof makeDotaiCommandTestLayerImpl<WorkIndicatorRequirements>>;
+} = dual((args) => Predicate.hasProperty(args[0], "homeRoot"), makeDotaiCommandTestLayerImpl);
 
 const makeUserInput = (options: {
   readonly keyName: string;
@@ -108,7 +143,7 @@ export const promptInput = {
   space: (): Terminal.UserInput => makeUserInput({ input: " ", keyName: "space" }),
 };
 
-export const makePromptTerminalLayer = (
+const makePromptTerminalLayerImpl = (
   inputs: ReadonlyArray<Terminal.UserInput>,
   output: Array<string>,
 ) =>
@@ -127,100 +162,155 @@ export const makePromptTerminalLayer = (
             output.push(text);
           }),
         readInput: Effect.succeed(queue),
-        readLine: Effect.fail(new Terminal.QuitError()),
+        readLine: Effect.fail(Terminal.QuitError.make()),
         rows: Effect.succeed(24),
       });
     }),
   );
 
-export const writeSkillFixture = (
-  skillsRoot: string,
-  directoryName: string,
-  options: {
-    readonly dependencies?: ReadonlyArray<string>;
-    readonly description: string;
-    readonly extraFiles?: Readonly<Record<string, string>>;
-    readonly internal?: boolean;
-    readonly name: string;
-  },
-) => {
-  const skillDirectory = join(skillsRoot, directoryName);
-  const metadataLines = [
-    "metadata:",
-    ...(options.internal === true ? ["  internal: true"] : []),
-    ...(options.dependencies === undefined || options.dependencies.length === 0
-      ? []
-      : ["  dependencies:", ...options.dependencies.map((dependency) => `    - ${dependency}`)]),
-  ];
+export const makePromptTerminalLayer: {
+  (
+    output: Array<string>,
+  ): (inputs: ReadonlyArray<Terminal.UserInput>) => ReturnType<typeof makePromptTerminalLayerImpl>;
+  (
+    inputs: ReadonlyArray<Terminal.UserInput>,
+    output: Array<string>,
+  ): ReturnType<typeof makePromptTerminalLayerImpl>;
+} = dual(2, makePromptTerminalLayerImpl);
 
-  mkdirSync(skillDirectory, { recursive: true });
-  writeFileSync(
-    join(skillDirectory, "SKILL.md"),
-    [
-      "---",
-      `name: ${options.name}`,
-      `description: ${options.description}`,
-      ...metadataLines,
-      "---",
-      "",
-      `# ${options.name}`,
-      "",
-      options.description,
-      "",
-    ].join("\n"),
-  );
-
-  for (const [filename, contents] of Object.entries(options.extraFiles ?? {})) {
-    writeFileSync(join(skillDirectory, filename), contents);
-  }
+type SkillFixtureOptions = {
+  readonly dependencies?: ReadonlyArray<string>;
+  readonly description: string;
+  readonly extraFiles?: Readonly<Record<string, string>>;
+  readonly internal?: boolean;
+  readonly name: string;
 };
 
-export const writeInstalledSkillFixture = (skillsRoot: string, skillName: string) => {
+const writeSkillFixtureImpl = (
+  skillsRoot: string,
+  directoryName: string,
+  options: SkillFixtureOptions,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const skillDirectory = path.join(skillsRoot, directoryName);
+    const metadataLines = [
+      "metadata:",
+      ...(options.internal === true ? ["  internal: true"] : []),
+      ...(options.dependencies === undefined || options.dependencies.length === 0
+        ? []
+        : ["  dependencies:", ...options.dependencies.map((dependency) => `    - ${dependency}`)]),
+    ];
+
+    yield* fileSystem.makeDirectory(skillDirectory, { recursive: true });
+    yield* fileSystem.writeFileString(
+      path.join(skillDirectory, "SKILL.md"),
+      [
+        "---",
+        `name: ${options.name}`,
+        `description: ${options.description}`,
+        ...metadataLines,
+        "---",
+        "",
+        `# ${options.name}`,
+        "",
+        options.description,
+        "",
+      ].join("\n"),
+    );
+
+    yield* Effect.all(
+      Object.entries(options.extraFiles ?? {}).map(([filename, contents]) =>
+        fileSystem.writeFileString(path.join(skillDirectory, filename), contents),
+      ),
+      { concurrency: "unbounded" },
+    );
+  });
+
+export const writeSkillFixture: {
+  (
+    directoryName: string,
+    options: SkillFixtureOptions,
+  ): (skillsRoot: string) => ReturnType<typeof writeSkillFixtureImpl>;
+  (
+    skillsRoot: string,
+    directoryName: string,
+    options: SkillFixtureOptions,
+  ): ReturnType<typeof writeSkillFixtureImpl>;
+} = dual(3, writeSkillFixtureImpl);
+
+const writeInstalledSkillFixtureImpl = (skillsRoot: string, skillName: string) =>
   writeSkillFixture(skillsRoot, skillName, {
     description: `${skillName} description`,
     name: skillName,
   });
+
+export const writeInstalledSkillFixture: {
+  (skillName: string): (skillsRoot: string) => ReturnType<typeof writeInstalledSkillFixtureImpl>;
+  (skillsRoot: string, skillName: string): ReturnType<typeof writeInstalledSkillFixtureImpl>;
+} = dual(2, writeInstalledSkillFixtureImpl);
+
+type RunCommandOptions = {
+  readonly arguments: ReadonlyArray<string>;
+  readonly cwd?: string;
+  readonly executable: string;
 };
 
-export const initializeGitRepository = (repositoryRoot: string) => {
-  execFileSync("git", ["init", "--initial-branch=main"], {
-    cwd: repositoryRoot,
-    stdio: "ignore",
+export const runCommand = (options: RunCommandOptions) =>
+  Effect.gen(function* () {
+    const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const exitCode = yield* childProcessSpawner.exitCode(
+      ChildProcess.make(options.executable, options.arguments, {
+        cwd: options.cwd,
+        stderr: "ignore",
+        stdout: "ignore",
+      }),
+    );
+
+    yield* Effect.filterOrFail(
+      Effect.succeed(exitCode),
+      (code) => code === 0,
+      (code) => `Command ${options.executable} exited with code ${code}`,
+    );
   });
-  execFileSync("git", ["config", "user.name", "DOTAI Test"], {
-    cwd: repositoryRoot,
-    stdio: "ignore",
+
+const runGit = (arguments_: ReadonlyArray<string>, cwd?: string) =>
+  runCommand({
+    arguments: arguments_,
+    ...(cwd === undefined ? {} : { cwd }),
+    executable: "git",
   });
-  execFileSync("git", ["config", "user.email", "dotai@example.com"], {
-    cwd: repositoryRoot,
-    stdio: "ignore",
+
+export const initializeGitRepository = (repositoryRoot: string) =>
+  Effect.gen(function* () {
+    yield* runGit(["init", "--initial-branch=main"], repositoryRoot);
+    yield* runGit(["config", "user.name", "DOTAI Test"], repositoryRoot);
+    yield* runGit(["config", "user.email", "dotai@example.com"], repositoryRoot);
+    yield* runGit(["add", "."], repositoryRoot);
+    yield* runGit(["commit", "-m", "fixture"], repositoryRoot);
   });
-  execFileSync("git", ["add", "."], {
-    cwd: repositoryRoot,
-    stdio: "ignore",
-  });
-  execFileSync("git", ["commit", "-m", "fixture"], {
-    cwd: repositoryRoot,
-    stdio: "ignore",
-  });
+
+type CreateBareGitSkillSourceOptions<E, R> = {
+  readonly fixtureRoot: string;
+  readonly repositoryName: string;
+  readonly writeSkills: (workingTreePath: string) => Effect.Effect<void, E, R>;
 };
 
-export const createBareGitSkillSource = (
-  fixtureRoot: string,
-  repositoryName: string,
-  writeSkills: (workingTreePath: string) => void,
-) => {
-  const bareRepositoryPath = join(fixtureRoot, `${repositoryName}.git`);
-  const workingTreePath = join(fixtureRoot, `${repositoryName}-worktree`);
+export const createBareGitSkillSource = <E, R>(options: CreateBareGitSkillSourceOptions<E, R>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const bareRepositoryPath = path.join(options.fixtureRoot, `${options.repositoryName}.git`);
+    const workingTreePath = path.join(options.fixtureRoot, `${options.repositoryName}-worktree`);
 
-  execFileSync("git", ["init", "--bare", bareRepositoryPath]);
-  execFileSync("git", ["clone", bareRepositoryPath, workingTreePath]);
-  execFileSync("git", ["-C", workingTreePath, "config", "user.email", "dotai@example.com"]);
-  execFileSync("git", ["-C", workingTreePath, "config", "user.name", "dotai"]);
-  writeSkills(workingTreePath);
-  execFileSync("git", ["-C", workingTreePath, "add", "."]);
-  execFileSync("git", ["-C", workingTreePath, "commit", "-m", "fixture"]);
-  execFileSync("git", ["-C", workingTreePath, "push", "origin", "HEAD"]);
+    yield* runGit(["init", "--bare", bareRepositoryPath]);
+    yield* runGit(["clone", bareRepositoryPath, workingTreePath]);
+    yield* runGit(["config", "user.email", "dotai@example.com"], workingTreePath);
+    yield* runGit(["config", "user.name", "dotai"], workingTreePath);
+    yield* options.writeSkills(workingTreePath);
+    yield* runGit(["add", "."], workingTreePath);
+    yield* runGit(["commit", "-m", "fixture"], workingTreePath);
+    yield* runGit(["push", "origin", "HEAD"], workingTreePath);
 
-  return pathToFileURL(bareRepositoryPath).href;
-};
+    return (yield* path.toFileUrl(bareRepositoryPath)).href;
+  });

@@ -1,3 +1,5 @@
+import "./EffectCliParamRcCompatibility";
+
 export { DependencyPlanner } from "./DependencyPlanner";
 export { LockfileStore } from "./LockfileStore";
 export { MutationExecutor } from "./MutationExecutor";

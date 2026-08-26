@@ -40,7 +40,7 @@ const sortedLinks = (
       .map(([repoName, paths]) => [repoName, [...paths].sort()]),
   );
 
-export class RepoLinkRegistryParseError extends Schema.TaggedErrorClass<RepoLinkRegistryParseError>()(
+export class RepoLinkRegistryParseError extends Schema.TaggedError<RepoLinkRegistryParseError>()(
   "RepoLinkRegistryParseError",
   {
     path: Schema.String,
@@ -48,7 +48,7 @@ export class RepoLinkRegistryParseError extends Schema.TaggedErrorClass<RepoLink
   },
 ) {}
 
-export class RepoLinkRegistryWriteError extends Schema.TaggedErrorClass<RepoLinkRegistryWriteError>()(
+export class RepoLinkRegistryWriteError extends Schema.TaggedError<RepoLinkRegistryWriteError>()(
   "RepoLinkRegistryWriteError",
   {
     path: Schema.String,
@@ -94,12 +94,12 @@ export class RepoLinkRegistry extends Context.Service<
       | RepoLinkRegistryParseError
       | RepoLinkRegistryWriteError
     >;
-    readonly validate: () => Effect.Effect<
+    readonly validate: Effect.Effect<
       void,
       PlatformError | MissingHomeDirectoryError | RepoLinkRegistryParseError
     >;
   }
->()("dotai/RepoLinkRegistry") {
+>()("@urban/dotai/RepoLinkRegistry") {
   static readonly layer = Layer.effect(
     RepoLinkRegistry,
     Effect.gen(function* () {
@@ -111,7 +111,7 @@ export class RepoLinkRegistry extends Context.Service<
         string,
         MissingHomeDirectoryError
       > {
-        const directories = yield* runtimeDirectories.getDirectories();
+        const directories = yield* runtimeDirectories.getDirectories;
 
         return path.join(directories.homeDirectory, ".dotai", "repo-links.json");
       });
@@ -130,12 +130,11 @@ export class RepoLinkRegistry extends Context.Service<
         const content = yield* fileSystem.readFileString(registryPath);
 
         return yield* decodeRegistryJson(content).pipe(
-          Effect.mapError(
-            (error) =>
-              new RepoLinkRegistryParseError({
-                path: registryPath,
-                reason: error.message,
-              }),
+          Effect.mapError((error) =>
+            RepoLinkRegistryParseError.make({
+              path: registryPath,
+              reason: error.message,
+            }),
           ),
         );
       });
@@ -153,12 +152,11 @@ export class RepoLinkRegistry extends Context.Service<
           links: sortedLinks(registry.links),
         }).pipe(
           Effect.map((encoded) => `${encoded}\n`),
-          Effect.mapError(
-            (error) =>
-              new RepoLinkRegistryWriteError({
-                path: registryPath,
-                reason: error.message,
-              }),
+          Effect.mapError((error) =>
+            RepoLinkRegistryWriteError.make({
+              path: registryPath,
+              reason: error.message,
+            }),
           ),
         );
 
@@ -168,10 +166,10 @@ export class RepoLinkRegistry extends Context.Service<
           Effect.andThen(fileSystem.rename(temporaryRegistryPath, registryPath)),
           Effect.catchTag("PlatformError", (error) =>
             fileSystem.remove(temporaryRegistryPath, { force: true }).pipe(
-              Effect.catch(() => Effect.void),
+              Effect.ignore,
               Effect.andThen(
                 Effect.fail(
-                  new RepoLinkRegistryWriteError({
+                  RepoLinkRegistryWriteError.make({
                     path: registryPath,
                     reason: error.reason.message,
                   }),
@@ -275,7 +273,7 @@ export class RepoLinkRegistry extends Context.Service<
         register,
         removeAll,
         unregister,
-        validate: () => read().pipe(Effect.asVoid),
+        validate: read().pipe(Effect.asVoid),
       });
     }),
   );

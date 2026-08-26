@@ -82,7 +82,7 @@ const initCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.init(), {
+    yield* Effect.matchEffect(repos.init, {
       onFailure: (error) => Console.error(renderReposError(error)),
       onSuccess: (result) =>
         Console.log(
@@ -104,7 +104,7 @@ const listCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.list(), {
+    yield* Effect.matchEffect(repos.list, {
       onFailure: (error) => Console.error(renderReposError(error)),
       onSuccess: (repoNames) =>
         Console.log(repoNames.length === 0 ? "no repos found" : repoNames.join("\n")),
@@ -118,7 +118,7 @@ const updateCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.update(), {
+    yield* Effect.matchEffect(repos.update, {
       onFailure: (error) => Console.error(renderReposError(error)),
       onSuccess: (results) =>
         results.length === 0

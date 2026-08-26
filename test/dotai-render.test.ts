@@ -1,12 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  DependencySourceResolutionError,
-  type InstallWorkflowResult,
-  type ResolvedTarget,
-  type UninstallWorkflowResult,
-  type UpdateWorkflowResult,
-} from "../src/domain";
+import { DependencySourceResolutionError } from "../src/domain";
+type InstallWorkflowResult = import("../src/domain").InstallWorkflowResult;
+type ResolvedTarget = import("../src/domain").ResolvedTarget;
+type UninstallWorkflowResult = import("../src/domain").UninstallWorkflowResult;
+type UpdateWorkflowResult = import("../src/domain").UpdateWorkflowResult;
 import {
   renderInstallWorkflowFailure,
   renderInstallWorkflowResult,
@@ -146,7 +144,7 @@ describe("dotai renderer", () => {
   });
 
   it("renders failures with cause-oriented context and no stack output", () => {
-    const error = new DependencySourceResolutionError({
+    const error = DependencySourceResolutionError.make({
       dependencyLocator: "https://example.com/skills",
       reason: "Unsupported dependency source.",
       requiredBy: "alpha",
