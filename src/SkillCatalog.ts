@@ -3,6 +3,7 @@ import * as Path from "effect/Path";
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
+import { decodeAgentSkillManifest } from "./AgentSkillManifest";
 import { DiscoveryRootNotFoundError, SkillManifestInvalidError } from "./domain";
 type DiscoveredSkill = import("./domain").DiscoveredSkill;
 type InstalledSkill = import("./domain").InstalledSkill;
@@ -23,128 +24,6 @@ const sourceDiscoveryRelativeRoots = [
   "skills/.system",
   ".agents/skills",
 ] as const;
-
-const extractFrontmatter = (content: string): string | undefined => {
-  const normalized = content.replace(/\r\n/g, "\n");
-
-  if (!normalized.startsWith("---\n")) {
-    return undefined;
-  }
-
-  const closingIndex = normalized.indexOf("\n---\n", 4);
-
-  if (closingIndex === -1) {
-    return undefined;
-  }
-
-  return normalized.slice(4, closingIndex);
-};
-
-const parseScalar = (line: string): string | undefined => {
-  const separatorIndex = line.indexOf(":");
-
-  if (separatorIndex === -1) {
-    return undefined;
-  }
-
-  return line
-    .slice(separatorIndex + 1)
-    .trim()
-    .replace(/^["']|["']$/gu, "");
-};
-
-const parseArrayItem = (line: string): string | undefined => {
-  if (!line.startsWith("- ")) {
-    return undefined;
-  }
-
-  return line
-    .slice(2)
-    .trim()
-    .replace(/^["']|["']$/gu, "");
-};
-
-const parseSkillManifest = (
-  content: string,
-): { readonly manifest: SkillManifest } | { readonly reason: string } => {
-  const frontmatter = extractFrontmatter(content);
-
-  if (frontmatter === undefined) {
-    return {
-      reason: "Expected YAML frontmatter delimited by --- at the top of SKILL.md.",
-    };
-  }
-
-  let name: string | undefined;
-  let description: string | undefined;
-  const dependencies: Array<string> = [];
-  let inMetadata = false;
-  let inDependencies = false;
-  let internal = false;
-
-  for (const rawLine of frontmatter.split("\n")) {
-    const trimmedLine = rawLine.trim();
-
-    if (trimmedLine.length === 0) {
-      continue;
-    }
-
-    if (!rawLine.startsWith(" ")) {
-      inMetadata = trimmedLine === "metadata:";
-      inDependencies = false;
-
-      if (trimmedLine.startsWith("name:")) {
-        name = parseScalar(trimmedLine);
-        continue;
-      }
-
-      if (trimmedLine.startsWith("description:")) {
-        description = parseScalar(trimmedLine);
-      }
-
-      continue;
-    }
-
-    if (!inMetadata) {
-      continue;
-    }
-
-    if (rawLine.startsWith("  ") && !rawLine.startsWith("    ")) {
-      inDependencies = trimmedLine === "dependencies:";
-
-      if (trimmedLine.startsWith("internal:")) {
-        internal = parseScalar(trimmedLine) === "true";
-      }
-
-      continue;
-    }
-
-    if (inDependencies) {
-      const dependency = parseArrayItem(trimmedLine);
-
-      if (dependency !== undefined) {
-        dependencies.push(dependency);
-      }
-    }
-  }
-
-  if (name === undefined || description === undefined) {
-    return {
-      reason: "Expected frontmatter fields 'name' and 'description'.",
-    };
-  }
-
-  return {
-    manifest: {
-      description,
-      metadata: {
-        dependencies,
-        internal,
-      },
-      name,
-    },
-  };
-};
 
 export class SkillCatalog extends Context.Service<
   SkillCatalog,
@@ -182,19 +61,19 @@ export class SkillCatalog extends Context.Service<
       ): Effect.fn.Return<ParsedSkillDirectory, PlatformError | SkillManifestInvalidError> {
         const manifestPath = path.join(skillPath, "SKILL.md");
         const manifestFile = yield* fileSystem.readFileString(manifestPath);
-        const manifestResult = parseSkillManifest(manifestFile);
-
-        if ("reason" in manifestResult) {
-          return yield* SkillManifestInvalidError.make({
-            manifestPath,
-            reason: manifestResult.reason,
-            source,
-          });
-        }
+        const manifest = yield* decodeAgentSkillManifest(manifestFile).pipe(
+          Effect.mapError((error) =>
+            SkillManifestInvalidError.make({
+              manifestPath,
+              reason: error.reason,
+              source,
+            }),
+          ),
+        );
 
         return {
-          manifest: manifestResult.manifest,
-          skillName: manifestResult.manifest.name,
+          manifest,
+          skillName: manifest.name,
           skillPath,
         };
       });

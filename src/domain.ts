@@ -49,19 +49,9 @@ export interface ListWorkflowResult {
   readonly installedSkills: ReadonlyArray<string>;
 }
 
-export interface LocalSource {
-  readonly _tag: "LocalSource";
-  readonly filepath: string;
-}
-
-export interface GitSource {
-  readonly _tag: "GitSource";
-  readonly URL: string;
-  readonly ref?: string;
-  readonly subpath?: string;
-}
-
-export type NormalizedSource = LocalSource | GitSource;
+export type LocalSource = import("./Source").LocalSource;
+export type GitSource = import("./Source").GitSource;
+export type NormalizedSource = import("./Source").NormalizedSource;
 
 export interface StagedSource {
   readonly sourceLocator: string;
@@ -71,14 +61,7 @@ export interface StagedSource {
   readonly selectionPath: string;
 }
 
-export interface SkillManifest {
-  readonly name: string;
-  readonly description: string;
-  readonly metadata: {
-    readonly dependencies: ReadonlyArray<string>;
-    readonly internal: boolean;
-  };
-}
+export type SkillManifest = import("./AgentSkillManifest").AgentSkillManifest;
 
 export interface DiscoveredSkill {
   readonly skillName: string;

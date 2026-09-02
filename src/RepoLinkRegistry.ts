@@ -3,6 +3,7 @@ import * as Path from "effect/Path";
 import { Context, Effect, Layer, Schema } from "effect";
 
 import { RuntimeDirectories } from "./RuntimeDirectories";
+import { makeSchemaJsonCodec, replaceFile } from "./SchemaJsonFile";
 
 type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 type PlatformError = import("effect/PlatformError").PlatformError;
@@ -14,12 +15,7 @@ const RepoLinkRegistryStateSchema = Schema.Struct({
 
 type RepoLinkRegistryState = typeof RepoLinkRegistryStateSchema.Type;
 
-const RepoLinkRegistryJsonSchema = Schema.fromJsonString(
-  Schema.toCodecJson(RepoLinkRegistryStateSchema),
-);
-
-const decodeRegistryJson = Schema.decodeUnknownEffect(RepoLinkRegistryJsonSchema);
-const encodeRegistryJson = Schema.encodeEffect(RepoLinkRegistryJsonSchema);
+const repoLinkRegistryJson = makeSchemaJsonCodec({ schema: RepoLinkRegistryStateSchema });
 
 const emptyRegistry = (): RepoLinkRegistryState => ({
   version: 1,
@@ -129,7 +125,7 @@ export class RepoLinkRegistry extends Context.Service<
 
         const content = yield* fileSystem.readFileString(registryPath);
 
-        return yield* decodeRegistryJson(content).pipe(
+        return yield* repoLinkRegistryJson.decode(content).pipe(
           Effect.mapError((error) =>
             RepoLinkRegistryParseError.make({
               path: registryPath,
@@ -146,35 +142,33 @@ export class RepoLinkRegistry extends Context.Service<
         PlatformError | MissingHomeDirectoryError | RepoLinkRegistryWriteError
       > {
         const registryPath = yield* getRegistryPath();
-        const temporaryRegistryPath = `${registryPath}.tmp`;
-        const json = yield* encodeRegistryJson({
-          version: 1,
-          links: sortedLinks(registry.links),
-        }).pipe(
-          Effect.map((encoded) => `${encoded}\n`),
-          Effect.mapError((error) =>
-            RepoLinkRegistryWriteError.make({
-              path: registryPath,
-              reason: error.message,
-            }),
-          ),
-        );
+        const json = yield* repoLinkRegistryJson
+          .encode({
+            version: 1,
+            links: sortedLinks(registry.links),
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              RepoLinkRegistryWriteError.make({
+                path: registryPath,
+                reason: error.message,
+              }),
+            ),
+          );
 
         yield* fileSystem.makeDirectory(path.dirname(registryPath), { recursive: true });
 
-        return yield* fileSystem.writeFileString(temporaryRegistryPath, json).pipe(
-          Effect.andThen(fileSystem.rename(temporaryRegistryPath, registryPath)),
+        return yield* replaceFile({
+          contents: json,
+          filePath: registryPath,
+          fileSystem,
+        }).pipe(
           Effect.catchTag("PlatformError", (error) =>
-            fileSystem.remove(temporaryRegistryPath, { force: true }).pipe(
-              Effect.ignore,
-              Effect.andThen(
-                Effect.fail(
-                  RepoLinkRegistryWriteError.make({
-                    path: registryPath,
-                    reason: error.reason.message,
-                  }),
-                ),
-              ),
+            Effect.fail(
+              RepoLinkRegistryWriteError.make({
+                path: registryPath,
+                reason: error.reason.message,
+              }),
             ),
           ),
         );

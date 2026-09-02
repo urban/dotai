@@ -5,18 +5,8 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 type DotaiLockfile = import("./domain").DotaiLockfile;
 import { LockfileParseError, LockfileWriteError } from "./domain";
-
-const LocalSourceSchema = Schema.TaggedStruct("LocalSource", {
-  filepath: Schema.String,
-});
-
-const GitSourceSchema = Schema.TaggedStruct("GitSource", {
-  ref: Schema.optionalKey(Schema.String),
-  subpath: Schema.optionalKey(Schema.String),
-  URL: Schema.String,
-});
-
-const NormalizedSourceSchema = Schema.Union([LocalSourceSchema, GitSourceSchema]);
+import { makeSchemaJsonCodec, replaceFile } from "./SchemaJsonFile";
+import { NormalizedSourceSchema } from "./Source";
 
 const LockEntrySchema = Schema.Struct({
   implicit: Schema.optionalKey(Schema.Literal(true)),
@@ -29,11 +19,7 @@ const DotaiLockfileSchema = Schema.Struct({
   version: Schema.Literal(1),
 });
 
-const LockfileJsonSchema = Schema.fromJsonString(Schema.toCodecJson(DotaiLockfileSchema));
-
-const decodeLockfileJson = Schema.decodeUnknownEffect(LockfileJsonSchema);
-
-const encodeLockfileJson = Schema.encodeEffect(LockfileJsonSchema);
+const lockfileJson = makeSchemaJsonCodec({ schema: DotaiLockfileSchema });
 
 const emptyLockfile = (): DotaiLockfile => ({
   skills: {},
@@ -73,7 +59,7 @@ export class LockfileStore extends Context.Service<
 
         const content = yield* fileSystem.readFileString(lockfilePath);
 
-        return yield* decodeLockfileJson(content).pipe(
+        return yield* lockfileJson.decode(content).pipe(
           Effect.mapError((error) =>
             LockfileParseError.make({
               lockfilePath,
@@ -88,14 +74,11 @@ export class LockfileStore extends Context.Service<
         lockfile: DotaiLockfile,
       ): Effect.fn.Return<void, PlatformError | LockfileWriteError> {
         const directoryPath = path.dirname(lockfilePath);
-        const temporaryLockfilePath = `${lockfilePath}.tmp`;
-
         yield* fileSystem.makeDirectory(directoryPath, {
           recursive: true,
         });
 
-        const json = yield* encodeLockfileJson(lockfile).pipe(
-          Effect.map((encodedLockfile) => `${encodedLockfile}\n`),
+        const json = yield* lockfileJson.encode(lockfile).pipe(
           Effect.mapError((error) =>
             LockfileWriteError.make({
               lockfilePath,
@@ -104,19 +87,17 @@ export class LockfileStore extends Context.Service<
           ),
         );
 
-        return yield* fileSystem.writeFileString(temporaryLockfilePath, json).pipe(
-          Effect.andThen(fileSystem.rename(temporaryLockfilePath, lockfilePath)),
+        return yield* replaceFile({
+          contents: json,
+          filePath: lockfilePath,
+          fileSystem,
+        }).pipe(
           Effect.catchTag("PlatformError", (error) =>
-            fileSystem.remove(temporaryLockfilePath, { force: true }).pipe(
-              Effect.ignore,
-              Effect.andThen(
-                Effect.fail(
-                  LockfileWriteError.make({
-                    lockfilePath,
-                    reason: formatPlatformError(error),
-                  }),
-                ),
-              ),
+            Effect.fail(
+              LockfileWriteError.make({
+                lockfilePath,
+                reason: formatPlatformError(error),
+              }),
             ),
           ),
         );

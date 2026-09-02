@@ -10,10 +10,11 @@ import {
   InvalidSourceLocatorError,
   SourceMaterializationFailedError,
 } from "./domain";
-type GitSource = import("./domain").GitSource;
-type LocalSource = import("./domain").LocalSource;
+type GitSource = import("./Source").GitSource;
+type LocalSource = import("./Source").LocalSource;
 type StagedSource = import("./domain").StagedSource;
 import { RuntimeDirectories } from "./RuntimeDirectories";
+import { GitSourceSchema, LocalSourceSchema } from "./Source";
 type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
 
 const normalizeRef = (value: string): string | undefined => {
@@ -24,12 +25,12 @@ const normalizeRef = (value: string): string | undefined => {
 
 const trimTrailingSlash = (value: string): string => value.replace(/\/+$/u, "");
 
-const makeGitSource = (URL: string, ref?: string, subpath?: string): GitSource => ({
-  URL,
-  _tag: "GitSource",
-  ...(ref === undefined ? {} : { ref }),
-  ...(subpath === undefined ? {} : { subpath }),
-});
+const makeGitSource = (URL: string, ref?: string, subpath?: string): GitSource =>
+  GitSourceSchema.make({
+    URL,
+    ...(ref === undefined ? {} : { ref }),
+    ...(subpath === undefined ? {} : { subpath }),
+  });
 
 const normalizeHostedShortcut = (
   source: string,
@@ -271,10 +272,9 @@ export class SourceWorkspace extends Context.Service<
           });
         }
 
-        const normalizedSource: LocalSource = {
-          _tag: "LocalSource",
+        const normalizedSource: LocalSource = LocalSourceSchema.make({
           filepath: localSourcePath,
-        };
+        });
 
         return {
           normalizedSource,
