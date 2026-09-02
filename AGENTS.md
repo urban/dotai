@@ -60,18 +60,15 @@ Before completing a change, check:
 - Before adding a helper, find its proper owner and extend that module only when the behavior fits its responsibility.
 - Inline trivial one-off expressions. Avoid pass-through wrappers or aliases; extracted names must communicate behavior or domain intent.
 
-<!-- effect:start -->
+## Reference implementations
 
-## Effect Best Practices
+When executing coding tasks, use repos within `.dotai/repos/` as read-only reference implementations for architecture and coding standards.
 
-**IMPORTANT:** Always consult the Effect v4 source mirror in `.repos/effect/`.
+- Before implementing a Ticket, inspect the relevant source, tests, configuration, and repository guidance in both references.
+- Follow their established patterns for module boundaries, project structure, Effect usage, TypeScript style, and testing where those patterns apply.
+- Do not copy repository-specific product behavior, package-manager choices, or release workflow. This repository's specifications and instructions remain authoritative whenever they differ.
+- Do not edit the reference repositories or import application code from them.
 
-The full source code for the `effect` library is in `.repos/effect/`. Agent instructions live in `.repos/effect/LLMS.md`. Native development patterns live in `.repos/effect/.patterns/`.
+### Effect
 
-For Effect v4, prefer imports from the main `effect` package, eg `effect/CLI` and `effect/Platform`. Avoid legacy standalone packages.
-
-Use this for learning the library instead of browsing `node_modules/`.
-
-Never guess at Effect patterns or APIs. Check the full source code.
-
-<!-- effect:end -->
+When writing Effect code, inspect `.dotai/repos/effect/` for idiomatic usage, tests, module structure, and API design. Treat `.dotai/repos/effect/LLMS.md` as authoritative for Effect patterns.
