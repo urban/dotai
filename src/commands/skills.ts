@@ -192,7 +192,7 @@ const uninstallCommand = Command.make(
       onSuccess: (target) =>
         Effect.gen(function* () {
           const maybeRequestedSkillName = Option.isSome(input.requestedSkillName)
-            ? Effect.succeed(Option.some(input.requestedSkillName.value))
+            ? Effect.succeedSome(input.requestedSkillName.value)
             : Effect.gen(function* () {
                 const skillSelection = yield* SkillSelection;
 
@@ -260,7 +260,7 @@ const updateCommand = Command.make(
       onSuccess: (target) =>
         Effect.gen(function* () {
           const maybeRequestedSkillName = Option.isSome(input.requestedSkillName)
-            ? Effect.succeed(Option.some(input.requestedSkillName.value))
+            ? Effect.succeedSome(input.requestedSkillName.value)
             : Effect.gen(function* () {
                 const skillSelection = yield* SkillSelection;
 

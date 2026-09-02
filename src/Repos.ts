@@ -451,16 +451,14 @@ export class Repos extends Context.Service<
         linkPath: string,
       ): Effect.Effect<Option.Option<string>, PlatformError> =>
         fileSystem.readLink(linkPath).pipe(
-          Effect.map(Option.some),
+          Effect.asSome,
           Effect.catchTag("PlatformError", (error) =>
             error.reason._tag === "NotFound"
-              ? Effect.succeed(Option.none())
+              ? Effect.succeedNone
               : fileSystem
                   .exists(linkPath)
                   .pipe(
-                    Effect.flatMap((exists) =>
-                      exists ? Effect.succeed(Option.none()) : Effect.fail(error),
-                    ),
+                    Effect.flatMap((exists) => (exists ? Effect.succeedNone : Effect.fail(error))),
                   ),
           ),
         );
@@ -567,13 +565,11 @@ export class Repos extends Context.Service<
               return absoluteTarget === repoPath
                 ? fileSystem.remove(registeredPath).pipe(
                     Effect.as(Option.none<string>()),
-                    Effect.catchTag("PlatformError", () =>
-                      Effect.succeed(Option.some(registeredPath)),
-                    ),
+                    Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
                   )
                 : Effect.succeed(Option.none<string>());
             }),
-            Effect.catchTag("PlatformError", () => Effect.succeed(Option.some(registeredPath))),
+            Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
           ),
         ).pipe(
           Effect.map((results) =>

@@ -28,10 +28,9 @@ export const makeDotaiFixturePaths = (prefix: string) =>
     const localSkillsRoot = path.join(projectRoot, ".agents", "skills");
     const globalSkillsRoot = path.join(homeRoot, ".agents", "skills");
 
-    yield* Effect.all(
-      [projectRoot, homeRoot, sourceRoot, localSkillsRoot, globalSkillsRoot].map((directory) =>
-        fileSystem.makeDirectory(directory, { recursive: true }),
-      ),
+    yield* Effect.forEach(
+      [projectRoot, homeRoot, sourceRoot, localSkillsRoot, globalSkillsRoot],
+      (directory) => fileSystem.makeDirectory(directory, { recursive: true }),
       { concurrency: "unbounded" },
     );
 
@@ -220,10 +219,10 @@ const writeSkillFixtureImpl = (
       ].join("\n"),
     );
 
-    yield* Effect.all(
-      Object.entries(options.extraFiles ?? {}).map(([filename, contents]) =>
+    yield* Effect.forEach(
+      Object.entries(options.extraFiles ?? {}),
+      ([filename, contents]) =>
         fileSystem.writeFileString(path.join(skillDirectory, filename), contents),
-      ),
       { concurrency: "unbounded" },
     );
   });

@@ -194,7 +194,7 @@ const unlinkCommand = Command.make(
 const deleteCommand = Command.make(
   "delete",
   {
-    force: Flag.boolean("force"),
+    force: Flag.boolean("force").pipe(Flag.withDefault(false)),
     repoName: Argument.string("repo"),
   },
   Effect.fnUntraced(function* (input) {

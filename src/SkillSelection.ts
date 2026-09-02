@@ -56,7 +56,7 @@ const promptForSingleSkillSelection = (
     : Prompt.select({
         choices: toPromptChoices(skillChoices),
         message: `Select a skill to ${action}:`,
-      }).pipe(Prompt.run, Effect.map(Option.some));
+      }).pipe(Prompt.run, Effect.asSome);
 
 export class SkillSelection extends Context.Service<
   SkillSelection,
