@@ -1,4 +1,5 @@
 import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
+import * as BunCrypto from "@effect/platform-bun/BunCrypto";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import * as BunStdio from "@effect/platform-bun/BunStdio";
@@ -54,7 +55,7 @@ export const makeDotaiFixturePaths = (prefix: string) =>
   });
 
 export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+  Layer.provideMerge(Layer.mergeAll(BunCrypto.layer, BunFileSystem.layer, BunPath.layer)),
 );
 
 export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunTerminal.layer);

@@ -4,6 +4,7 @@ import { dual } from "effect/Function";
 import { DependencyPlanner } from "./skills/DependencyPlanner";
 import { LockfileStore } from "./skills/LockfileStore";
 import { MutationExecutor } from "./skills/MutationExecutor";
+import { ProjectContextSync } from "./project-context/ProjectContextSync";
 import { RepoLinkRegistry } from "./repos/RepoLinkRegistry";
 import { Repos } from "./repos/Repos";
 import { RuntimeDirectories } from "./runtime/RuntimeDirectories";
@@ -17,6 +18,7 @@ export type MainLayerServices =
   | DependencyPlanner
   | LockfileStore
   | MutationExecutor
+  | ProjectContextSync
   | RepoLinkRegistry
   | Repos
   | SkillCatalog
@@ -33,12 +35,13 @@ export type MainLayerOptions<WorkIndicatorRequirements = never> = {
 
 type ChildProcessSpawner =
   import("effect/unstable/process/ChildProcessSpawner").ChildProcessSpawner;
+type Crypto = import("effect/Crypto").Crypto;
 type FileSystem = import("effect/FileSystem").FileSystem;
 type Path = import("effect/Path").Path;
 type MainLayerResult<WorkIndicatorRequirements> = Layer.Layer<
   MainLayerServices,
   never,
-  WorkIndicatorRequirements | ChildProcessSpawner | FileSystem | Path
+  WorkIndicatorRequirements | ChildProcessSpawner | Crypto | FileSystem | Path
 >;
 
 const makeServiceLayer = <WorkIndicatorRequirements = never>(
@@ -52,7 +55,7 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
     repoLinkRegistryLayer,
     workIndicatorLayer,
   );
-  const baseLayer = Layer.mergeAll(
+  const coreLayer = Layer.mergeAll(
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SkillCatalog.layer,
@@ -61,6 +64,10 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
     repoLinkRegistryLayer,
     workIndicatorLayer,
     Repos.layer.pipe(Layer.provide(reposDependencyLayer)),
+  );
+  const baseLayer = Layer.mergeAll(
+    coreLayer,
+    ProjectContextSync.layer.pipe(Layer.provide(coreLayer)),
   );
 
   return Layer.mergeAll(baseLayer, DependencyPlanner.layer.pipe(Layer.provide(baseLayer)));
