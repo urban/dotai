@@ -25,6 +25,7 @@ const typedFilePattern = /\.[cm]?tsx?$/u;
 const rootToolFiles = new Set([
   "oxfmt.config.ts",
   "oxlint.config.ts",
+  "packages/website/vite.config.ts",
   "vitest.config.ts",
   "vitest.setup.ts",
 ]);
@@ -41,8 +42,9 @@ const forbiddenDirectives = [
 ];
 
 const isCoveredByTypeScript = (path: string) =>
-  (path.startsWith("src/") && path.endsWith(".ts")) ||
-  (path.startsWith("test/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/cli/src/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/cli/test/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/website/src/") && typedFilePattern.test(path)) ||
   (path.startsWith("scripts/") && path.endsWith(".ts")) ||
   rootToolFiles.has(path);
 

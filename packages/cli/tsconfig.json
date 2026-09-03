@@ -1,10 +1,10 @@
 {
-  "extends": "./tsconfig.base.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
     "types": ["bun"],
     "rootDir": "./src",
-    "tsBuildInfoFile": "./dist/tsconfig.src.tsbuildinfo"
+    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"
   },
   "files": [],
   "include": ["src/**/*.ts"]

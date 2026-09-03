@@ -214,13 +214,11 @@ export class SkillCatalog extends Context.Service<
         }
         const discoveredSkills = yield* discoverSkillDirectories(skillsPath);
 
-        return discoveredSkills.map(
-          (skill): InstalledSkill => ({
-            manifest: skill.manifest,
-            skillName: skill.skillName,
-            skillPath: skill.skillPath,
-          }),
-        );
+        return discoveredSkills.map((skill): InstalledSkill => ({
+          manifest: skill.manifest,
+          skillName: skill.skillName,
+          skillPath: skill.skillPath,
+        }));
       });
 
       const discoverSourceSkills = Effect.fnUntraced(function* (
@@ -234,12 +232,10 @@ export class SkillCatalog extends Context.Service<
           sourceRoot,
           source._tag === "LocalSource" ? source.filepath : source.URL,
         );
-        const sourcedSkills = discoveredSkills.map(
-          (skill): DiscoveredSkill => ({
-            ...skill,
-            source,
-          }),
-        );
+        const sourcedSkills = discoveredSkills.map((skill): DiscoveredSkill => ({
+          ...skill,
+          source,
+        }));
 
         return {
           allSkills: sourcedSkills,

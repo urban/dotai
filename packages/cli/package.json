@@ -1,0 +1,30 @@
+{
+  "name": "@urban/dotai",
+  "version": "0.0.0",
+  "description": "CLI for agent skill and project-context management",
+  "bin": {
+    "dotai": "./src/cli.ts"
+  },
+  "files": [
+    "src/**/*.ts"
+  ],
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "bun run format && bun run lint && bun run typecheck",
+    "cli": "bun run src/cli.ts",
+    "format": "oxfmt -c ../../oxfmt.config.ts .",
+    "lint": "oxlint --fix --tsconfig ../../tsconfig.json -c ../../oxlint.config.ts .",
+    "typecheck": "tsc -p tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.test.json --noEmit --composite false --incremental false"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.0"
+  }
+}

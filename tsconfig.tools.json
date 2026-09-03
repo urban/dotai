@@ -2,8 +2,16 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
+    "types": ["bun", "node"],
     "tsBuildInfoFile": "./dist/tsconfig.tools.tsbuildinfo"
   },
   "files": [],
-  "include": ["vitest.config.ts", "vitest.setup.ts", "oxfmt.config.ts"]
+  "include": [
+    "scripts/**/*.ts",
+    "oxfmt.config.ts",
+    "oxlint.config.ts",
+    "vitest.config.ts",
+    "vitest.setup.ts",
+    "packages/website/vite.config.ts"
+  ]
 }

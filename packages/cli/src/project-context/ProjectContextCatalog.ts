@@ -116,18 +116,17 @@ export class ProjectContextCatalog extends Context.Service<
 
       const digestToolbox = (toolbox: ReadonlyArray<ProjectContextToolboxEntry>) =>
         digestProjectSkillToolbox(
-          toolbox.flatMap(
-            (entry): ReadonlyArray<ProjectSkillToolboxEntry> =>
-              entry._tag === "File"
-                ? [
-                    {
-                      _tag: "File",
-                      content: entry.content,
-                      executable: entry.executable,
-                      path: entry.path,
-                    },
-                  ]
-                : [],
+          toolbox.flatMap((entry): ReadonlyArray<ProjectSkillToolboxEntry> =>
+            entry._tag === "File"
+              ? [
+                  {
+                    _tag: "File",
+                    content: entry.content,
+                    executable: entry.executable,
+                    path: entry.path,
+                  },
+                ]
+              : [],
           ),
         ).pipe(
           Effect.provideService(Crypto.Crypto, crypto),

@@ -1,0 +1,20 @@
+{
+  "name": "@urban/dotai-website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Public marketing website for dotai",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "vite": "catalog:"
+  }
+}

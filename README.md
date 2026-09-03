@@ -2,6 +2,11 @@
 
 `dotai` is a CLI for agent skill and project-context management. It helps you install reusable skills for an agent provider and synchronize a complete, Git-tracked set of skills that guide work in a project.
 
+This repository is a Bun workspace with two packages:
+
+- [`packages/cli`](./packages/cli) contains the published `@urban/dotai` package and `dotai` executable.
+- [`packages/website`](./packages/website) contains the public marketing website.
+
 It can discover skills from local directories or git-backed sources, install them into local or global `.agents/skills` directories, record provenance in a lock file, and later update or uninstall what was installed.
 
 It can also synchronize selected skill toolboxes into `.agents/context/project-skills/`, record their ownership in `.agents/context/project-skills.json`, and maintain their routes in the target project's root `AGENTS.md`.
@@ -43,10 +48,10 @@ bun install
 bun run cli -- --help
 ```
 
-You can also invoke the entrypoint directly:
+You can also invoke the package entrypoint directly:
 
 ```sh
-bun run src/cli.ts --help
+bun run packages/cli/src/cli.ts --help
 ```
 
 When installed as a package, the binary name is `dotai`.
@@ -54,11 +59,12 @@ When installed as a package, the binary name is `dotai`.
 For local PATH testing with Bun's global link:
 
 ```sh
+cd packages/cli
 bun link
 dotai --help
 ```
 
-`bun link` creates a linked `dotai` binary that points at the CLI entrypoint. If `dotai --help` fails while `bun run cli -- --help` works, verify that Bun is installed and available on your `PATH`.
+`bun link` creates a linked `dotai` binary that points at the CLI package entrypoint. If `dotai --help` fails while `bun run cli -- --help` works, verify that Bun is installed and available on your `PATH`.
 
 Examples:
 
@@ -185,6 +191,18 @@ Git must be available for git-backed sources.
 ```sh
 bun install
 bun run check
+```
+
+Run the marketing website locally:
+
+```sh
+bun run website
+```
+
+Create its production build:
+
+```sh
+bun run build
 ```
 
 Runtime notes:

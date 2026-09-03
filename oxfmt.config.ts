@@ -9,6 +9,7 @@ export default defineConfig({
     ".sandbox/**",
     ".tasks/**",
     "node_modules/**",
+    "specs/**",
     "tmp/**",
   ],
 });

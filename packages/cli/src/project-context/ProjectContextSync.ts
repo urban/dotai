@@ -615,12 +615,10 @@ export class ProjectContextSync extends Context.Service<
 
         const preview = (desiredSkillNames: ReadonlyArray<string>) =>
           prepareDesiredState(desiredSkillNames).pipe(
-            Effect.map(
-              (state): ProjectContextSyncPreview => ({
-                noOp: state.noOp,
-                plan: state.synchronizationPlan,
-              }),
-            ),
+            Effect.map((state): ProjectContextSyncPreview => ({
+              noOp: state.noOp,
+              plan: state.synchronizationPlan,
+            })),
           );
 
         const apply = Effect.fnUntraced(function* (
