@@ -37,6 +37,11 @@ export interface ProjectContextApplyReceipt {
   readonly target: ProjectContextTarget;
 }
 
+export interface ProjectContextSyncPreview {
+  readonly noOp: boolean;
+  readonly plan: ProjectContextPlan;
+}
+
 export interface PreparedProjectContextSync {
   readonly apply: (
     desiredSkillNames: ReadonlyArray<string>,
@@ -48,6 +53,12 @@ export interface PreparedProjectContextSync {
   readonly plan: (
     desiredSkillNames: ReadonlyArray<string>,
   ) => Effect.Effect<ProjectContextPlan, ProjectContextDesiredSetInvalidError>;
+  readonly preview: (
+    desiredSkillNames: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    ProjectContextSyncPreview,
+    ProjectContextApplicationError | ProjectContextDesiredSetInvalidError
+  >;
   readonly registry: ProjectContextRegistry;
   readonly retiredSkills: ReadonlyArray<ProjectContextSelectableSkill>;
   readonly source: NormalizedSource;
@@ -114,8 +125,9 @@ const applicationError = (
   operation: string,
   path: string,
   reason: string,
+  partialState = true,
 ): ProjectContextApplicationError =>
-  ProjectContextApplicationError.make({ operation, partialState: true, path, reason });
+  ProjectContextApplicationError.make({ operation, partialState, path, reason });
 
 const makeSelectableCurrent = (
   skill: ProjectContextCatalogSkill,
@@ -561,12 +573,9 @@ export class ProjectContextSync extends Context.Service<
             ),
           );
 
-        const apply = Effect.fnUntraced(function* (
+        const prepareDesiredState = Effect.fnUntraced(function* (
           desiredSkillNames: ReadonlyArray<string>,
-        ): Effect.fn.Return<
-          ProjectContextApplyReceipt,
-          ProjectContextApplicationError | ProjectContextDesiredSetInvalidError
-        > {
+        ) {
           const synchronizationPlan = yield* plan(desiredSkillNames);
           const selectedEntries = synchronizationPlan.steps.flatMap((step) =>
             step._tag === "Delete" ? [] : [step.skill],
@@ -578,12 +587,12 @@ export class ProjectContextSync extends Context.Service<
           };
           const routing = yield* updateProjectContextRouting(routingContent, selectedEntries).pipe(
             Effect.mapError((error) =>
-              applicationError("render routing", target.routingPath, error.reason),
+              applicationError("render routing", target.routingPath, error.reason, false),
             ),
           );
           const encodedRegistry = yield* encodeProjectContextRegistry(registry).pipe(
             Effect.mapError((error) =>
-              applicationError("encode registry", target.registryPath, error.reason),
+              applicationError("encode registry", target.registryPath, error.reason, false),
             ),
           );
           const bodySteps = synchronizationPlan.steps.filter(
@@ -592,7 +601,46 @@ export class ProjectContextSync extends Context.Service<
           const routingChanged = routing !== routingContent;
           const registryChanged = encodedRegistry !== registryState.encoded;
 
-          if (bodySteps.length === 0 && !routingChanged && !registryChanged) {
+          return {
+            bodySteps,
+            encodedRegistry,
+            noOp: bodySteps.length === 0 && !routingChanged && !registryChanged,
+            registry,
+            registryChanged,
+            routing,
+            routingChanged,
+            synchronizationPlan,
+          };
+        });
+
+        const preview = (desiredSkillNames: ReadonlyArray<string>) =>
+          prepareDesiredState(desiredSkillNames).pipe(
+            Effect.map(
+              (state): ProjectContextSyncPreview => ({
+                noOp: state.noOp,
+                plan: state.synchronizationPlan,
+              }),
+            ),
+          );
+
+        const apply = Effect.fnUntraced(function* (
+          desiredSkillNames: ReadonlyArray<string>,
+        ): Effect.fn.Return<
+          ProjectContextApplyReceipt,
+          ProjectContextApplicationError | ProjectContextDesiredSetInvalidError
+        > {
+          const state = yield* prepareDesiredState(desiredSkillNames);
+          const {
+            bodySteps,
+            encodedRegistry,
+            registry,
+            registryChanged,
+            routing,
+            routingChanged,
+            synchronizationPlan,
+          } = state;
+
+          if (state.noOp) {
             return { plan: synchronizationPlan, registry, target };
           }
 
@@ -740,6 +788,7 @@ export class ProjectContextSync extends Context.Service<
           apply,
           currentSkills,
           plan,
+          preview,
           registry: registryState.registry,
           retiredSkills: selectableRetired,
           source: stagedSource.normalizedSource,

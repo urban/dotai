@@ -21,6 +21,7 @@ export type MainLayerServices =
   | ProjectContextSync
   | RepoLinkRegistry
   | Repos
+  | RuntimeDirectories
   | SkillCatalog
   | SkillWorkflows
   | SourceWorkspace
@@ -30,6 +31,7 @@ export type MainLayerServices =
 export type MainLayerOptions<WorkIndicatorRequirements = never> = {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
   readonly mutationExecutorLayer?: Layer.Layer<MutationExecutor, never>;
+  readonly projectContextSyncLayer?: Layer.Layer<ProjectContextSync, never>;
   readonly workIndicatorLayer?: Layer.Layer<WorkIndicator, never, WorkIndicatorRequirements>;
 };
 
@@ -56,6 +58,7 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
     workIndicatorLayer,
   );
   const coreLayer = Layer.mergeAll(
+    runtimeDirectoriesLayer,
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SkillCatalog.layer,
@@ -67,7 +70,7 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
   );
   const baseLayer = Layer.mergeAll(
     coreLayer,
-    ProjectContextSync.layer.pipe(Layer.provide(coreLayer)),
+    options?.projectContextSyncLayer ?? ProjectContextSync.layer.pipe(Layer.provide(coreLayer)),
   );
 
   return Layer.mergeAll(baseLayer, DependencyPlanner.layer.pipe(Layer.provide(baseLayer)));

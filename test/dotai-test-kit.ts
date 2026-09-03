@@ -12,6 +12,7 @@ import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import { makeMainLayer } from "../src/MainLayer";
+import { ProjectContextSelection } from "../src/project-context/ProjectContextSelection";
 import { RuntimeDirectories } from "../src/runtime/RuntimeDirectories";
 import { SkillSelection } from "../src/skills/SkillSelection";
 
@@ -107,6 +108,7 @@ const makeDotaiCommandTestLayerImpl = <WorkIndicatorRequirements = never>(
 
   return Layer.mergeAll(
     dotaiLayer,
+    ProjectContextSelection.layer,
     SkillSelection.layer.pipe(Layer.provide(dotaiLayer), Layer.provide(bunCoreLayer)),
   );
 };
@@ -143,6 +145,7 @@ export const promptInput = {
   down: (): Terminal.UserInput => makeUserInput({ keyName: "down" }),
   enter: (): Terminal.UserInput => makeUserInput({ keyName: "enter" }),
   space: (): Terminal.UserInput => makeUserInput({ input: " ", keyName: "space" }),
+  yes: (): Terminal.UserInput => makeUserInput({ input: "y", keyName: "y" }),
 };
 
 const makePromptTerminalLayerImpl = (

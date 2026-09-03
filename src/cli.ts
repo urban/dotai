@@ -10,16 +10,18 @@ type BunServicesContext = import("@effect/platform-bun/BunServices").BunServices
 import "./cli/EffectCliParamRcCompatibility";
 
 import { MainLayer } from "./MainLayer";
+import { ProjectContextSelection } from "./project-context/ProjectContextSelection";
 import { SkillSelection } from "./skills/SkillSelection";
 import { commandRoot } from "./cli/commands/root";
 import { cliVersion } from "./cli/Output";
 
 type MainLayerServices = import("./MainLayer").MainLayerServices;
 
-export type AppServices = MainLayerServices | SkillSelection;
+export type AppServices = MainLayerServices | ProjectContextSelection | SkillSelection;
 
 export const AppLive: Layer.Layer<AppServices, never, BunServicesContext> = Layer.mergeAll(
   MainLayer,
+  ProjectContextSelection.layer,
   SkillSelection.layer.pipe(Layer.provide(MainLayer)),
 );
 

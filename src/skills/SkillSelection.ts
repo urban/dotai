@@ -6,6 +6,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import { Prompt } from "effect/unstable/cli";
 
 type InstallWorkflowInput = import("./SkillWorkflow").InstallWorkflowInput;
+import { makeProvidePromptEnvironment } from "../cli/PromptEnvironment";
 import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
@@ -98,12 +99,7 @@ export class SkillSelection extends Context.Service<
       const path = yield* Path.Path;
       const terminal = yield* Terminal.Terminal;
 
-      const providePromptEnvironment = <A, E>(effect: Effect.Effect<A, E, Prompt.Environment>) =>
-        effect.pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-          Effect.provideService(Terminal.Terminal, terminal),
-        );
+      const providePromptEnvironment = makeProvidePromptEnvironment({ fileSystem, path, terminal });
 
       const chooseInstallSkills = Effect.fnUntraced(function* (input: {
         readonly source: string;
