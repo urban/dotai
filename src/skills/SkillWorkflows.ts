@@ -1,39 +1,42 @@
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-type DiscoverWorkflowInput = import("./domain").DiscoverWorkflowInput;
-type DiscoverWorkflowResult = import("./domain").DiscoverWorkflowResult;
-type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
-type InstallWorkflowResult = import("./domain").InstallWorkflowResult;
-type ListWorkflowInput = import("./domain").ListWorkflowInput;
-type ListWorkflowResult = import("./domain").ListWorkflowResult;
-type UninstallWorkflowInput = import("./domain").UninstallWorkflowInput;
-type UninstallWorkflowResult = import("./domain").UninstallWorkflowResult;
-type UpdateWorkflowInput = import("./domain").UpdateWorkflowInput;
-type UpdateWorkflowResult = import("./domain").UpdateWorkflowResult;
+type DiscoverWorkflowInput = import("./SkillWorkflow").DiscoverWorkflowInput;
+type DiscoverWorkflowResult = import("./SkillWorkflow").DiscoverWorkflowResult;
+type InstallWorkflowInput = import("./SkillWorkflow").InstallWorkflowInput;
+type InstallWorkflowResult = import("./SkillWorkflow").InstallWorkflowResult;
+type ListWorkflowInput = import("./SkillWorkflow").ListWorkflowInput;
+type ListWorkflowResult = import("./SkillWorkflow").ListWorkflowResult;
+type UninstallWorkflowInput = import("./SkillWorkflow").UninstallWorkflowInput;
+type UninstallWorkflowResult = import("./SkillWorkflow").UninstallWorkflowResult;
+type UpdateWorkflowInput = import("./SkillWorkflow").UpdateWorkflowInput;
+type UpdateWorkflowResult = import("./SkillWorkflow").UpdateWorkflowResult;
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
   DependencySourceResolutionError,
+  RequestedSkillNotFoundError,
+  UpdateProvenanceNotFoundError,
+  UpdateSourceRefreshError,
+} from "./DependencyPlan";
+import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
-  LockfileParseError,
-  LockfileWriteError,
-  MutationExecutionError,
-  RequestedSkillNotFoundError,
   SkillManifestInvalidError,
   SourceMaterializationFailedError,
+} from "../source/SourceErrors";
+import { LockfileParseError, LockfileWriteError } from "./Lockfile";
+import { MutationExecutionError } from "./Mutation";
+import {
   UninstallRollbackError,
   UpdateLockfileRollbackError,
   UpdateMutationRollbackError,
-  UpdateProvenanceNotFoundError,
-  UpdateSourceRefreshError,
-} from "./domain";
+} from "./SkillWorkflow";
 import { DependencyPlanner } from "./DependencyPlanner";
 import { LockfileStore } from "./LockfileStore";
-import { MissingHomeDirectoryError } from "./RuntimeDirectories";
+import { MissingHomeDirectoryError } from "../runtime/RuntimeDirectories";
 import { SkillCatalog } from "./SkillCatalog";
-import { SourceWorkspace } from "./SourceWorkspace";
+import { SourceWorkspace } from "../source/SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
 import { MutationExecutor } from "./MutationExecutor";
 
@@ -114,7 +117,7 @@ export class SkillWorkflows extends Context.Service<
       | UpdateSourceRefreshError
     >;
   }
->()("@urban/dotai/SkillWorkflows") {
+>()("@urban/dotai/skills/SkillWorkflows") {
   static readonly layer = Layer.effect(
     SkillWorkflows,
     Effect.gen(function* () {

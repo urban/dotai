@@ -5,8 +5,8 @@ import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import { RepoLinkRegistry } from "./RepoLinkRegistry";
-import { MissingHomeDirectoryError, RuntimeDirectories } from "./RuntimeDirectories";
-import { WorkIndicator } from "./WorkIndicator";
+import { MissingHomeDirectoryError, RuntimeDirectories } from "../runtime/RuntimeDirectories";
+import { WorkIndicator } from "../runtime/WorkIndicator";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 type RepoLinkRegistryParseError = import("./RepoLinkRegistry").RepoLinkRegistryParseError;
@@ -238,7 +238,7 @@ export class Repos extends Context.Service<
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     >;
   }
->()("@urban/dotai/Repos") {
+>()("@urban/dotai/repos/Repos") {
   static readonly layer = Layer.effect(
     Repos,
     Effect.gen(function* () {

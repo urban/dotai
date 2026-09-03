@@ -3,10 +3,10 @@ import * as Path from "effect/Path";
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer, Schema } from "effect";
 
-type DotaiLockfile = import("./domain").DotaiLockfile;
-import { LockfileParseError, LockfileWriteError } from "./domain";
-import { makeSchemaJsonCodec, replaceFile } from "./SchemaJsonFile";
-import { NormalizedSourceSchema } from "./Source";
+type DotaiLockfile = import("./Lockfile").DotaiLockfile;
+import { LockfileParseError, LockfileWriteError } from "./Lockfile";
+import { makeSchemaJsonCodec, replaceFile } from "../persistence/SchemaJsonFile";
+import { NormalizedSourceSchema } from "../source/Source";
 
 const LockEntrySchema = Schema.Struct({
   implicit: Schema.optionalKey(Schema.Literal(true)),
@@ -41,7 +41,7 @@ export class LockfileStore extends Context.Service<
       lockfile: DotaiLockfile,
     ) => Effect.Effect<void, PlatformError | LockfileWriteError>;
   }
->()("@urban/dotai/LockfileStore") {
+>()("@urban/dotai/skills/LockfileStore") {
   static readonly layer = Layer.effect(
     LockfileStore,
     Effect.gen(function* () {

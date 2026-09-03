@@ -1,12 +1,9 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
-import {
-  renderDiscoverWorkflowResult,
-  renderListWorkflowResult,
-  runDotaiCli,
-  SkillWorkflows,
-} from "../src/index";
+import { runDotaiCli } from "../src/cli/commands/root";
+import { renderDiscoverWorkflowResult, renderListWorkflowResult } from "../src/cli/SkillsOutput";
+import { SkillWorkflows } from "../src/skills/SkillWorkflows";
 import {
   bunCommandLayer,
   bunCoreLayer,

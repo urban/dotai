@@ -7,31 +7,16 @@ import { Command } from "effect/unstable/cli";
 
 type BunServicesContext = import("@effect/platform-bun/BunServices").BunServices;
 
-import "./EffectCliParamRcCompatibility";
+import "./cli/EffectCliParamRcCompatibility";
 
-import { LockfileStore } from "./LockfileStore";
 import { MainLayer } from "./MainLayer";
-import { MutationExecutor } from "./MutationExecutor";
-import { Repos } from "./Repos";
-import { SkillCatalog } from "./SkillCatalog";
-import { SkillSelection } from "./SkillSelection";
-import { SkillWorkflows } from "./SkillWorkflows";
-import { SourceWorkspace } from "./SourceWorkspace";
-import { TargetPaths } from "./TargetPaths";
-import { WorkIndicator } from "./WorkIndicator";
-import { commandRoot } from "./commands/root";
-import { cliVersion } from "./shared/cli";
+import { SkillSelection } from "./skills/SkillSelection";
+import { commandRoot } from "./cli/commands/root";
+import { cliVersion } from "./cli/Output";
 
-export type AppServices =
-  | LockfileStore
-  | MutationExecutor
-  | Repos
-  | SkillCatalog
-  | SkillSelection
-  | SkillWorkflows
-  | SourceWorkspace
-  | TargetPaths
-  | WorkIndicator;
+type MainLayerServices = import("./MainLayer").MainLayerServices;
+
+export type AppServices = MainLayerServices | SkillSelection;
 
 export const AppLive: Layer.Layer<AppServices, never, BunServicesContext> = Layer.mergeAll(
   MainLayer,

@@ -5,18 +5,18 @@ import * as Terminal from "effect/Terminal";
 import { Context, Effect, Layer, Option } from "effect";
 import { Prompt } from "effect/unstable/cli";
 
-type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
+type InstallWorkflowInput = import("./SkillWorkflow").InstallWorkflowInput;
 import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
-  LockfileParseError,
   SkillManifestInvalidError,
   SourceMaterializationFailedError,
-} from "./domain";
+} from "../source/SourceErrors";
+import { LockfileParseError } from "./Lockfile";
 import { LockfileStore } from "./LockfileStore";
-type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
+type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
 import { SkillCatalog } from "./SkillCatalog";
-import { SourceWorkspace } from "./SourceWorkspace";
+import { SourceWorkspace } from "../source/SourceWorkspace";
 import { TargetPaths } from "./TargetPaths";
 
 export type SkillSelectionAction = "install" | "uninstall" | "update";
@@ -86,7 +86,7 @@ export class SkillSelection extends Context.Service<
       | Terminal.QuitError
     >;
   }
->()("@urban/dotai/SkillSelection") {
+>()("@urban/dotai/skills/SkillSelection") {
   static readonly layer = Layer.effect(
     SkillSelection,
     Effect.gen(function* () {

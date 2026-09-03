@@ -1,34 +1,49 @@
 import { dual } from "effect/Function";
 import * as Predicate from "effect/Predicate";
 
+import { renderPlatformFailureReason } from "./Output";
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
   DependencySourceResolutionError,
+  RequestedSkillNotFoundError,
+  UpdateProvenanceNotFoundError,
+  UpdateSourceRefreshError,
+} from "../skills/DependencyPlan";
+import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
-  LockfileParseError,
-  LockfileWriteError,
-  MutationExecutionError,
-  RequestedSkillNotFoundError,
   SkillManifestInvalidError,
   SourceMaterializationFailedError,
+} from "../source/SourceErrors";
+import { LockfileParseError, LockfileWriteError } from "../skills/Lockfile";
+import { MutationExecutionError } from "../skills/Mutation";
+import {
   UninstallRollbackError,
   UpdateLockfileRollbackError,
   UpdateMutationRollbackError,
-  UpdateProvenanceNotFoundError,
-  UpdateSourceRefreshError,
-} from "./domain";
-type DiscoverWorkflowInput = import("./domain").DiscoverWorkflowInput;
-type DiscoverWorkflowResult = import("./domain").DiscoverWorkflowResult;
-type InstallWorkflowInput = import("./domain").InstallWorkflowInput;
-type InstallWorkflowResult = import("./domain").InstallWorkflowResult;
-type ListWorkflowResult = import("./domain").ListWorkflowResult;
-type ResolvedTarget = import("./domain").ResolvedTarget;
-type UninstallWorkflowResult = import("./domain").UninstallWorkflowResult;
-type UpdateWorkflowInput = import("./domain").UpdateWorkflowInput;
-type UpdateWorkflowResult = import("./domain").UpdateWorkflowResult;
-type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
+} from "../skills/SkillWorkflow";
+type DiscoverWorkflowInput = import("../skills/SkillWorkflow").DiscoverWorkflowInput;
+type DiscoverWorkflowResult = import("../skills/SkillWorkflow").DiscoverWorkflowResult;
+type InstallWorkflowInput = import("../skills/SkillWorkflow").InstallWorkflowInput;
+type InstallWorkflowResult = import("../skills/SkillWorkflow").InstallWorkflowResult;
+type ListWorkflowResult = import("../skills/SkillWorkflow").ListWorkflowResult;
+type ResolvedTarget = import("../skills/SkillTarget").ResolvedTarget;
+type UninstallWorkflowResult = import("../skills/SkillWorkflow").UninstallWorkflowResult;
+type UpdateWorkflowInput = import("../skills/SkillWorkflow").UpdateWorkflowInput;
+type UpdateWorkflowResult = import("../skills/SkillWorkflow").UpdateWorkflowResult;
+type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
+type PlatformError = import("effect/PlatformError").PlatformError;
+
+type Action = "install" | "uninstall" | "update";
+type SelectionTarget = {
+  readonly lockfilePath: string;
+  readonly rootPath: string;
+  readonly targetKind: "local" | "global";
+};
+
+const formatActionLabel = (action: Action): string =>
+  `${action.slice(0, 1).toUpperCase()}${action.slice(1)}`;
 
 interface RenderTargetContext {
   readonly rootPath: string;
@@ -110,6 +125,38 @@ export const renderNoMutationNoop: {
     footer: "No files or lock file were changed.",
   }),
 );
+
+const renderSelectionCancelledImpl = (
+  action: Action,
+  target: SelectionTarget,
+  source?: string,
+): string =>
+  renderNoMutationNoop(`${formatActionLabel(action)} selection was cancelled.`, {
+    lockfilePath: target.lockfilePath,
+    source,
+    target,
+  });
+
+export const renderSelectionCancelled: {
+  (target: SelectionTarget, source?: string): (action: Action) => string;
+  (action: Action, target: SelectionTarget, source?: string): string;
+} = dual((args) => typeof args[0] === "string", renderSelectionCancelledImpl);
+
+const renderNoEligibleSelectionImpl = (
+  action: Action,
+  target: SelectionTarget,
+  source?: string,
+): string =>
+  renderNoMutationNoop(`No operator-visible skills are available to ${action}.`, {
+    lockfilePath: target.lockfilePath,
+    source,
+    target,
+  });
+
+export const renderNoEligibleSelection: {
+  (target: SelectionTarget, source?: string): (action: Action) => string;
+  (action: Action, target: SelectionTarget, source?: string): string;
+} = dual((args) => typeof args[0] === "string", renderNoEligibleSelectionImpl);
 
 export const renderListWorkflowResult = (result: ListWorkflowResult): string =>
   renderResult({
@@ -308,6 +355,15 @@ export const renderReadOnlyFailure: {
   3,
   (headline: string, context: FailureContext, causeLines: ReadonlyArray<string>): string =>
     renderFailure(headline, context, causeLines),
+);
+
+type ReadFailureContext = Parameters<typeof renderReadOnlyFailure>[1];
+
+export const renderReadFailure: {
+  (context: ReadFailureContext, error: PlatformError): (headline: string) => string;
+  (headline: string, context: ReadFailureContext, error: PlatformError): string;
+} = dual(3, (headline: string, context: ReadFailureContext, error: PlatformError): string =>
+  renderReadOnlyFailure(headline, context, [renderPlatformFailureReason(error)]),
 );
 
 const renderMissingHomeDirectoryFailure = (

@@ -1,6 +1,9 @@
 import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 
-type RuntimeDirectoryConfig = import("./domain").RuntimeDirectoryConfig;
+export interface RuntimeDirectoryConfig {
+  readonly currentWorkingDirectory: string;
+  readonly homeDirectory: string;
+}
 
 export class MissingHomeDirectoryError extends Schema.TaggedError<MissingHomeDirectoryError>()(
   "MissingHomeDirectoryError",
@@ -14,7 +17,7 @@ export class RuntimeDirectories extends Context.Service<
   {
     readonly getDirectories: Effect.Effect<RuntimeDirectoryConfig, MissingHomeDirectoryError>;
   }
->()("@urban/dotai/RuntimeDirectories") {
+>()("@urban/dotai/runtime/RuntimeDirectories") {
   static readonly layer = Layer.effect(
     RuntimeDirectories,
     Effect.sync(() =>

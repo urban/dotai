@@ -2,7 +2,7 @@ import * as Terminal from "effect/Terminal";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 
-import { WorkIndicator } from "../src/index";
+import { WorkIndicator } from "../src/runtime/WorkIndicator";
 
 const makeTestTerminal = (writes: Array<string>): Terminal.Terminal =>
   Terminal.make({

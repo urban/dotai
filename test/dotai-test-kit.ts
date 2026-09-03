@@ -10,7 +10,9 @@ import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
-import { makeMainLayer, RuntimeDirectories, SkillSelection } from "../src/index";
+import { makeMainLayer } from "../src/MainLayer";
+import { RuntimeDirectories } from "../src/runtime/RuntimeDirectories";
+import { SkillSelection } from "../src/skills/SkillSelection";
 
 type MainLayerOptions<Requirements = never> =
   import("../src/MainLayer").MainLayerOptions<Requirements>;

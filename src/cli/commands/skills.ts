@@ -1,9 +1,9 @@
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/unstable/cli";
 
-import { SkillSelection, toRequestedSkillNames } from "../SkillSelection";
-import { SkillWorkflows } from "../SkillWorkflows";
-import { TargetPaths } from "../TargetPaths";
+import { SkillSelection, toRequestedSkillNames } from "../../skills/SkillSelection";
+import { SkillWorkflows } from "../../skills/SkillWorkflows";
+import { TargetPaths } from "../../skills/TargetPaths";
 import {
   renderDiscoverWorkflowFailure,
   renderDiscoverWorkflowResult,
@@ -11,16 +11,14 @@ import {
   renderInstallWorkflowResult,
   renderListWorkflowFailure,
   renderListWorkflowResult,
+  renderNoEligibleSelection,
+  renderReadFailure,
+  renderSelectionCancelled,
   renderUninstallWorkflowFailure,
   renderUninstallWorkflowResult,
   renderUpdateWorkflowFailure,
   renderUpdateWorkflowResult,
-} from "../OutputFormatter";
-import {
-  renderNoEligibleSelection,
-  renderReadFailure,
-  renderSelectionCancelled,
-} from "../shared/cli";
+} from "../SkillsOutput";
 
 export const skillsRootCommand = Command.make("skills").pipe(
   Command.withSharedFlags({

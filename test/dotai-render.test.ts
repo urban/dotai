@@ -1,17 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { DependencySourceResolutionError } from "../src/domain";
-type InstallWorkflowResult = import("../src/domain").InstallWorkflowResult;
-type ResolvedTarget = import("../src/domain").ResolvedTarget;
-type UninstallWorkflowResult = import("../src/domain").UninstallWorkflowResult;
-type UpdateWorkflowResult = import("../src/domain").UpdateWorkflowResult;
+import { DependencySourceResolutionError } from "../src/skills/DependencyPlan";
+type InstallWorkflowResult = import("../src/skills/SkillWorkflow").InstallWorkflowResult;
+type ResolvedTarget = import("../src/skills/SkillTarget").ResolvedTarget;
+type UninstallWorkflowResult = import("../src/skills/SkillWorkflow").UninstallWorkflowResult;
+type UpdateWorkflowResult = import("../src/skills/SkillWorkflow").UpdateWorkflowResult;
 import {
   renderInstallWorkflowFailure,
   renderInstallWorkflowResult,
   renderNoMutationNoop,
   renderUninstallWorkflowResult,
   renderUpdateWorkflowResult,
-} from "../src/OutputFormatter";
+} from "../src/cli/SkillsOutput";
 
 const target: ResolvedTarget = {
   lockfilePath: "/workspace/dotai-lock.json",

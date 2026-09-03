@@ -2,10 +2,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { Context, Effect, Layer, Schema } from "effect";
 
-import { RuntimeDirectories } from "./RuntimeDirectories";
-import { makeSchemaJsonCodec, replaceFile } from "./SchemaJsonFile";
+import { RuntimeDirectories } from "../runtime/RuntimeDirectories";
+import { makeSchemaJsonCodec, replaceFile } from "../persistence/SchemaJsonFile";
 
-type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
+type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
 type PlatformError = import("effect/PlatformError").PlatformError;
 
 const RepoLinkRegistryStateSchema = Schema.Struct({
@@ -95,7 +95,7 @@ export class RepoLinkRegistry extends Context.Service<
       PlatformError | MissingHomeDirectoryError | RepoLinkRegistryParseError
     >;
   }
->()("@urban/dotai/RepoLinkRegistry") {
+>()("@urban/dotai/repos/RepoLinkRegistry") {
   static readonly layer = Layer.effect(
     RepoLinkRegistry,
     Effect.gen(function* () {

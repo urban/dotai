@@ -1,17 +1,18 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
+import { runDotaiCli } from "../src/cli/commands/root";
+import { LockfileWriteError } from "../src/skills/Lockfile";
+import { LockfileStore } from "../src/skills/LockfileStore";
+import { MutationExecutionError } from "../src/skills/Mutation";
+import { MutationExecutor } from "../src/skills/MutationExecutor";
 import {
-  LockfileStore,
-  MutationExecutor,
   renderUninstallWorkflowFailure,
   renderUninstallWorkflowResult,
-  runDotaiCli,
-  SkillWorkflows,
-} from "../src/index";
-type DotaiLockfile = import("../src/domain").DotaiLockfile;
-type ResolvedTarget = import("../src/domain").ResolvedTarget;
-import { LockfileWriteError, MutationExecutionError } from "../src/domain";
+} from "../src/cli/SkillsOutput";
+import { SkillWorkflows } from "../src/skills/SkillWorkflows";
+type DotaiLockfile = import("../src/skills/Lockfile").DotaiLockfile;
+type ResolvedTarget = import("../src/skills/SkillTarget").ResolvedTarget;
 import {
   bunCliTestLayer,
   bunCommandLayer,

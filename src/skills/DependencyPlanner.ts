@@ -1,32 +1,34 @@
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-type DiscoveredSkill = import("./domain").DiscoveredSkill;
-type DotaiLockfile = import("./domain").DotaiLockfile;
-type InstallPlan = import("./domain").InstallPlan;
-type InstallPlanStep = import("./domain").InstallPlanStep;
-type InstalledSkill = import("./domain").InstalledSkill;
-type LockEntry = import("./domain").LockEntry;
-type NormalizedSource = import("./domain").NormalizedSource;
-type SourceInventory = import("./domain").SourceInventory;
-type StagedSource = import("./domain").StagedSource;
-type UninstallPlan = import("./domain").UninstallPlan;
-type UpdatePlan = import("./domain").UpdatePlan;
+type NormalizedSource = import("../source/Source").NormalizedSource;
+type StagedSource = import("../source/Source").StagedSource;
+type InstallPlan = import("./DependencyPlan").InstallPlan;
+type InstallPlanStep = import("./DependencyPlan").InstallPlanStep;
+type UninstallPlan = import("./DependencyPlan").UninstallPlan;
+type UpdatePlan = import("./DependencyPlan").UpdatePlan;
+type DotaiLockfile = import("./Lockfile").DotaiLockfile;
+type LockEntry = import("./Lockfile").LockEntry;
+type DiscoveredSkill = import("./Skill").DiscoveredSkill;
+type InstalledSkill = import("./Skill").InstalledSkill;
+type SourceInventory = import("./Skill").SourceInventory;
 import {
   DependencyCycleDetectedError,
   DependencySkillNotFoundError,
   DependencySourceResolutionError,
-  DiscoveryRootNotFoundError,
-  InvalidSourceLocatorError,
   RequestedSkillNotFoundError,
-  SkillManifestInvalidError,
-  SourceMaterializationFailedError,
   UpdateProvenanceNotFoundError,
   UpdateSourceRefreshError,
-} from "./domain";
+} from "./DependencyPlan";
+import {
+  DiscoveryRootNotFoundError,
+  InvalidSourceLocatorError,
+  SkillManifestInvalidError,
+  SourceMaterializationFailedError,
+} from "../source/SourceErrors";
 import { SkillCatalog } from "./SkillCatalog";
-import { SourceWorkspace } from "./SourceWorkspace";
-type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
+import { SourceWorkspace } from "../source/SourceWorkspace";
+type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
 
 interface MutablePlannedSkill {
   readonly skill: DiscoveredSkill;
@@ -229,7 +231,7 @@ export class DependencyPlanner extends Context.Service<
       import("effect/Scope").Scope
     >;
   }
->()("@urban/dotai/DependencyPlanner") {
+>()("@urban/dotai/skills/DependencyPlanner") {
   static readonly layer = Layer.effect(
     DependencyPlanner,
     Effect.gen(function* () {

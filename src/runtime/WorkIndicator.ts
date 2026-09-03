@@ -52,7 +52,7 @@ export class WorkIndicator extends Context.Service<
       label?: string,
     ) => Effect.Effect<A, E, R>;
   }
->()("@urban/dotai/WorkIndicator") {
+>()("@urban/dotai/runtime/WorkIndicator") {
   static readonly layer = Layer.effect(
     WorkIndicator,
     Effect.gen(function* () {

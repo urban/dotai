@@ -1,9 +1,9 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Schema } from "effect";
 
-import { decodeAgentSkillManifest } from "../src/AgentSkillManifest";
-import { makeSchemaJsonCodec, replaceFile } from "../src/SchemaJsonFile";
-import { NormalizedSourceSchema } from "../src/Source";
+import { decodeAgentSkillManifest } from "../src/source/AgentSkillManifest";
+import { makeSchemaJsonCodec, replaceFile } from "../src/persistence/SchemaJsonFile";
+import { NormalizedSourceSchema } from "../src/source/Source";
 import { bunCoreLayer } from "./dotai-test-kit";
 
 describe("shared source and manifest boundaries", () => {

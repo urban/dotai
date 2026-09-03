@@ -1,17 +1,17 @@
 import { Layer } from "effect";
 import { dual } from "effect/Function";
 
-import { DependencyPlanner } from "./DependencyPlanner";
-import { LockfileStore } from "./LockfileStore";
-import { MutationExecutor } from "./MutationExecutor";
-import { RepoLinkRegistry } from "./RepoLinkRegistry";
-import { Repos } from "./Repos";
-import { RuntimeDirectories } from "./RuntimeDirectories";
-import { SkillCatalog } from "./SkillCatalog";
-import { SkillWorkflows } from "./SkillWorkflows";
-import { SourceWorkspace } from "./SourceWorkspace";
-import { TargetPaths } from "./TargetPaths";
-import { WorkIndicator } from "./WorkIndicator";
+import { DependencyPlanner } from "./skills/DependencyPlanner";
+import { LockfileStore } from "./skills/LockfileStore";
+import { MutationExecutor } from "./skills/MutationExecutor";
+import { RepoLinkRegistry } from "./repos/RepoLinkRegistry";
+import { Repos } from "./repos/Repos";
+import { RuntimeDirectories } from "./runtime/RuntimeDirectories";
+import { SkillCatalog } from "./skills/SkillCatalog";
+import { SkillWorkflows } from "./skills/SkillWorkflows";
+import { SourceWorkspace } from "./source/SourceWorkspace";
+import { TargetPaths } from "./skills/TargetPaths";
+import { WorkIndicator } from "./runtime/WorkIndicator";
 
 export type MainLayerServices =
   | DependencyPlanner

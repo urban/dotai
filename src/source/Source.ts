@@ -17,3 +17,11 @@ export type GitSource = typeof GitSourceSchema.Type;
 export const NormalizedSourceSchema = Schema.Union([LocalSourceSchema, GitSourceSchema]);
 
 export type NormalizedSource = typeof NormalizedSourceSchema.Type;
+
+export interface StagedSource {
+  readonly sourceLocator: string;
+  readonly normalizedSource: NormalizedSource;
+  readonly workspacePath: string;
+  readonly namespacePath: string;
+  readonly selectionPath: string;
+}

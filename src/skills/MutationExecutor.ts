@@ -3,9 +3,9 @@ import * as Path from "effect/Path";
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-type DiscoveredSkill = import("./domain").DiscoveredSkill;
-type ResolvedTarget = import("./domain").ResolvedTarget;
-import { MutationExecutionError } from "./domain";
+type DiscoveredSkill = import("./Skill").DiscoveredSkill;
+type ResolvedTarget = import("./SkillTarget").ResolvedTarget;
+import { MutationExecutionError } from "./Mutation";
 
 const formatPlatformError = (error: PlatformError): string => error.reason.message;
 
@@ -39,7 +39,7 @@ export class MutationExecutor extends Context.Service<
       skillName: string,
     ) => Effect.Effect<void, PlatformError>;
   }
->()("@urban/dotai/MutationExecutor") {
+>()("@urban/dotai/skills/MutationExecutor") {
   static readonly layer = Layer.effect(
     MutationExecutor,
     Effect.gen(function* () {

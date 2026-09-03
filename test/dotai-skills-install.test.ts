@@ -1,15 +1,12 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
-import {
-  LockfileStore,
-  renderInstallWorkflowFailure,
-  renderInstallWorkflowResult,
-  runDotaiCli,
-  SkillWorkflows,
-} from "../src/index";
-type DotaiLockfile = import("../src/domain").DotaiLockfile;
-import { LockfileWriteError } from "../src/domain";
+import { runDotaiCli } from "../src/cli/commands/root";
+import { LockfileWriteError } from "../src/skills/Lockfile";
+import { LockfileStore } from "../src/skills/LockfileStore";
+import { renderInstallWorkflowFailure, renderInstallWorkflowResult } from "../src/cli/SkillsOutput";
+import { SkillWorkflows } from "../src/skills/SkillWorkflows";
+type DotaiLockfile = import("../src/skills/Lockfile").DotaiLockfile;
 import {
   bunCliTestLayer,
   bunCommandLayer,

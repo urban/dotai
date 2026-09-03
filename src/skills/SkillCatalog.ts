@@ -3,16 +3,16 @@ import * as Path from "effect/Path";
 type PlatformError = import("effect/PlatformError").PlatformError;
 import { Context, Effect, Layer } from "effect";
 
-import { decodeAgentSkillManifest } from "./AgentSkillManifest";
-import { DiscoveryRootNotFoundError, SkillManifestInvalidError } from "./domain";
-type DiscoveredSkill = import("./domain").DiscoveredSkill;
-type InstalledSkill = import("./domain").InstalledSkill;
-type NormalizedSource = import("./domain").NormalizedSource;
-type SkillManifest = import("./domain").SkillManifest;
-type SourceInventory = import("./domain").SourceInventory;
+import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
+import { DiscoveryRootNotFoundError, SkillManifestInvalidError } from "../source/SourceErrors";
+type AgentSkillManifest = import("../source/AgentSkillManifest").AgentSkillManifest;
+type NormalizedSource = import("../source/Source").NormalizedSource;
+type DiscoveredSkill = import("./Skill").DiscoveredSkill;
+type InstalledSkill = import("./Skill").InstalledSkill;
+type SourceInventory = import("./Skill").SourceInventory;
 
 interface ParsedSkillDirectory {
-  readonly manifest: SkillManifest;
+  readonly manifest: AgentSkillManifest;
   readonly skillName: string;
   readonly skillPath: string;
 }
@@ -48,7 +48,7 @@ export class SkillCatalog extends Context.Service<
       PlatformError | DiscoveryRootNotFoundError | SkillManifestInvalidError
     >;
   }
->()("@urban/dotai/SkillCatalog") {
+>()("@urban/dotai/skills/SkillCatalog") {
   static readonly layer = Layer.effect(
     SkillCatalog,
     Effect.gen(function* () {

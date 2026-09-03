@@ -1,13 +1,10 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, it, layer } from "@effect/vitest";
 
-import {
-  deriveManagedRepoName,
-  RepoLinkRegistry,
-  Repos,
-  runDotaiCli,
-  WorkIndicator,
-} from "../src/index";
+import { runDotaiCli } from "../src/cli/commands/root";
+import { RepoLinkRegistry } from "../src/repos/RepoLinkRegistry";
+import { deriveManagedRepoName, Repos } from "../src/repos/Repos";
+import { WorkIndicator } from "../src/runtime/WorkIndicator";
 import {
   bunCliTestLayer,
   bunCommandLayer,

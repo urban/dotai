@@ -9,13 +9,13 @@ import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
   SourceMaterializationFailedError,
-} from "./domain";
+} from "./SourceErrors";
 type GitSource = import("./Source").GitSource;
 type LocalSource = import("./Source").LocalSource;
-type StagedSource = import("./domain").StagedSource;
-import { RuntimeDirectories } from "./RuntimeDirectories";
+type StagedSource = import("./Source").StagedSource;
+import { RuntimeDirectories } from "../runtime/RuntimeDirectories";
 import { GitSourceSchema, LocalSourceSchema } from "./Source";
-type MissingHomeDirectoryError = import("./RuntimeDirectories").MissingHomeDirectoryError;
+type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
 
 const normalizeRef = (value: string): string | undefined => {
   const trimmed = value.trim();
@@ -160,7 +160,7 @@ export class SourceWorkspace extends Context.Service<
       import("effect/Scope").Scope
     >;
   }
->()("@urban/dotai/SourceWorkspace") {
+>()("@urban/dotai/source/SourceWorkspace") {
   static readonly layer = Layer.effect(
     SourceWorkspace,
     Effect.gen(function* () {
