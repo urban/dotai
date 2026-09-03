@@ -2,6 +2,7 @@ import { Console, Effect, Option, Runtime, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/unstable/cli";
 
 import { ProjectContextSelection } from "../../project-context/ProjectContextSelection";
+import { ProjectContextStatus } from "../../project-context/ProjectContextStatus";
 import { ProjectContextSync } from "../../project-context/ProjectContextSync";
 import { RuntimeDirectories } from "../../runtime/RuntimeDirectories";
 import {
@@ -11,6 +12,8 @@ import {
   renderProjectContextNoop,
   renderProjectContextPreview,
   renderProjectContextReceipt,
+  renderProjectContextStatus,
+  renderProjectContextStatusError,
 } from "../ProjectContextOutput";
 
 class ProjectContextCliReportedError extends Schema.TaggedError<ProjectContextCliReportedError>()(
@@ -81,7 +84,33 @@ const syncCommand = Command.make(
   ),
 );
 
+const statusCommand = Command.make(
+  "status",
+  {
+    target: Argument.string("target").pipe(Argument.optional),
+  },
+  Effect.fnUntraced(function* (input) {
+    const runtimeDirectories = yield* RuntimeDirectories;
+    const status = yield* ProjectContextStatus;
+    const directories = yield* runtimeDirectories.getDirectories;
+
+    yield* Effect.scoped(
+      status.inspect({
+        invocationWorkingDirectory: directories.currentWorkingDirectory,
+        ...(Option.isNone(input.target) ? {} : { requestedTarget: input.target.value }),
+      }),
+    ).pipe(
+      Effect.flatMap((report) => Console.log(renderProjectContextStatus(report))),
+      Effect.catch((error) =>
+        Console.error(renderProjectContextStatusError(error)).pipe(
+          Effect.andThen(Effect.fail(ProjectContextCliReportedError.make())),
+        ),
+      ),
+    );
+  }),
+).pipe(Command.withDescription("Report tracked project-context health without mutation"));
+
 export const commandContext = Command.make("context").pipe(
   Command.withDescription("Manage tracked project context"),
-  Command.withSubcommands([syncCommand]),
+  Command.withSubcommands([syncCommand, statusCommand]),
 );

@@ -278,6 +278,13 @@ layer(bunCoreLayer)("dotai context sync CLI", (platformIt) => {
         expect(help.exitCode).toBe(0);
         expect(help.output).toContain("Manage tracked project context");
         expect(help.output).toContain("sync");
+        expect(help.output).toContain("status");
+
+        const status = yield* runProcess(["context", "status"]);
+        expect(status.exitCode).toBe(0);
+        expect(status.output).toContain("Project context status");
+        expect(status.output).toContain("Registry: empty");
+        expect(status.output).toContain("No managed project context.");
 
         const missingSource = yield* runProcess(["context", "sync"]);
         expect(missingSource.exitCode).toBe(1);

@@ -12,6 +12,10 @@ type ProjectContextPreflightError =
 type ProjectContextSyncPreview =
   import("../project-context/ProjectContextSync").ProjectContextSyncPreview;
 type ProjectContextTarget = import("../project-context/ProjectContextTarget").ProjectContextTarget;
+type ProjectContextStatusReport =
+  import("../project-context/ProjectContextStatus").ProjectContextStatusReport;
+type ProjectContextStatusInspectionError =
+  import("../project-context/ProjectContextStatus").ProjectContextStatusInspectionError;
 
 type ProjectContextCliError =
   | MissingHomeDirectoryError
@@ -40,6 +44,97 @@ const renderSource = (source: NormalizedSource): string => {
   ];
 
   return details.join("; ");
+};
+
+const renderToolboxStatus = (toolbox: ProjectContextStatusReport["toolboxes"][number]): string => {
+  switch (toolbox._tag) {
+    case "Current":
+      return `- ${toolbox.name}: current`;
+    case "Drifted":
+      return `- ${toolbox.name}: drifted (${toolbox.actualDigest})`;
+    case "Missing":
+      return `- ${toolbox.name}: missing`;
+    case "Invalid":
+      return `- ${toolbox.name}: invalid (${toolbox.reason})`;
+  }
+};
+
+const renderRoutingStatus = (routing: ProjectContextStatusReport["routing"]): string => {
+  switch (routing._tag) {
+    case "Current":
+      return "current";
+    case "Drifted":
+      return "drifted";
+    case "Malformed":
+      return `malformed (${routing.reason})`;
+  }
+};
+
+const renderSynchronizationStatus = (
+  synchronization: ProjectContextStatusReport["synchronization"],
+): string => {
+  switch (synchronization._tag) {
+    case "Synchronized":
+      return "synchronized";
+    case "OutOfSync":
+      return "out of sync";
+    case "Unknown":
+      return `unknown (${synchronization.reason})`;
+  }
+};
+
+export const renderProjectContextStatus = (report: ProjectContextStatusReport): string => {
+  const registryLines =
+    report.registry._tag === "Empty"
+      ? ["Registry: empty", "No managed project context."]
+      : report.registry._tag === "Invalid"
+        ? [`Registry: invalid (${report.registry.reason})`, "Recorded source: unavailable"]
+        : [
+            "Registry: valid",
+            `Recorded source: ${renderSource(report.registry.registry.source)}`,
+            `Source availability: ${report.source._tag === "Available" ? "available" : "unavailable"}`,
+            ...(report.source._tag === "Unavailable"
+              ? [`Source warning: ${report.source.reason}`]
+              : []),
+          ];
+
+  return [
+    "Project context status",
+    `Target: ${report.target.rootPath}`,
+    ...registryLines,
+    "Managed current skills:",
+    ...renderNames(report.managedCurrent),
+    "Managed retired skills:",
+    ...renderNames(report.managedRetired),
+    ...(report.managedUnclassified.length === 0
+      ? []
+      : [
+          "Managed skills with unavailable classification:",
+          ...renderNames(report.managedUnclassified),
+        ]),
+    "Local toolboxes:",
+    ...(report.toolboxes.length === 0 ? ["- (none)"] : report.toolboxes.map(renderToolboxStatus)),
+    "Registry entries drifted from source:",
+    ...renderNames(report.sourceDrift),
+    `Routing: ${renderRoutingStatus(report.routing)}`,
+    "Unmanaged destination conflicts:",
+    ...renderNames(report.conflicts),
+    "Ignored managed paths (advisory):",
+    ...renderNames(report.ignoredPaths),
+    `Synchronization: ${renderSynchronizationStatus(report.synchronization)}`,
+    ...renderPaths(report.target),
+  ].join("\n");
+};
+
+export const renderProjectContextStatusError = (
+  error: MissingHomeDirectoryError | ProjectContextStatusInspectionError,
+): string => {
+  switch (error._tag) {
+    case "MissingHomeDirectoryError":
+      return `error: ${error.message}`;
+    case "ProjectContextStatusInspectionError":
+      return `error: ${error.operation} failed for ${error.path}: ${error.reason}`;
+  }
 };
 
 const renderPaths = (target: ProjectContextTarget): ReadonlyArray<string> => [

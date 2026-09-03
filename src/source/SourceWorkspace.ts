@@ -11,7 +11,7 @@ import {
   SourceMaterializationFailedError,
 } from "./SourceErrors";
 type GitSource = import("./Source").GitSource;
-type LocalSource = import("./Source").LocalSource;
+type NormalizedSource = import("./Source").NormalizedSource;
 type StagedSource = import("./Source").StagedSource;
 import { RuntimeDirectories } from "../runtime/RuntimeDirectories";
 import { GitSourceSchema, LocalSourceSchema } from "./Source";
@@ -159,6 +159,16 @@ export class SourceWorkspace extends Context.Service<
       | SourceMaterializationFailedError,
       import("effect/Scope").Scope
     >;
+    readonly stageNormalized: (
+      source: NormalizedSource,
+    ) => Effect.Effect<
+      StagedSource,
+      | PlatformError.PlatformError
+      | MissingHomeDirectoryError
+      | DiscoveryRootNotFoundError
+      | SourceMaterializationFailedError,
+      import("effect/Scope").Scope
+    >;
   }
 >()("@urban/dotai/source/SourceWorkspace") {
   static readonly layer = Layer.effect(
@@ -169,37 +179,19 @@ export class SourceWorkspace extends Context.Service<
       const runtimeDirectories = yield* RuntimeDirectories;
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const stage = Effect.fnUntraced(function* (
-        source: string,
+      const materialize = Effect.fnUntraced(function* (
+        normalizedSource: NormalizedSource,
+        sourceLocator: string,
       ): Effect.fn.Return<
         StagedSource,
         | PlatformError.PlatformError
         | MissingHomeDirectoryError
         | DiscoveryRootNotFoundError
-        | InvalidSourceLocatorError
         | SourceMaterializationFailedError,
         import("effect/Scope").Scope
       > {
         const directories = yield* runtimeDirectories.getDirectories;
-        const trimmedSource = source.trim();
-
-        if (trimmedSource.length === 0) {
-          return yield* InvalidSourceLocatorError.make({
-            reason: "Source locator cannot be empty.",
-            source,
-          });
-        }
-
-        if (isUnsupportedUrlLocator(trimmedSource)) {
-          return yield* InvalidSourceLocatorError.make({
-            reason:
-              "Unsupported source locator. Use a local path, file URL, github:, gitlab:, or a git repository URL.",
-            source,
-          });
-        }
-
-        if (isGitSourceLocator(trimmedSource)) {
-          const normalizedSource = normalizeGitUrl(trimmedSource);
+        if (normalizedSource._tag === "GitSource") {
           const workspacePath = yield* Effect.acquireRelease(
             fileSystem.makeTempDirectory({
               prefix: "dotai-source-",
@@ -236,7 +228,7 @@ export class SourceWorkspace extends Context.Service<
           if (exitCode !== 0) {
             return yield* SourceMaterializationFailedError.make({
               reason: "git clone failed.",
-              source: trimmedSource,
+              source: sourceLocator,
             });
           }
 
@@ -249,7 +241,7 @@ export class SourceWorkspace extends Context.Service<
           if (!selectionExists) {
             return yield* DiscoveryRootNotFoundError.make({
               path: selectionPath,
-              source: trimmedSource,
+              source: sourceLocator,
             });
           }
 
@@ -257,36 +249,74 @@ export class SourceWorkspace extends Context.Service<
             normalizedSource,
             namespacePath: repositoryPath,
             selectionPath,
-            sourceLocator: source,
+            sourceLocator,
             workspacePath,
           } satisfies StagedSource;
         }
 
-        const localSourcePath = path.resolve(directories.currentWorkingDirectory, trimmedSource);
+        const localSourcePath = normalizedSource.filepath;
         const sourceExists = yield* fileSystem.exists(localSourcePath);
 
         if (!sourceExists) {
           return yield* DiscoveryRootNotFoundError.make({
             path: localSourcePath,
-            source: trimmedSource,
+            source: sourceLocator,
           });
         }
-
-        const normalizedSource: LocalSource = LocalSourceSchema.make({
-          filepath: localSourcePath,
-        });
 
         return {
           normalizedSource,
           namespacePath: localSourcePath,
           selectionPath: localSourcePath,
-          sourceLocator: source,
+          sourceLocator,
           workspacePath: localSourcePath,
         } satisfies StagedSource;
       });
 
+      const stageNormalized = (source: NormalizedSource) =>
+        materialize(source, source._tag === "LocalSource" ? source.filepath : source.URL);
+
+      const stage = Effect.fnUntraced(function* (
+        source: string,
+      ): Effect.fn.Return<
+        StagedSource,
+        | PlatformError.PlatformError
+        | MissingHomeDirectoryError
+        | DiscoveryRootNotFoundError
+        | InvalidSourceLocatorError
+        | SourceMaterializationFailedError,
+        import("effect/Scope").Scope
+      > {
+        const directories = yield* runtimeDirectories.getDirectories;
+        const trimmedSource = source.trim();
+
+        if (trimmedSource.length === 0) {
+          return yield* InvalidSourceLocatorError.make({
+            reason: "Source locator cannot be empty.",
+            source,
+          });
+        }
+
+        if (isUnsupportedUrlLocator(trimmedSource)) {
+          return yield* InvalidSourceLocatorError.make({
+            reason:
+              "Unsupported source locator. Use a local path, file URL, github:, gitlab:, or a git repository URL.",
+            source,
+          });
+        }
+
+        const normalizedSource: NormalizedSource = isGitSourceLocator(trimmedSource)
+          ? normalizeGitUrl(trimmedSource)
+          : LocalSourceSchema.make({
+              filepath: path.resolve(directories.currentWorkingDirectory, trimmedSource),
+            });
+
+        return yield* materialize(normalizedSource, source);
+      });
+
       return SourceWorkspace.of({
         stage,
+        stageNormalized,
       });
     }),
   );
