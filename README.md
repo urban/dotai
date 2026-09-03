@@ -1,8 +1,10 @@
 # dotai
 
-`dotai` is a CLI for agent skill management. It helps you discover, install, update, and remove reusable skills so teams can share them consistently across projects.
+`dotai` is a CLI for agent skill and project-context management. It helps you install reusable skills for an agent provider and synchronize a complete, Git-tracked set of skills that guide work in a project.
 
 It can discover skills from local directories or git-backed sources, install them into local or global `.agents/skills` directories, record provenance in a lock file, and later update or uninstall what was installed.
+
+It can also synchronize selected skill toolboxes into `.agents/context/project-skills/`, record their ownership in `.agents/context/project-skills.json`, and maintain their routes in the target project's root `AGENTS.md`.
 
 ## What it does
 
@@ -12,6 +14,8 @@ It can discover skills from local directories or git-backed sources, install the
 - records install provenance in `dotai-lock.json`
 - updates installed skills from their recorded sources
 - supports local installs and `--global` installs
+- synchronizes complete desired sets of tracked project skills
+- reports project-context source, ownership, routing, and local drift without mutation
 
 ## Skill format
 
@@ -67,6 +71,72 @@ dotai skills uninstall alpha
 dotai skills list --global
 ```
 
+## Skills versus project context
+
+`dotai skills` and `dotai context` have different ownership and lifecycle semantics:
+
+- `dotai skills` incrementally installs, updates, and uninstalls provider-discovered skills under `.agents/skills/`. It records provenance and dependencies in `dotai-lock.json` and supports local or explicit `--global` targets.
+- `dotai context` synchronizes the complete selected set of project guidance under `.agents/context/project-skills/`. It records tracked ownership separately and maintains a marked routing section in the target root `AGENTS.md`. It is project-only and has no `--global` mode.
+
+Synchronize context for the current directory from an explicit local source:
+
+```sh
+dotai context sync --source ./skills-source
+```
+
+Or name an existing target directory and a Git-backed source:
+
+```sh
+dotai context sync ../my-project --source github:example/agent-skills#main
+```
+
+Every `context sync` requires `--source`; Dotai does not bundle or silently choose a catalog. Relative local source paths resolve from the directory where the command is invoked, not from the target directory. The source accepts the same local, `file://`, GitHub, GitLab, SSH, and Git URL families as skill acquisition.
+
+The interactive selector represents the complete desired set. Managed skills that you leave unselected are scheduled for deletion; selecting nothing can therefore delete all managed project skills. Before writing, Dotai previews additions, replacements, retained retired skills, deletions, a source change when applicable, and all managed paths. It then asks for confirmation with No as the default. Declining or quitting makes no changes, and a confirmed no-op exits without another confirmation.
+
+Inspect the current tracked state without changing it:
+
+```sh
+dotai context status
+dotai context status ../my-project
+```
+
+`status` uses the registry's recorded source. It reports current and retired managed skills, missing or changed toolboxes, registry and routing health, relevant destination conflicts, source availability, ignored managed paths, and whether the project context appears synchronized. A missing registry is a valid empty state; an unavailable source does not make otherwise readable local tracked state invalid.
+
+### Tracked context and recovery
+
+Project context owns these tracked paths in the target:
+
+```text
+AGENTS.md                                      # only the marked dotai context section
+.agents/context/project-skills.json           # ownership and source registry
+.agents/context/project-skills/<name>/         # complete copied skill toolboxes
+```
+
+Unrelated files under `.agents/context/`, unmanaged project-skill directories, and `.agents/skills/` installations are outside that ownership and are not deleted by context synchronization.
+
+Dotai does not create a transaction journal, promise rollback, or run Git restore commands. Review and commit the generated changes with Git. For dependable recovery, start from a committed state; after a synchronization you can inspect the paths with:
+
+```sh
+git status --short -- AGENTS.md .agents/context
+git diff -- AGENTS.md .agents/context
+```
+
+If those paths were already tracked, normal Git recovery remains available, for example:
+
+```sh
+git restore -- AGENTS.md .agents/context
+```
+
+Git cannot restore newly created, untracked files, so review them before removing them manually or commit the desired baseline first.
+
+Dotai does not add context paths to `.gitignore` or rewrite broad ignore rules. A broad `/.agents/` rule can hide managed project context. Prefer narrow ignores that leave context tracked:
+
+```gitignore
+/.agents/skills/
+/.dotai/
+```
+
 For managed reference repositories:
 
 ```sh
@@ -101,6 +171,9 @@ Git must be available for git-backed sources.
 
 - local skills: `.agents/skills/`
 - local reference repo links: `.dotai/repos/`
+- local project context registry: `.agents/context/project-skills.json`
+- local project context skills: `.agents/context/project-skills/`
+- local project context routing: managed section in `AGENTS.md`
 - local lock file: `dotai-lock.json`
 - global skills: `~/.agents/skills/`
 - global managed reference repos: `~/.dotai/repos/`
