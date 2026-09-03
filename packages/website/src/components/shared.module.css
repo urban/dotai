@@ -1,0 +1,56 @@
+.shell {
+  width: min(1160px, calc(100% - 48px));
+  margin-inline: auto;
+}
+
+.eyebrow {
+  margin: 0 0 0.7rem;
+  color: var(--color-blue);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.095em;
+  line-height: 1.55;
+  text-transform: uppercase;
+}
+
+.button {
+  min-height: 2.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-wash);
+  color: var(--color-ink);
+  font-size: 0.92rem;
+  font-weight: 500;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.button:hover {
+  border-color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-wash) 80%, black);
+}
+
+.primaryButton {
+  border-color: var(--color-blue-dark);
+  background: var(--color-blue-dark);
+  color: var(--color-alabaster);
+}
+
+.primaryButton:hover {
+  border-color: var(--color-blue-dark);
+  background: color-mix(in srgb, var(--color-blue-dark) 60%, black);
+  color: var(--color-alabaster);
+}
+
+@media (max-width: 760px) {
+  .shell {
+    width: min(100% - 32px, 1160px);
+  }
+}

@@ -1,0 +1,102 @@
+.section {
+  padding: 0 24px 24px;
+}
+
+.shell {
+  width: min(1240px, 100%);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: 1fr minmax(340px, 0.8fr) auto;
+  gap: 42px;
+  align-items: center;
+  padding: 62px 64px;
+  border: 1px solid var(--color-ink);
+  border-radius: 4px;
+  background: var(--color-cyan);
+}
+
+.eyebrow {
+  margin: 0 0 0.7rem;
+  color: var(--color-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.095em;
+  text-transform: uppercase;
+}
+
+.shell h2 {
+  max-width: 540px;
+  margin-bottom: 12px;
+  font-family: var(--type-serif);
+  font-size: clamp(2.25rem, 4vw, 3.4rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+
+.shell > div > p:last-child {
+  max-width: 620px;
+  margin-bottom: 0;
+  color: color-mix(in srgb, var(--color-ink) 76%, transparent);
+  line-height: 1.7;
+}
+
+.command {
+  overflow: hidden;
+  border: 1px solid var(--color-ink);
+  border-radius: 4px;
+  background: var(--color-console-bg);
+}
+
+.command code {
+  display: block;
+  padding: 15px 18px;
+  color: var(--color-console-text);
+  font-family: var(--type-mono);
+  font-size: 0.7rem;
+}
+
+.command code + code {
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.command code::before {
+  margin-right: 10px;
+  color: var(--color-cyan);
+  content: "$";
+}
+
+.button {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-alabaster);
+  white-space: nowrap;
+}
+
+.button:hover {
+  border-color: var(--color-black);
+  background: var(--color-black);
+  color: var(--color-alabaster);
+}
+
+@media (max-width: 1000px) {
+  .shell {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .button {
+    width: fit-content;
+  }
+}
+
+@media (max-width: 760px) {
+  .section {
+    padding: 0 12px 12px;
+  }
+
+  .shell {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 44px 28px;
+  }
+}
