@@ -15,6 +15,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
+    "react-grab": "0.2.0",
     "vite": "catalog:"
   }
 }
