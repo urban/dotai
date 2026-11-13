@@ -131,83 +131,78 @@ describe("dotai skills uninstall", () => {
         }),
     );
 
-    platformIt.effect(
-      "routes the remove alias through uninstall and reports the exact blocker set",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
+    platformIt.effect("routes legacy uninstall and reports the exact blocker set", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
 
-          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-uninstall-");
+        const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-uninstall-");
 
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
-            description: "Beta skill description",
-            name: "beta",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
-            dependencies: ["beta"],
-            description: "Alpha skill description",
-            name: "alpha",
-          });
+        yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
+          description: "Beta skill description",
+          name: "beta",
+        });
+        yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
+          dependencies: ["beta"],
+          description: "Alpha skill description",
+          name: "alpha",
+        });
 
-          const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
-          );
+        const runtime = ManagedRuntime.make(
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+        );
 
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const workflows = yield* SkillWorkflows;
+        yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.gen(function* () {
+              const workflows = yield* SkillWorkflows;
 
-                yield* workflows.install({
-                  global: false,
-                  requestedSkillNames: ["alpha"],
-                  source: fixturePaths.sourceRoot,
-                });
-              }),
-            ),
-          );
+              yield* workflows.install({
+                global: false,
+                requestedSkillNames: ["alpha"],
+                source: fixturePaths.sourceRoot,
+              });
+            }),
+          ),
+        );
 
-          const lockfileBefore = yield* fileSystem.readFileString(
-            fixturePaths.lockfilePath,
-            "utf8",
-          );
+        const lockfileBefore = yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8");
 
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const output: Array<string> = [];
-                const originalConsoleLog = console.log;
+        yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.gen(function* () {
+              const output: Array<string> = [];
+              const originalConsoleLog = console.log;
 
-                console.log = (...args: ReadonlyArray<unknown>) => {
-                  output.push(args.map((value) => String(value)).join(" "));
-                };
+              console.log = (...args: ReadonlyArray<unknown>) => {
+                output.push(args.map((value) => String(value)).join(" "));
+              };
 
-                try {
-                  yield* runDotaiCli(["skills", "remove", "beta"]);
-                } finally {
-                  console.log = originalConsoleLog;
-                }
+              try {
+                yield* runDotaiCli(["skills", "uninstall", "beta"]);
+              } finally {
+                console.log = originalConsoleLog;
+              }
 
-                const rendered = output.join("\n");
+              const rendered = output.join("\n");
 
-                expect(rendered).toContain("Uninstall blocked");
-                expect(rendered).toContain("- beta");
-                expect(rendered).toContain("- alpha");
-                expect(rendered).toContain("No files or lock file were changed.");
-              }),
-            ),
-          );
+              expect(rendered).toContain("Uninstall blocked");
+              expect(rendered).toContain("- beta");
+              expect(rendered).toContain("- alpha");
+              expect(rendered).toContain("No files or lock file were changed.");
+            }),
+          ),
+        );
 
-          expect(yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8")).toBe(
-            lockfileBefore,
-          );
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-            ),
-          ).toBe(true);
-        }),
+        expect(yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8")).toBe(
+          lockfileBefore,
+        );
+        expect(
+          yield* fileSystem.exists(
+            path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
+          ),
+        ).toBe(true);
+      }),
     );
 
     platformIt.effect(

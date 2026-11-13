@@ -489,7 +489,7 @@ const makeSkillActivations = Effect.gen(function* () {
                   reason:
                     "Published activation could not be verified against saved ownership/usage.",
                 });
-              yield* targets.checkIdentity(target, Option.some(manifest), Option.some(state));
+              yield* targets.verifySaved(target, manifest, Option.some(state));
               changed = true;
               completed.push({ name: entry.name, mode: input.mode, status: "added" });
             }

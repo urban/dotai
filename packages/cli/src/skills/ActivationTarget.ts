@@ -8,6 +8,7 @@ import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
 import { Registry } from "../registry/Registry";
 import { RegistryInputError } from "../registry/RegistryError";
+import { RegistryStore } from "../registry/RegistryStore";
 import { RuntimeDirectories } from "../runtime/RuntimeDirectories";
 
 type TargetLocation = import("../activation-ownership/TargetOwnership").TargetLocation;
@@ -25,6 +26,7 @@ const makeActivationTarget = Effect.gen(function* () {
   const ownership = yield* TargetOwnership;
   const evidence = yield* PathEvidence;
   const registry = yield* Registry;
+  const store = yield* RegistryStore;
   const writes = yield* SafeWrites;
   const resolve = Effect.fnUntraced(function* (input: ActivationTargetInput) {
     if (input.global === true && input.target !== undefined)
@@ -136,6 +138,15 @@ const makeActivationTarget = Effect.gen(function* () {
           });
     return moved;
   });
+  const verify = Effect.fnUntraced(function* (target: TargetLocation, manifest: TargetManifest) {
+    const observed = yield* ownership.read(target);
+    if (Option.isNone(observed) || !Equal.equals(observed.value, manifest))
+      return yield* TargetOwnershipError.make({
+        path: target.manifestPath,
+        reason:
+          "Target ownership changed or could not be verified. Preserve current paths and retained material; inspect matching central usage before retrying.",
+      });
+  });
   const save = Effect.fnUntraced(function* (target: TargetLocation, manifest: TargetManifest) {
     const sorted = TargetManifestSchema.make({
       ...manifest,
@@ -145,16 +156,25 @@ const makeActivationTarget = Effect.gen(function* () {
     });
     const json = yield* Schema.encodeEffect(Schema.fromJsonString(TargetManifestSchema))(sorted);
     yield* writes.replaceFile(target.manifestPath, `${json}\n`);
-    const observed = yield* ownership.read(target);
-    if (Option.isNone(observed) || !Equal.equals(observed.value, sorted))
-      return yield* TargetOwnershipError.make({
-        path: target.manifestPath,
-        reason:
-          "Target ownership save could not be verified. Preserve current paths and inspect matching central usage before retrying.",
-      });
+    yield* verify(target, sorted);
     return sorted;
   });
-  return { resolve, checkIdentity, save };
+  const verifySaved = Effect.fnUntraced(function* (
+    target: TargetLocation,
+    manifest: TargetManifest,
+    state: Option.Option<CentralState>,
+  ) {
+    yield* verify(target, manifest);
+    const current = yield* store.read;
+    if (!Equal.equals(current, state))
+      return yield* TargetOwnershipError.make({
+        path: (yield* store.locations).state,
+        reason:
+          "Central usage changed or could not be verified after target publication. Preserve retained content and reconcile only affected ownership before retrying.",
+      });
+    yield* checkIdentity(target, Option.some(manifest), current);
+  });
+  return { resolve, checkIdentity, save, verifySaved };
 });
 
 export class ActivationTarget extends Context.Service<

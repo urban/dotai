@@ -3,6 +3,7 @@ import { Argument, Command, Flag, Prompt } from "effect/unstable/cli";
 import { Registry } from "../../registry/Registry";
 import { RegistryInputError } from "../../registry/RegistryError";
 import { SkillActivations } from "../../skills/SkillActivations";
+import { SkillActivationMaintenance } from "../../skills/SkillActivationMaintenance";
 import { makeProvidePromptEnvironment } from "../PromptEnvironment";
 
 import { SkillSelection, toRequestedSkillNames } from "../../skills/SkillSelection";
@@ -310,7 +311,7 @@ const uninstallCommand = Command.make(
         }),
     });
   }),
-).pipe(Command.withAlias("remove"));
+);
 
 const updateCommand = Command.make(
   "update",
@@ -391,9 +392,85 @@ const updateCommand = Command.make(
   }),
 );
 
+const maintenanceCommand = (action: "refresh" | "remove") =>
+  Command.make(
+    action,
+    {
+      ...targetOptions,
+      names: Argument.string("name").pipe(Argument.variadic()),
+      all: Flag.boolean("all").pipe(Flag.withDefault(false)),
+      nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+    },
+    Effect.fnUntraced(function* (input) {
+      const { global } = yield* skillsRootCommand;
+      if (global && Option.isSome(input.target))
+        return yield* RegistryInputError.make({
+          reason: "--target and --global are mutually exclusive.",
+        });
+      if (input.all && input.names.length > 0)
+        return yield* RegistryInputError.make({
+          reason: "--all and explicit names are mutually exclusive.",
+        });
+      const target = {
+        global,
+        ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
+      };
+      let names: ReadonlyArray<string> = input.names;
+      if (input.all || names.length === 0) {
+        const listed = yield* (yield* SkillActivations).list(target);
+        const choices = listed.entries.filter(
+          (entry) =>
+            !entry.internal &&
+            entry.mode !== "unmanaged" &&
+            (action === "remove" || entry.mode === "copy"),
+        );
+        if (choices.length === 0) {
+          yield* Console.log(`No eligible target skills to ${action}.`);
+          return;
+        }
+        if (input.all) names = choices.map((entry) => entry.name);
+        else {
+          if (input.nonInteractive || !process.stdin.isTTY)
+            return yield* RegistryInputError.make({
+              reason: `Choose owned target names or use --all; selection input is unavailable. Example: dotai skills ${action} NAME --non-interactive`,
+            });
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const terminal = yield* Terminal.Terminal;
+          names = yield* makeProvidePromptEnvironment({ fileSystem, path, terminal })(
+            Prompt.multiSelect({
+              message: `Select target skills to ${action}:`,
+              choices: choices.map((entry) => ({
+                title: `${entry.name} (${entry.mode}: ${entry.state})`,
+                description: `${entry.description}\n${entry.detail}`,
+                value: entry.name,
+                selected: false,
+              })),
+            }).pipe(Prompt.run),
+          );
+        }
+      }
+      const maintenance = yield* SkillActivationMaintenance;
+      const result = yield* action === "refresh"
+        ? maintenance.refresh({ ...target, names })
+        : maintenance.remove({ ...target, names });
+      yield* Console.log(
+        result.outcomes.length === 0
+          ? "No skills selected; nothing changed."
+          : result.outcomes.map((entry) => `${entry.name}: ${entry.status}`).join("\n"),
+      );
+      if (result.reconciled)
+        yield* Console.log("Reconciled verified moved target location in the shared registry.");
+      for (const entry of result.retained)
+        yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
+    }),
+  );
+
 const subcommands = Command.withSubcommands([
   listCommand,
   addCommand,
+  maintenanceCommand("refresh"),
+  maintenanceCommand("remove"),
   discoverCommand,
   installCommand,
   uninstallCommand,
