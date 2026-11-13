@@ -704,7 +704,7 @@ Editing the source is the intended development activity. Those edits reach every
 
 Registration and new consumption validate names, identity, manifests, independent-skill metadata, path containment, and supported resources. Registry list distinguishes expected source changes since last observation from invalid/missing local sources and managed Git cache corruption. `registry update` on a live entry only validates and records a new observed digest; it does not gate visibility or make edits live. Its last-observed digest is diagnostic metadata, never an immutable revision that a current link claims to use.
 
-There is no validation gate or atomic publication around the user's own file edits: linked agents can see incomplete or temporarily invalid development content. Dotai must not claim a last-known-good fallback for a live source. Copy/refresh/context add or sync stage and validate a complete source snapshot, detect concurrent changes during capture, and refuse or retry for a bounded interval before writing the target. Consumers use a registry-owned snapshot operation rather than implement separate capture rules. Rechecking cannot promise a global instantaneous snapshot or prevent edits after capture. Moving, renaming, deleting, or replacing the source requires explicit reconciliation; never infer identity from similar content.
+There is no validation gate or atomic publication around the user's own file edits: linked agents can see incomplete or temporarily invalid development content. Dotai must not claim a last-known-good fallback for a live source. Copy/refresh/context add or sync compare complete source-before, staged-copy, and source-after inventories and fingerprints, rechecking root identity and link containment. All three must agree within at most three capture attempts or the command fails before target writes. These checks detect observed changes and do not promise an instantaneous snapshot. Consumers use a registry-owned snapshot operation rather than implement separate capture rules. Rechecking cannot promise a global instantaneous snapshot or prevent edits after capture. Moving, renaming, deleting, or replacing the source requires explicit reconciliation; never infer identity from similar content.
 
 ### Updating selected registrations
 
@@ -725,10 +725,10 @@ Publishing managed content changes all existing project/global links to that nam
 | Location | Responsibility |
 | --- | --- |
 | `~/.dotai/skills/NAME/` | Stable consumer link destination: an owned source reference for live local entries, or a complete managed Git materialization, potentially through versioned storage. |
-| `~/.dotai/skills-state.json` | One versioned central state: registration entries, known targets and their usage records, one registry ID/generation, and publication/recovery state. Usage records never establish authority over target bytes. |
+| `~/.dotai/skills-state.json` | One versioned central state: registration entries, known targets and their usage records, and one registry ID/generation. No persistent transaction journal or operation-recovery fields are required. Usage records never establish authority over target bytes. |
 | Private storage under `~/.dotai/` | Validated captures, managed Git staging/revisions, integrity baselines, and mutation coordination. Exact layout is private to the registry. |
 | `PROJECT/.agents/skills/NAME/` | Managed project symlink or complete copy. Preserve all toolbox resources, not only SKILL.md. |
-| `PROJECT/dotai-lock.json` | Local, untracked target ownership manifest v2, evolving the current v1 lockfile. Each independently activated checkout/worktree has its own target ID. |
+| `PROJECT/dotai-lock.json` | Local, untracked target ownership manifest v2; no conversion from the old v1 lockfile. Each independently activated checkout/worktree has its own target ID. |
 | `~/.agents/skills/NAME/`, `~/.agents/.dotai-lock.json` | Explicit agent-global activation and ownership using the same central registry. |
 | `PROJECT/.agents/context/project-skills/`, `project-skills.json`, root `AGENTS.md` routes | Context-owned copied toolboxes, separate versioned provenance/ownership under `.agents/context/`, and routing. No live links in the context workflow. |
 
@@ -736,111 +736,29 @@ The registry owns records and stable entries, not the original local development
 
 ### Central state schema sketch
 
-Registrations and usage are separate concerns within one authoritative file, not separate JSON files. `entries` holds registration data; `targets` holds project/global activation tracking keyed by target ID. Both sections are required, including when empty, and share one schema version, registry ID, and generation. Their owners remain separate domain modules; the central persistence boundary validates and saves their combined state together.
+The decision record's [Effect Schema implementation contract](decisions/registry-safety.md#appendix-effect-schema-implementation-contract) specifies field-level documentation stubs and v2-only context rules. Policies reflect Urban's approvals; routine field-level choices are specified implementation defaults, not claims that production code exists or that every internal field received separate explicit approval.
 
-Illustrative JSON for completed activations; IDs, hashes, and paths are placeholders. The exact encoding is for implementation design. Use a discriminated backing union so a live source cannot accidentally acquire managed-cache overwrite behavior. Publication/recovery fields for in-progress or interrupted operations must be defined with the publication protocol before implementation; this completed-state sketch does not define those fields. Their authoritative tracking belongs in this same state file rather than a second usage authority.
+Registrations and usage are separate concerns within one authoritative file, not separate JSON files. The approved envelope has five fields: numeric `version: 1`; `registryId`, a UUID created once at initialization; `generation`, a UUID replaced on each successful state-changing save; `entries`, a required object keyed by registered skill name whose records include `registrationId` and discriminated backing data; and `targets`, a required object keyed by target UUID whose records include canonical target path and `skills` usage. Both maps are required even when empty. No-ops preserve generation. Missing required or unsupported fields fail validation rather than imply empty state. This central format does not convert old ordinary skill lockfiles. The linked contract specifies flattened registration/backing and target-usage defaults alongside the exact fingerprint representation. The domain owners remain separate; the central persistence boundary validates and saves their combined state together.
 
-```json
-{
-  "version": 1,
-  "registryId": "registry-uuid",
-  "generation": "generation-uuid",
-  "entries": {
-    "code-review": {
-      "registrationId": "local-registration-uuid",
-      "backing": {
-        "kind": "live-local",
-        "source": {
-          "kind": "local",
-          "path": "/Users/example/work/my-skills",
-          "skillPath": "skills/code-review",
-          "skillName": "code-review"
-        },
-        "observed": { "sourceDigest": "sha256:last-validated-local-content" }
-      }
-    },
-    "otherco-code-review": {
-      "registrationId": "git-registration-uuid",
-      "backing": {
-        "kind": "managed-git",
-        "source": {
-          "kind": "git",
-          "url": "https://github.com/otherco/toolbox.git",
-          "requestedRef": { "kind": "named", "value": "main" },
-          "namespacePath": ".",
-          "skillPath": "skills/code-review",
-          "skillName": "code-review"
-        },
-        "resolved": { "commit": "full-commit-id", "sourceDigest": "sha256:source" },
-        "materialized": { "name": "otherco-code-review", "digest": "sha256:adapted" }
-      }
-    }
-  },
-  "targets": {
-    "target-uuid": {
-      "path": "/Users/example/work/storefront",
-      "skills": {
-        "code-review": {
-          "registrationId": "local-registration-uuid",
-          "mode": "link"
-        },
-        "otherco-code-review": {
-          "registrationId": "git-registration-uuid",
-          "mode": "copy"
-        }
-      }
-    }
-  }
-}
-```
+Approved schema direction: central state, ordinary activation manifests, and context manifests are each explicitly versioned and reuse shared source-identity definitions. Link and copy activations are distinct discriminated variants with mode-specific required fields. Context supports only the new v2 format. V1/unknown/corrupt manifests stop with manual recreation guidance and are never interpreted as empty or automatically overwritten. Current-format writes retain preview/confirmation, local-edit protection, and unselected provenance. Field-level schema defaults are specified in the linked contract; no compatibility reader, converter, or legacy digest bridge is included.
+
+The approved five-field central envelope remains authoritative. The linked schema contract flattens discriminated backing/source data and target usage instead of retaining the earlier nested JSON sketch. Individual safe writes and manual recovery require no persistent operation-recovery fields or transaction journal.
 
 A live-local entry retains canonical original path, discovered relative skill path, original name, and last observed digest. It has no content pin, naming adaptation, or discard policy. Current content must be read from the source, not guessed from that observation. A managed-git entry retains requested ref and resolved content separately. Requested-ref variants are `default`, `named` (branch/tag), and `commit` (a full verified commit ID); preserve a display locator without credentials. Each entry is explicitly registered; there are no dependency or ownership-role fields. Store source/adapted digests separately for managed entries. Never serialize transient fetch credentials or temporary directories.
 
 Each target key matches `targetId` in that target's ownership manifest. `path` is its canonical target location; `skills` records owned names, modes, and the registration IDs observed at activation. A linked usage must resolve to the matching current registration; a missing or mismatched linked registration is an integrity conflict. A copied usage may retain an old registration ID after unregistering because copies survive independently. It neither blocks unregistering nor establishes identity for refreshing a copy; the target manifest retains the copy's original source identity. These records locate known consumers; the target manifest plus filesystem evidence remains the authority for target mutations.
 
-Registry-backed context extends its own manifest with a catalog-source variant and per-entry original identities/snapshot digests; it does not embed this central schema or duplicate its target tracking. Context snapshots are not ordinary skill activations and do not add blocking target references. Schema evolution must retain supported direct-source acquisition while applying the revised membership/update semantics, and reject unknown/corrupt formats. The exact version and safe read/write behavior for existing v1 context manifests must be specified before implementation; do not reinterpret an old local/Git source as registry-backed provenance.
+Registry-backed context extends its own manifest with a catalog-source variant and per-entry original identities/snapshot digests; it does not embed this central schema or duplicate its target tracking. Context snapshots are not ordinary skill activations and do not add blocking target references. Schema evolution must retain supported direct-source acquisition while applying the revised membership/update semantics, and reject unknown/corrupt formats. Only the new context v2 format is supported. Reject v1/unknown/corrupt manifests with actionable manual recreation guidance, without interpreting them as empty or overwriting them. No migration or digest bridge is provided. Supported direct-source acquisition remains a catalog option independent of old-format compatibility.
 
 ### Target manifest sketch
 
-Illustrative v2 shape for the same target tracked in the central state above, with a linked skill and a separate copied skill:
-
-```json
-{
-  "version": 2,
-  "targetId": "target-uuid",
-  "skills": {
-    "code-review": {
-      "activation": {
-        "kind": "link",
-        "registryId": "registry-uuid",
-        "registrationId": "local-registration-uuid"
-      }
-    },
-    "otherco-code-review": {
-      "activation": {
-        "kind": "copy",
-        "originIdentity": {
-          "kind": "git",
-          "url": "https://github.com/otherco/toolbox.git",
-          "requestedRef": { "kind": "named", "value": "main" },
-          "namespacePath": ".",
-          "skillPath": "skills/code-review",
-          "skillName": "code-review"
-        },
-        "materializedName": "otherco-code-review",
-        "snapshotRevision": "resolved-commit-id",
-        "snapshotDigest": "sha256:copied-toolbox"
-      }
-    }
-  }
-}
-```
+The v2 activation implementation contract is a target ID plus a skill-name map directly containing distinct link/copy variants. The slimmer schema avoids repeating the materialized name or wrapping each value in another activation object; see the linked field-level stubs.
 
 The final codec should reuse the provenance domain model rather than duplicate normalization logic. Copy entries need original identity, materialized name, snapshot revision, and integrity baseline so removal and drift reporting work after unregistering. If frontmatter provenance metadata is needed to establish origin, define its exact field and compatibility impact before implementation; the target manifest remains the authority for Dotai ownership. Relating a copy to the currently available registry entry is an identity lookup, never a same-name guess. Re-registering the same source identity under the same materialized name can resume refresh even with a new registration ID; a different alias requires explicit removal/re-addition.
 
 Link entries represent a live relationship and do not claim to pin bytes. Managed Git content revisions come from the current publication; live local content comes from the current source. A last-observed revision is diagnostic only and cannot be reported as pinned content after a registry update or external local edit. The target manifest records activation ownership, not a dependency graph, so ordinary shared updates do not invalidate other target records.
 
-An entirely absent central state/store represents empty state. An absent target manifest means no owned target entries, so existing destination paths remain unmanaged. A missing central state file alongside existing managed storage is an integrity error; never interpret lost reference tracking as proof that no links exist. Initialize the central state with both `entries` and `targets`, even before the first activation. Missing required sections, malformed files, and unknown schema versions are errors; never treat them as empty and overwrite them. Deterministic serialization sorts names and target IDs. Integrity digests cover the complete materialized toolbox, including resource additions/removals and meaningful file-mode changes, with a canonical hashing scheme defined during implementation. Boundary validation must prevent path traversal and escaping source symlinks and reject unsupported special files. Distinguish the deliberately owned root reference of a live registration from unsafe symlinks inside its source toolbox. Revalidate source identity/containment on new consumption rather than treating every symlink as trusted. Preserve internal relative resource links where safely representable.
+An entirely absent central state/store represents empty state. An absent target manifest means no owned target entries, so existing destination paths remain unmanaged. A missing central state file alongside existing managed storage is an integrity error; never interpret lost reference tracking as proof that no links exist. Initialize the central state with both `entries` and `targets`, even before the first activation. Missing required sections, malformed files, and unknown schema versions are errors; never treat them as empty and overwrite them. Deterministic serialization sorts names and target IDs. The approved [exact toolbox fingerprint format](decisions/registry-safety.md#exact-toolbox-fingerprint-format) uses `dotai-toolbox-v1`, unsigned UTF-8 path sorting, compact JSON-array/LF headers and length-framed raw file bytes. It covers all files/directories/hidden resources below the root, execute-bit status, and literal allowed link destinations. SHA-256 is stored as `{ format: "dotai-toolbox-v1", sha256: "<64 lowercase hex characters>" }`. Timestamps, ownership, and directory modes do not count; no Unicode/content normalization conceals changes. Digests detect changes/drift rather than authenticate sources; no legacy digest bridge is included. Stable capture, boundary validation, source identity/containment, and safe links follow the linked contract through their respective owning modules. Reject unsupported special files and unsafe/duplicate/unrepresentable paths. Distinguish the deliberately owned root reference of a live registration from internal links, revalidate new consumption, and preserve only safely contained internal relative resource links.
 
 ### Reference tracking and portability
 
@@ -887,20 +805,21 @@ If the directory is deleted first, an unreachable recorded link remains uncertai
 
 ### Preflight and publication
 
-These publication guarantees govern Dotai-managed registry/skills mutations and stable snapshot capture. They do not make external local development edits transactional. Context retains its own preview, confirmation, write ordering, and Git recovery; this proposal does not add a central transaction journal to context.
+These safe-write requirements govern Dotai-managed registry/skills mutations and stable snapshot capture. Urban approved a simpler safe-write/manual-recovery contract for this local personal tool, superseding the earlier automatic crash-recovery direction. There is no automatic completion/rollback, required persistent transaction journal/recovery engine, or operation-level process-crash recovery guarantee. Power-loss recovery is best effort/manual; disk failure has no guarantee. External local development edits remain immediate. Context retains preview, confirmation, write ordering, and Git/manual recovery and reuses applicable shared write mechanisms.
 
 Before modifying managed content, resolve the requested selection, acquire needed sources, validate selected names/manifests, check all relevant managed/unmanaged destinations and drift baselines, and compute affected ownership. Any such preflight failure leaves live registration and activation state unchanged. Private staging/download files may have been created. No-op commands do not rewrite manifests or advance revision metadata gratuitously.
 
-Do not promise a transaction across the registry, every target filesystem, and every reader. Implementation must design a publication protocol that provides these observable properties:
+Use individual safe replacements with these observable properties; do not promise a transaction across content, ownership manifests, central state, and readers:
 
 - Build and validate complete toolboxes before making them live. Do not truncate or overwrite an active SKILL.md/resource in place while fetching.
 - Keep stable registry link destinations across content updates. Ordinary fetch/validation failures preserve the prior published skill. Publish each complete selected toolbox, including its own naming adaptation, independently.
 - Coordinate all central-state mutations, including registration changes and target usage changes, through one persistence boundary and shared generation. Validate the combined next state and atomically replace the central JSON file under coordinated writer access; never persist registration and usage sections as independent authoritative writes. Coordinate target mutations separately, recheck generation/ownership before publication, and never lose another invocation's updates. Lock contention fails or waits for a bounded interval with a clear message.
-- A target mutation commits its skill paths, lockfile ownership, and central-state usage/recovery intent consistently enough that a retry can distinguish completion from interrupted work. Do not label a failed central-state write as full success or delete an otherwise unrecorded active target link. One central file does not provide a transaction across skill content, project filesystems, and manifests; the publication/recovery protocol must still handle those boundaries.
-- If an I/O failure happens after publication begins, stop further skills, report exactly which skills/paths are completed, failed, or untouched, and preserve recovery metadata and previous content where needed. Never print an unqualified “updated all.” Exit 1 even when some independent skills completed.
-- On an interrupted/indeterminate generation, reads expose the integrity problem and further conflicting mutations stop with specific recovery guidance. Retry must not assume broken metadata is empty. Final implementation design must specify recovery markers, retention, and safe cleanup before claiming crash recovery.
+- The approved coordination policy uses one per-user writer lock acquired once for the entire selected batch. Prepare/fetch/stage/validate before locking; acquire immediately when free or wait at most five seconds total under contention. Under lock reread generation, ownership, and destinations and reject stale plans before any live publication. Hold through independent per-skill publication/save/verification, stop on first failure, and release on finish/handled failure. Long batches block other writers; abrupt kills may leave stale locks requiring manual verification that no writer is active. Never break stale-looking locks automatically. External source edits remain possible. The linked record specifies lock-directory/owner-token and three-attempt capture defaults; these are implementation mechanisms under the approved coarse-lock policy.
+- Retain previous managed content while replacing skill paths and saving lockfile ownership and central usage; verify success before cleanup. Do not label a failed ownership or central-state write as full success or delete an otherwise unrecorded active target link. Interruption between those individual writes may require manual reconciliation.
+- If an I/O failure is caught after publication begins, stop further skills and report completed, failed, and verified-unchanged outcomes, distinguishing prior-version retention only when verified and manual recovery where required. Identify potentially inconsistent affected paths/ownership, available retained prior-content locations, and scoped inspection/repair steps before retry. Preserve user edits and unrelated central registry/target updates; never advise blindly restoring an entire central-state backup over later unrelated changes. Never print an unqualified “updated all” or an unsupported “nothing lost.” Exit 1 even when some independent skills completed; later failure does not undo completed skills.
+- Document manual recovery after interruption. Ordinary integrity checks that find inconsistent or uncertain ownership/state report it and stop conflicting mutations with actionable guidance; retry must not treat broken metadata as empty. An abrupt process kill may print nothing, and the next invocation is not guaranteed to detect every partial state. Define retention, safe cleanup, and scoped manual instructions without requiring a persistent journal or a new repair/recovery command.
 
-Readers may observe a new published version while already-open files/processes retain an older one. No guarantee is made that an agent reloads skill content, or that separate reads across multiple files/skills see one instantaneous snapshot. The storage mechanism and supported-filesystem behavior must be settled during implementation design; the PRD requires avoiding incomplete live files, not an unproven global transaction.
+Readers may observe a new published version while already-open files/processes retain an older one. No guarantee is made that an agent reloads skill content, or that separate reads across multiple files/skills see one instantaneous snapshot. The linked contract specifies capability-based macOS/Linux local-filesystem support: destination-local staging, same-filesystem rename/replacement, symlinks, and exclusive private lock creation. Unsupported primitives fail clearly, without cross-device rename fallback or flush/power-loss guarantees. These individual safe writes do not establish a global transaction.
 
 ### Integrity and deletion
 
@@ -914,7 +833,7 @@ Unregistering removes registration authority and live materializations only when
 
 ### Representative interrupted-operation output
 
-This is another **simulated transcript**, showing an operational failure rather than a preflight error. Exact recovery mechanics remain an implementation-design requirement.
+This is another **simulated transcript**, showing an operational failure rather than a preflight error. Safe-write defaults and scoped manual recovery follow the linked decision record; exact output paths and diagnostics depend on the observed failure.
 
 ```bash
 $ dotai registry update --all
@@ -930,7 +849,7 @@ $ echo $?
 1
 ```
 
-If preservation of the previous skill revision cannot be confirmed, output must instead say that the skill needs recovery and identify the recovery record; it cannot print the “Untouched” claim above. Approval of this PRD does not waive that implementation obligation.
+If preservation of the previous skill revision cannot be confirmed, output must instead say that manual recovery is required and identify affected paths/ownership, retained prior-content locations where available, and scoped inspection/repair steps before retry; it cannot print the “Untouched” claim above. These steps preserve user edits and unrelated later registry/target updates rather than blindly restore a whole central-state backup. No persistent recovery record or new recovery command is required. Abrupt termination may prevent any output. Approval of this PRD does not waive accurate caught-failure reporting or documented manual recovery.
 
 ## Breaking change
 
@@ -942,15 +861,21 @@ Local registration changes from the earlier proposal's copied cache to a live re
 
 Dependencies between skills and automatic dependency loading remain removed. Nonempty legacy `metadata.dependencies` declarations fail registry validation; source authors must make those skills self-contained or manage separate skills explicitly. Direct-source context does not inherit a new dependency policy from this registry extension.
 
-There is no migration support for older ordinary skill lockfiles or deprecated command handling. Retired commands fail as unknown commands; users resolve conflicting old installations manually. Context's additive schema evolution is a distinct concern: retain its supported direct-source acquisition with the revised context selection semantics and define compatibility explicitly before implementation rather than applying the ordinary-skills legacy exclusion to existing tracked context.
+There is no migration support for older ordinary skill lockfiles or deprecated command handling. Retired commands fail as unknown commands; users resolve conflicting old installations manually. Urban also approved a context clean break: only the new v2 context format is supported. V1/unknown/corrupt manifests are rejected with actionable manual recreation guidance, never interpreted as empty or auto-overwritten. There is no old-format reader, converter, or legacy digest bridge. Direct-source acquisition remains supported as a catalog input; current-format v2 context retains edit protection, per-entry provenance, preview/confirmation, and Git/manual recovery.
+
+To recreate old context manually, preserve local edits and a Git/other backup, inspect the old ownership manifest and managed route section, and explicitly clear only old owned context toolboxes, the old manifest, and managed routes. Preserve unrelated AGENTS.md content and unmanaged paths. Recreate desired v2 context using the existing add workflow and normal preview/confirmation. This documents user work and adds no migration/cleanup command.
 
 ## Design boundaries for later planning
+
+Architecture decisions for the safety gate are tracked in [Registry safety and shared CLI durability](decisions/registry-safety.md), associated with Task Manager ticket `qeai2a` under epic `25fz7z`. On November 12, 2026, Urban replaced the earlier automatic crash-recovery direction with individual safe writes and documented manual recovery for this local personal tool. One reusable owner supplies applicable safe-write mechanisms; domain policy stays separate. The record marks stronger prior decisions superseded and now specifies the complete safe-write, fingerprint, schema, symlink/capture, and filesystem design contract. It is ready for final safety-gate review/completion; Task Manager remains authoritative for ticket status. Module names, service signatures, and validator implementations are subsequent implementation work.
 
 Keep source normalization/acquisition in its owning source module. Keep registry identity, uniqueness, backing variants, managed naming adaptations, source snapshot capture, target activation ownership, and filesystem publication as separately owned concerns with directional dependencies. Workflows compose these owners; CLI parsing and terminal rendering do not own policy. Reuse the manifest parser's public contract, extending its validation deliberately rather than reproducing rules in pickers and commands.
 
 The registry owns catalog lookup, backing validation, current content access, stable snapshot capture, and source refresh. Both skills and context depend on that public interface; the registry never imports either consumer workflow. Skill target adapters own safe link/copy operations and activation manifests. Context owns explicit membership changes, selected-update planning, routed snapshot writes, its manifest, and Git recovery. Consumers must not reproduce registry naming, hashing, source normalization, live-source capture, or private storage conventions. Do not introduce a dependency planner, graph model, implicit ownership, or multi-skill publication group. Each workflow operates on the explicitly selected independent skills. Cross-package tests should assert public command/workflow behavior and opaque fixture inputs, not private registry paths or hashing implementations. Package-local persistence tests may verify storage details.
 
-Before implementation planning is finalized, specify the publication/recovery protocol, digest canonicalization, schema evolution, safe symlink handling, and filesystem support. Check exact APIs in source/tests and applicable read-only reference implementations at that time. No tickets, code modules, dependencies, or delivery estimates are created by this document.
+Registry and context share one public owner for toolbox canonicalization/digests. Reuse existing Effect crypto and applicable schema/filesystem services, including the crypto service already used by the current context digest. Do not duplicate algorithms/normalization in consumers, introduce another cryptographic implementation, or add pass-through abstractions that own no meaningful behavior.
+
+Implementation planning must consume the linked record's specified replacement/write ordering, batch coordination, retention/cleanup and manual recovery, exact fingerprints, schema defaults, link/capture rules, and filesystem capabilities. Do not reintroduce the superseded automatic recovery engine, mandatory persistent journal, or old-context compatibility. Check exact APIs in source/tests and applicable read-only references while implementing the contract. No tickets, code modules, dependencies, or delivery estimates are created by this document.
 
 ## Acceptance criteria
 
@@ -964,27 +889,27 @@ These are proposed public-behavior criteria for later implementation, not claims
 6. Managed Git aliases adapt only managed directory/frontmatter names and preserve provenance. Live local aliases are rejected without source writes or hidden copies. One identity has one registered name.
 7. Skills add defaults to a stable managed link; `--copy` captures a full snapshot. Explicit global activation uses the same registry. Each project's ordinary skill selection is independent of context selection.
 8. Registry update fetches selected managed originals, preserves pins, and publishes only validated complete toolboxes. Live local update validates/records an observation without writing source bytes. Discard is limited to explicitly named managed Git entries; selection containing a live entry rejects it before mutation.
-9. Skills refresh captures current matching registered content without fetching, refuses edited target copies and identity mismatches, and changes only selected copies. Source edits during capture cannot produce a silently mixed snapshot. Clean copies remain listable/removable after unregistering.
+9. Skills refresh captures current matching registered content without fetching, refuses edited target copies and identity mismatches, and changes only selected copies. Matching source-before/staged/source-after inventories and fingerprints are required within at most three attempts, with root/containment rechecks; observed instability fails before target writes without promising an instantaneous snapshot. Clean copies remain listable/removable after unregistering.
 10. Context add selects new registered skills through the public catalog interface. Context sync updates only selected already-added out-of-date entries, capturing complete toolboxes and updating only their owned provenance/routes after preview/confirmation. Two eligible updates can be handled independently: choosing one leaves the other installed at its previous snapshot and eligible on the next sync. Neither command activates ordinary skills or modifies registry/source bytes.
 11. Exactly one of context add/sync `--registry` and `--source` is required. Both catalog modes use update-only sync. Blocked/unavailable entries are diagnosed separately and preserved; selected updates must pass source, drift, and ownership checks before writes. Context status distinguishes source updates, local drift, and unavailable sources. Explicit context remove requires neither a registry nor source and previews only selected deletions.
 12. Context snapshots and routes remain installed and portable as retired when a registration is removed, without a retention prompt. Same-name replacement from a different origin is an identity conflict. Re-registering the same identity/name restores the ability to update from the registry. Context provenance survives a missing registry or a clone on another machine.
 13. Registry/skills commands do not rewrite context copies, metadata, or routes. Context never adopts skill-activation ownership or central deletion authority. Consumer snapshots do not block unregistering; known active/uncertain ordinary links do.
 14. Remove/unregister affect only selected owned paths and records. Unregistering a live entry never deletes its development source. Wrong/replaced links, unmanaged destinations, edited ordinary copies, malformed manifests, unknown schema versions, and uncertain target references produce actionable conflicts without silent adoption/deletion.
-15. Failed registry fetch/validation preserves managed publications and observations; it cannot undo independent local source edits. Mid-publication failures report completed/failed/untouched entries accurately and exit nonzero. Concurrent registry/skills writers cannot lose ownership; implementation must settle recovery before release. Context continues to rely on its existing Git recovery contract.
+15. Failed registry fetch/validation preserves managed publications and observations; it cannot undo independent local source edits. Mid-publication failures report completed, verified prior-version-retained, and manual-recovery-required outcomes accurately and exit nonzero. Concurrent registry/skills writers cannot lose ownership. Previous managed content is retained until success is verified; documented manual recovery handles interruptions without automatic completion/rollback or an operation-level crash-recovery guarantee. Context retains its Git/manual recovery contract.
 16. Moved targets reconcile only on verified identity/location evidence. Help explains managed-reference, live-source availability, agent-reload, and machine-specific-link limits. No unrelated reference repository is changed.
-17. One central `~/.dotai/skills-state.json` stores required `entries` and `targets` sections under one version, registry ID, and generation. Central registration and usage changes are validated and saved together without lost concurrent updates. Missing sections or a missing file alongside managed storage fail integrity checks; project ownership manifests remain separate. Publication/recovery tracking must be specified within the same central state before implementation.
+17. One central `~/.dotai/skills-state.json` stores required `entries` and `targets` sections under one version, registry ID, and generation. Central registration and usage changes are validated and atomically replaced together without lost concurrent updates. Missing sections or a missing file alongside managed storage fail integrity checks; project ownership manifests remain separate. Persistent operation-recovery fields and a transaction journal are not required; no second registration/usage authority is introduced.
 18. The documented worktree workflow keeps `.agents/skills/` and `dotai-lock.json` untracked, initializes distinct ordinary target IDs on explicit activation in fresh worktrees, and clears only the chosen worktree's usage through explicit skill removal before directory deletion. Dotai does not modify Git ignore/tracking state or automate worktree setup/cleanup. Tracked context stays independent; duplicated target IDs and unreachable references retain normal conflict/recovery rules.
 
 ## Decisions requested for approval
 
-The use cases and scope marked confirmed come from Urban's instructions. The specific syntax and mechanism defaults remain proposed choices for review; updating this specification does not authorize implementation.
+The use cases and scope marked confirmed come from Urban's instructions. Product syntax choices below retain their stated review status; safety policies and implementation defaults are specified in the linked decision record. Updating this specification does not itself authorize implementation.
 
 | Decision | Recommendation | Tradeoff |
 | --- | --- | --- |
 | Shared registry and selective delivery (confirmed) | One catalog supports ordinary skill activation and routed context | Central ownership with independent consumer selection and manifests. |
 | Command hierarchy | Top-level `dotai registry` alongside `dotai skills` and `dotai context` | Gives shared discover/register/list/update/unregister one home; breaking grammar change. |
 | Registry scope (confirmed) | One per-user registry under `~/.dotai/`, outside agent discovery; `--global` only for explicit skill activation | Skills stay unavailable to other sessions until selected; no custom roots/profiles initially. |
-| Central state storage (confirmed November 12) | One `~/.dotai/skills-state.json` containing registration entries and target usage with shared version/generation | Central records can be saved consistently; project manifests and content publication still require coordinated recovery. |
+| Central state storage (confirmed November 12) | One `~/.dotai/skills-state.json` containing registration entries and target usage with shared version/generation | Central records are atomically replaced together; content/project manifests use separate safe writes and may need manual reconciliation after interruption. |
 | Active development (confirmed); backing default proposed | Live references for local sources; managed materializations for Git sources | Local edits reach links immediately, including temporarily invalid edits; local checkout must remain available. |
 | Symlink/copy delivery (confirmed); default proposed | Skills link by default; explicit `--copy` snapshots | Shared development versus deliberate snapshot refresh; links are machine-specific. |
 | Context integration (confirmed); input syntax proposed | Context add/sync use `--registry`, mutually exclusive with `--source SOURCE` | Shared catalog with explicit project membership and update selection. |
@@ -996,8 +921,8 @@ The use cases and scope marked confirmed come from Urban's instructions. The spe
 | Edit protection | Accept live source edits; protect managed Git caches and ordinary project copies | Active development is supported without allowing source-discard operations. Context keeps its own reviewed synchronization rules. |
 | Registry removal | Block known active/uncertain ordinary links; retain source directories and all snapshots | Conservative removal; deleted target references still need scoped administrative recovery initially. |
 | Worktree workflow (confirmed November 12; option 2) | Independent targets; user-maintained ignores for ordinary activations and `dotai-lock.json`; explicit detach before worktree deletion | No Git-specific automation or new cleanup command. Duplicate IDs and stale references still require normal conflict/recovery handling. |
-| Compatibility | Breaking ordinary-skills release; explicit context schema and selection changes | No ordinary skill migration or deprecated aliases; supported direct-source context inputs use the new update-only sync semantics. |
-| Publication scope | Per-skill managed publication and stable snapshot capture; no transaction over external source edits | Explicit failure/recovery boundaries; context retains Git-based durability. |
+| Compatibility (context clean break approved November 12) | New ordinary activation format and context v2 only; manually recreate needed old context | No old-format readers/converters, legacy digest bridge, ordinary skill migration, or deprecated aliases. Direct-source acquisition and current-format update/edit protections remain. |
+| Publication scope (simplified contract approved November 12) | Per-skill safe replacements and stable snapshot capture; retain prior content until verified success; manual recovery after interruption | No automatic completion/rollback, required persistent transaction journal, or operation-level crash-recovery guarantee; context retains Git/manual recovery. |
 
 
-Once the remaining product decisions are approved, a separate implementation plan can resolve the named mechanism details and derive work. This document itself approves no plan and authorizes no implementation.
+A separate implementation plan can apply the specified safety contract and derive work alongside the PRD's product decisions. This document itself approves no plan and authorizes no implementation.
