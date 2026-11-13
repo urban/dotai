@@ -429,16 +429,16 @@ describe("registered target activation", () => {
                   expect(
                     (yield* Effect.flip(
                       runDotaiCli(["skills", "add", paths.sourceRoot, "--non-interactive"]),
-                    ))._tag,
-                  ).toBe("RegistryInputError");
+                    )).exitCode,
+                  ).toBe(2);
                   expect(
                     (yield* Effect.flip(
                       runDotaiCli(["skills", "add", "alpha", "--copy", "--link"]),
-                    ))._tag,
-                  ).toBe("RegistryInputError");
+                    )).exitCode,
+                  ).toBe(2);
                   expect(
-                    (yield* Effect.flip(runDotaiCli(["skills", "add", "alpha", "--all"])))._tag,
-                  ).toBe("RegistryInputError");
+                    (yield* Effect.flip(runDotaiCli(["skills", "add", "alpha", "--all"]))).exitCode,
+                  ).toBe(2);
                 } finally {
                   console.log = original;
                 }

@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { Context, Crypto, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
@@ -49,7 +50,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
   const targets = yield* TargetOwnership;
   const usageCounts = (state: CentralState, name: string) => {
     const usage = Object.values(state.targets).flatMap((target) =>
-      target.skills[name] === undefined ? [] : [target.skills[name]],
+      Option.toArray(Records.get(target.skills, name)),
     );
     return {
       knownLinks: usage.filter((entry) => entry.mode === "link").length,
@@ -80,7 +81,9 @@ const makeRegistryMaintenance = Effect.gen(function* () {
     const statuses = yield* registry.status();
     const entries = statuses.map((entry) => {
       const name = entry.state === "available" ? entry.skill.name : entry.name;
-      const registration = Option.isSome(state) ? state.value.entries[name] : undefined;
+      const registration = Option.isSome(state)
+        ? Option.getOrUndefined(Records.get(state.value.entries, name))
+        : undefined;
       return {
         ...entry,
         lastObserved:
@@ -108,7 +111,10 @@ const makeRegistryMaintenance = Effect.gen(function* () {
           reason: "Registry entry storage is replaced or traverses a link.",
         });
       for (const name of (yield* fs.readDirectory(paths.entries)).sort())
-        if (Option.isNone(state) || state.value.entries[name] === undefined)
+        if (
+          Option.isNone(state) ||
+          Option.getOrUndefined(Records.get(state.value.entries, name)) === undefined
+        )
           unmanaged.push({
             state: "unmanaged",
             name,
@@ -165,7 +171,9 @@ const makeRegistryMaintenance = Effect.gen(function* () {
         const paths = yield* store.locations;
         const selected: Array<{ readonly name: string; readonly registration: Registration }> = [];
         for (const name of names) {
-          const registration = Option.isSome(initial) ? initial.value.entries[name] : undefined;
+          const registration = Option.isSome(initial)
+            ? Option.getOrUndefined(Records.get(initial.value.entries, name))
+            : undefined;
           if (registration === undefined)
             return yield* RegistryInputError.make({
               reason: `Unknown registered skill ${name}. Run dotai registry list.`,
@@ -411,7 +419,10 @@ const makeRegistryMaintenance = Effect.gen(function* () {
                   const verified = yield* Effect.gen(function* () {
                     if (
                       Option.isNone(observed) ||
-                      !Equal.equals(observed.value.entries[entry.name], entry.previous)
+                      !Equal.equals(
+                        Option.getOrUndefined(Records.get(observed.value.entries, entry.name)),
+                        entry.previous,
+                      )
                     )
                       return false;
                     const actual = yield* registry.ownedReference(entry.name, entry.previous);
@@ -485,7 +496,9 @@ const makeRegistryMaintenance = Effect.gen(function* () {
             RegistryInputError.make({ reason: `Invalid registered name ${name}.` }),
           ),
         );
-        const registration = Option.isSome(initial) ? initial.value.entries[name] : undefined;
+        const registration = Option.isSome(initial)
+          ? Option.getOrUndefined(Records.get(initial.value.entries, name))
+          : undefined;
         const location = path.join(paths.entries, name);
         const actual = yield* evidence.optional(location);
         if (registration === undefined) {
@@ -524,7 +537,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
       ) {
         const reconciled: Array<string> = [];
         for (const [targetId, target] of Object.entries(state.targets)) {
-          const usage = target.skills[name];
+          const usage = Option.getOrUndefined(Records.get(target.skills, name));
           if (usage?.mode !== "link") continue;
           const status = yield* targets
             .verifyKnownLink({

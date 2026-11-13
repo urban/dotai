@@ -14,6 +14,7 @@ import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawne
 import { makeMainLayer } from "../src/MainLayer";
 import { ProjectContextSelection } from "../src/project-context/ProjectContextSelection";
 import { RuntimeDirectories } from "../src/runtime/RuntimeDirectories";
+import { InteractiveInput } from "../src/cli/PromptEnvironment";
 import { SkillSelection } from "../src/skills/SkillSelection";
 
 type MainLayerOptions<Requirements = never> =
@@ -152,25 +153,28 @@ const makePromptTerminalLayerImpl = (
   inputs: ReadonlyArray<Terminal.UserInput>,
   output: Array<string>,
 ) =>
-  Layer.effect(
-    Terminal.Terminal,
-    Effect.gen(function* () {
-      const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+  Layer.mergeAll(
+    Layer.succeed(InteractiveInput, true),
+    Layer.effect(
+      Terminal.Terminal,
+      Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
 
-      yield* Queue.offerAll(queue, inputs);
-      yield* Queue.end(queue);
+        yield* Queue.offerAll(queue, inputs);
+        yield* Queue.end(queue);
 
-      return Terminal.make({
-        columns: Effect.succeed(80),
-        display: (text) =>
-          Effect.sync(() => {
-            output.push(text);
-          }),
-        readInput: Effect.succeed(queue),
-        readLine: Effect.fail(Terminal.QuitError.make()),
-        rows: Effect.succeed(24),
-      });
-    }),
+        return Terminal.make({
+          columns: Effect.succeed(80),
+          display: (text) =>
+            Effect.sync(() => {
+              output.push(text);
+            }),
+          readInput: Effect.succeed(queue),
+          readLine: Effect.fail(Terminal.QuitError.make()),
+          rows: Effect.succeed(24),
+        });
+      }),
+    ),
   );
 
 export const makePromptTerminalLayer: {

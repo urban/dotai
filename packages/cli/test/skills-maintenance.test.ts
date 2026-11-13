@@ -618,8 +618,8 @@ describe("registered activation maintenance", () => {
               yield* runDotaiCli(["skills", "remove", "hidden", "--non-interactive"]);
               expect((yield* (yield* SkillActivations).list({})).entries).toEqual([]);
               expect(
-                (yield* Effect.flip(runDotaiCli(["skills", "remove", "hidden", "--all"])))._tag,
-              ).toBe("RegistryInputError");
+                (yield* Effect.flip(runDotaiCli(["skills", "remove", "hidden", "--all"]))).exitCode,
+              ).toBe(2);
             }),
           );
           yield* fs.remove(paths.fixtureRoot, { recursive: true });

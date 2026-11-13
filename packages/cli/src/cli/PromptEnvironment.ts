@@ -1,8 +1,13 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Terminal from "effect/Terminal";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import { Prompt } from "effect/unstable/cli";
+
+export class InteractiveInput extends Context.Reference<boolean>(
+  "@urban/dotai/cli/InteractiveInput",
+  { defaultValue: () => process.stdin.isTTY === true },
+) {}
 
 export interface PromptEnvironmentServices {
   readonly fileSystem: FileSystem.FileSystem;

@@ -486,8 +486,8 @@ describe("registry maintenance", () => {
               expect(
                 (yield* Effect.flip(
                   runDotaiCli(["registry", "update", "--all", "--discard-local-changes"]),
-                ))._tag,
-              ).toBe("RegistryInputError");
+                )).exitCode,
+              ).toBe(2);
               yield* runDotaiCli(["registry", "unregister", "alpha", "--non-interactive"]);
               yield* runDotaiCli(["registry", "unregister", "alpha", "--non-interactive"]);
             }),

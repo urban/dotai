@@ -363,8 +363,8 @@ describe("shared registry registration", () => {
                       "missing",
                       "--non-interactive",
                     ]),
-                  ))._tag,
-                ).toBe("RegistryInputError");
+                  )).exitCode,
+                ).toBe(2);
               }),
             ),
           ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));

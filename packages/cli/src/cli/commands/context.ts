@@ -5,6 +5,8 @@ import { ProjectContextSelection } from "../../project-context/ProjectContextSel
 import { ProjectContextStatus } from "../../project-context/ProjectContextStatus";
 import { ProjectContextPreflightError } from "../../project-context/ProjectContextErrors";
 import { ProjectContextSync } from "../../project-context/ProjectContextSync";
+import { CliInputError } from "../CliErrors";
+import { InteractiveInput } from "../PromptEnvironment";
 import { RuntimeDirectories } from "../../runtime/RuntimeDirectories";
 import {
   renderProjectContextCancelled,
@@ -40,6 +42,13 @@ const runContextWorkflow = (
           yield* Console.log("Blocked/unavailable: " + diagnostic.name + ": " + diagnostic.reason);
         return yield* Console.log(renderProjectContextNoop(prepared.target));
       }
+      if (!(yield* InteractiveInput))
+        return yield* ProjectContextPreflightError.make({
+          operation: "select context",
+          path: prepared.target.rootPath,
+          reason:
+            "Interactive selection is unavailable. Run this context command in a terminal for selection, preview, and confirmation.",
+        });
       const names = yield* selection.chooseDesiredSkills(prepared);
       const preview = yield* prepared.preview(names);
       yield* Console.log(renderProjectContextPreview({ prepared, preview }));
@@ -69,24 +78,20 @@ const membershipCommand = (mode: "add" | "sync") =>
       target: Argument.string("target").pipe(Argument.optional),
     },
     Effect.fnUntraced(function* (input) {
+      if (input.registry === Option.isSome(input.source))
+        return yield* CliInputError.make({
+          reason: "Exactly one of --registry and --source SOURCE is required.",
+        });
       const directories = yield* (yield* RuntimeDirectories).getDirectories;
       const sync = yield* ProjectContextSync;
       yield* runContextWorkflow(
-        Effect.gen(function* () {
-          if (input.registry === Option.isSome(input.source))
-            return yield* ProjectContextPreflightError.make({
-              operation: "select catalog",
-              path: "catalog",
-              reason: "Exactly one of --registry and --source SOURCE is required.",
-            });
-          return yield* sync.preflight({
-            invocationWorkingDirectory: directories.currentWorkingDirectory,
-            mode,
-            catalog: Option.isSome(input.source)
-              ? { kind: "source", source: input.source.value }
-              : { kind: "registry" },
-            ...(Option.isNone(input.target) ? {} : { requestedTarget: input.target.value }),
-          });
+        sync.preflight({
+          invocationWorkingDirectory: directories.currentWorkingDirectory,
+          mode,
+          catalog: Option.isSome(input.source)
+            ? { kind: "source", source: input.source.value }
+            : { kind: "registry" },
+          ...(Option.isNone(input.target) ? {} : { requestedTarget: input.target.value }),
         }),
       );
     }),

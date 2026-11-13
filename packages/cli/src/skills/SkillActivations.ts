@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { Context, Crypto, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import {
   TargetManifestSchema,
@@ -34,6 +35,7 @@ export interface ActivationListEntry {
     | "invalid"
     | "unmanaged";
   readonly description: string;
+  readonly sourceLabel: string;
   readonly internal: boolean;
   readonly detail: string;
 }
@@ -115,7 +117,7 @@ const makeSkillActivations = Effect.gen(function* () {
         a < b ? -1 : a > b ? 1 : 0,
       )) {
         const entry = yield* Effect.gen(function* (): Effect.fn.Return<
-          ActivationListEntry,
+          Omit<ActivationListEntry, "sourceLabel">,
           | TargetOwnershipError
           | import("effect/PlatformError").PlatformError
           | import("../source/AgentSkillManifest").AgentSkillManifestDecodeError
@@ -154,7 +156,10 @@ const makeSkillActivations = Effect.gen(function* () {
             };
           if (activation.kind === "link") {
             const current = Option.getOrUndefined(state);
-            const registration = current?.entries[name];
+            const registration =
+              current === undefined
+                ? undefined
+                : Option.getOrUndefined(Records.get(current.entries, name));
             if (current === undefined || registration === undefined)
               return yield* TargetOwnershipError.make({
                 path: target.manifestPath,
@@ -236,7 +241,7 @@ const makeSkillActivations = Effect.gen(function* () {
           };
         }).pipe(
           Effect.catch((error) =>
-            Effect.succeed<ActivationListEntry>({
+            Effect.succeed<Omit<ActivationListEntry, "sourceLabel">>({
               name,
               mode: activation.kind,
               state: "invalid",
@@ -246,17 +251,33 @@ const makeSkillActivations = Effect.gen(function* () {
             }),
           ),
         );
-        entries.push(entry);
+        const origin =
+          activation.kind === "copy"
+            ? activation.snapshot
+            : Option.isSome(state)
+              ? Option.getOrUndefined(Records.get(state.value.entries, name))
+              : undefined;
+        entries.push({
+          ...entry,
+          sourceLabel:
+            origin === undefined
+              ? "Registered source unavailable"
+              : `${origin.kind === "local" ? "live local" : "managed Git"}: ${origin.kind === "local" ? origin.path : origin.url}`,
+        });
       }
     const directory = yield* evidence.optional(target.skillsPath);
     if (Option.isSome(directory))
       for (const name of (yield* fs.readDirectory(target.skillsPath)).sort()) {
-        if (Option.isNone(manifest) || manifest.value.skills[name] === undefined)
+        if (
+          Option.isNone(manifest) ||
+          Option.getOrUndefined(Records.get(manifest.value.skills, name)) === undefined
+        )
           entries.push({
             name,
             mode: "unmanaged",
             state: "unmanaged",
             description: "",
+            sourceLabel: "Unmanaged path",
             internal: false,
             detail: "Not owned by Dotai; preserved.",
           });
@@ -298,7 +319,7 @@ const makeSkillActivations = Effect.gen(function* () {
         const skill = yield* registry.inspect(name);
         const reference = yield* registry.reference(name);
         const existing = Option.isSome(initialManifest)
-          ? initialManifest.value.skills[name]
+          ? Option.getOrUndefined(Records.get(initialManifest.value.skills, name))
           : undefined;
         const destination = path.join(target.skillsPath, name);
         if (existing !== undefined) {

@@ -1,4 +1,6 @@
-import { Command } from "effect/unstable/cli";
+import { Console, Effect, Runtime } from "effect";
+import { CliParseError, CliReportedError } from "../CliErrors";
+import { CliConfig, Command, GlobalFlag } from "effect/unstable/cli";
 
 import { commandRepos } from "./repos";
 import { commandContext } from "./context";
@@ -13,4 +15,22 @@ export const commandRoot = Command.make("dotai").pipe(
 export const runDotaiCli = (args: ReadonlyArray<string>) =>
   Command.runWith(commandRoot, {
     version: cliVersion,
-  })(args);
+  })(args).pipe(
+    Effect.provideService(
+      CliConfig.CliConfig,
+      CliConfig.make({
+        builtIns: GlobalFlag.BuiltIns.filter((flag) => flag !== GlobalFlag.Wizard),
+      }),
+    ),
+    Effect.catchTag("ShowHelp", (error) =>
+      error.errors.length === 0 ? Effect.void : Effect.fail(CliParseError.make()),
+    ),
+    Effect.catch((error) =>
+      Effect.gen(function* () {
+        if (Runtime.getErrorReported(error)) yield* Console.error(`Error: ${error.message}`);
+        return yield* CliReportedError.make({
+          exitCode: Runtime.getErrorExitCode(error) === 2 ? 2 : 1,
+        });
+      }),
+    ),
+  );

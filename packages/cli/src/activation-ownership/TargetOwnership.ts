@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SkillNameSchema, SnapshotSchema } from "../registry/RegistryState";
@@ -194,7 +195,7 @@ export class TargetOwnership extends Context.Service<
               reason: "Known target identity is missing or ambiguous; its link usage is uncertain.",
             });
           const destination = path.join(owned.skills, input.name);
-          const entry = owned.manifest.skills[input.name];
+          const entry = Option.getOrUndefined(Records.get(owned.manifest.skills, input.name));
           const actual = yield* evidence.optional(destination);
           if (entry === undefined) {
             if (Option.isSome(actual))

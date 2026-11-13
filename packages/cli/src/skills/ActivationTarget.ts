@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import {
   TargetOwnership,
@@ -91,9 +92,15 @@ const makeActivationTarget = Effect.gen(function* () {
         reason: `Duplicate target ID at two extant locations: ${recorded.path} and ${target.rootPath}. Do not copy activation manifests between projects; reconcile the duplicate manually.`,
       });
     for (const [name, entry] of Object.entries(owned.skills)) {
-      const usage = recorded?.skills[name];
+      const usage =
+        recorded === undefined
+          ? undefined
+          : Option.getOrUndefined(Records.get(recorded.skills, name));
       if (entry.kind === "link") {
-        const registration = current?.entries[name];
+        const registration =
+          current === undefined
+            ? undefined
+            : Option.getOrUndefined(Records.get(current.entries, name));
         if (
           current === undefined ||
           registration === undefined ||
@@ -131,7 +138,7 @@ const makeActivationTarget = Effect.gen(function* () {
     }
     if (recorded !== undefined)
       for (const name of Object.keys(recorded.skills))
-        if (owned.skills[name] === undefined)
+        if (!Records.has(owned.skills, name))
           return yield* TargetOwnershipError.make({
             path: target.manifestPath,
             reason: `Central usage ${name} is absent from target ownership. Reconcile that target's records before retrying.`,

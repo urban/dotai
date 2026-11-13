@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { Context, Crypto, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { TargetOwnership, TargetOwnershipError } from "../activation-ownership/TargetOwnership";
 import { PathEvidence } from "../filesystem/PathEvidence";
@@ -105,7 +106,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             ),
           );
           const activation = Option.isSome(initialManifest)
-            ? initialManifest.value.skills[name]
+            ? Option.getOrUndefined(Records.get(initialManifest.value.skills, name))
             : undefined;
           const destination = path.join(target.skillsPath, name);
           if (activation === undefined) {
@@ -129,7 +130,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                 reason: `${name} is a link. Use dotai registry update ${name} for shared content; only copies can be refreshed.`,
               });
             const registration = Option.isSome(initialState)
-              ? initialState.value.entries[name]
+              ? Option.getOrUndefined(Records.get(initialState.value.entries, name))
               : undefined;
             if (registration === undefined || observed.kind !== "link")
               return yield* TargetOwnershipError.make({
@@ -252,7 +253,9 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                     reason: "Owned path identity changed during preparation; preserved.",
                   });
                 if (entry.kind === "remove-link") {
-                  const registration = current.entries[entry.name];
+                  const registration = Option.getOrUndefined(
+                    Records.get(current.entries, entry.name),
+                  );
                   if (registration === undefined)
                     return yield* TargetOwnershipError.make({
                       path: destination,

@@ -1,9 +1,9 @@
 import { Console, Effect, FileSystem, Path, Terminal } from "effect";
 import { Argument, Command, Flag, Prompt } from "effect/unstable/cli";
 import { Registry } from "../../registry/Registry";
-import { RegistryInputError } from "../../registry/RegistryError";
+import { CliInputError } from "../CliErrors";
 import { RegistryMaintenance } from "../../registry/RegistryMaintenance";
-import { makeProvidePromptEnvironment } from "../PromptEnvironment";
+import { InteractiveInput, makeProvidePromptEnvironment } from "../PromptEnvironment";
 
 const discover = Command.make(
   "discover",
@@ -40,7 +40,7 @@ const register = Command.make(
   Effect.fnUntraced(function* (input) {
     const registry = yield* Registry;
     if (input.all && input.names.length > 0)
-      return yield* RegistryInputError.make({
+      return yield* CliInputError.make({
         reason: "--all and explicit names are mutually exclusive.",
       });
     const renames: Record<string, string> = {};
@@ -56,7 +56,7 @@ const register = Command.make(
         name.length === 0 ||
         Object.hasOwn(renames, original)
       )
-        return yield* RegistryInputError.make({
+        return yield* CliInputError.make({
           reason: "Use one --rename SOURCE_NAME=NAME mapping per selected managed Git skill.",
         });
       renames[original] = name;
@@ -66,14 +66,10 @@ const register = Command.make(
       const choices = (yield* registry.discover(input.source)).filter(
         (skill) => !skill.manifest.metadata.internal,
       );
-      if (choices.length === 0) {
-        yield* Console.log("No eligible skills to register.");
-        return;
-      }
-      if (input.all) names = choices.map((skill) => skill.name);
+      if (input.all || choices.length === 0) names = choices.map((skill) => skill.name);
       else {
-        if (input.nonInteractive || !process.stdin.isTTY)
-          return yield* RegistryInputError.make({
+        if (input.nonInteractive || !(yield* InteractiveInput))
+          return yield* CliInputError.make({
             reason: "Select explicit source names or use --all; selection input is unavailable.",
           });
         const fileSystem = yield* FileSystem.FileSystem;
@@ -117,8 +113,8 @@ const list = Command.make(
               entry.state === "unmanaged"
                 ? `${entry.name}: ${entry.reason}`
                 : entry.state === "unavailable"
-                  ? `${entry.name} (${entry.backing === "local" ? "live local" : "managed Git"}): unavailable or invalid — ${entry.reason}`
-                  : `${entry.skill.name}${entry.skill.internal ? " [internal]" : ""} (${entry.skill.backing === "local" ? "live local" : "managed Git"}): ${entry.changed ? "source changed since last observation" : "current"}\n  ${entry.skill.description}\n  ${entry.skill.snapshot.kind === "local" ? entry.skill.snapshot.path : entry.skill.snapshot.url}\n  current ${entry.skill.snapshot.digest.sha256}; last observed ${entry.lastObserved?.sha256 ?? "unavailable"}${entry.skill.snapshot.kind === "git" ? `; commit ${entry.skill.snapshot.commit}` : ""}\n  Known links: ${entry.knownLinks}; copies: ${entry.knownCopies}`,
+                  ? `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"}): unavailable or invalid — ${entry.reason}\n  ${entry.origin.kind === "local" ? entry.origin.path : entry.origin.url}`
+                  : `${entry.skill.name}${entry.skill.name === entry.skill.snapshot.skillName ? "" : ` (source name: ${entry.skill.snapshot.skillName})`}${entry.skill.internal ? " [internal]" : ""} (${entry.skill.backing === "local" ? "live local" : "managed Git"}): ${entry.changed ? "source changed since last observation" : "current"}\n  ${entry.skill.description}\n  ${entry.skill.snapshot.kind === "local" ? entry.skill.snapshot.path : entry.skill.snapshot.url}\n  current ${entry.skill.snapshot.digest.sha256}; last observed ${entry.lastObserved?.sha256 ?? "unavailable"}${entry.skill.snapshot.kind === "git" ? `; commit ${entry.skill.snapshot.commit}` : ""}\n  Known links: ${entry.knownLinks}; copies: ${entry.knownCopies}`,
             )
             .join("\n"),
     );
@@ -134,7 +130,7 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
   action: string,
 ) {
   if (input.all && input.names.length > 0)
-    return yield* RegistryInputError.make({
+    return yield* CliInputError.make({
       reason: "--all and explicit names are mutually exclusive.",
     });
   if (input.names.length > 0) return input.names;
@@ -145,21 +141,21 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
   const choices = entries.map((entry) =>
     entry.state === "available"
       ? {
-          title: `${entry.skill.name} (${entry.skill.backing === "local" ? "live local" : "managed Git"})`,
+          title: `${entry.skill.name}${entry.skill.name === entry.skill.snapshot.skillName ? "" : ` (source name: ${entry.skill.snapshot.skillName})`} (${entry.skill.backing === "local" ? "live local" : "managed Git"})`,
           description: `${entry.skill.description}\n${entry.skill.snapshot.kind === "local" ? entry.skill.snapshot.path : entry.skill.snapshot.url}`,
           value: entry.skill.name,
           selected: false,
         }
       : {
-          title: `${entry.name} (${entry.backing})`,
-          description: entry.reason,
+          title: `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"}; unavailable or invalid)`,
+          description: `${entry.reason}\n${entry.origin.kind === "local" ? entry.origin.path : entry.origin.url}`,
           value: entry.name,
           selected: false,
         },
   );
   if (input.all) return choices.map((choice) => choice.value);
-  if (input.nonInteractive || !process.stdin.isTTY)
-    return yield* RegistryInputError.make({
+  if (input.nonInteractive || !(yield* InteractiveInput))
+    return yield* CliInputError.make({
       reason: "Select explicit registered names or use --all; selection input is unavailable.",
     });
   const fileSystem = yield* FileSystem.FileSystem;
@@ -184,7 +180,7 @@ const update = Command.make(
   },
   Effect.fnUntraced(function* (input) {
     if (input.discardLocalChanges && (input.all || input.names.length === 0))
-      return yield* RegistryInputError.make({
+      return yield* CliInputError.make({
         reason:
           "--discard-local-changes requires explicit managed Git names and cannot use --all or a picker.",
       });

@@ -1,14 +1,12 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
-import { runDotaiCli } from "../src/cli/commands/root";
 import { LockfileWriteError } from "../src/skills/Lockfile";
 import { LockfileStore } from "../src/skills/LockfileStore";
 import { renderInstallWorkflowFailure, renderInstallWorkflowResult } from "../src/cli/SkillsOutput";
 import { SkillWorkflows } from "../src/skills/SkillWorkflows";
 type DotaiLockfile = import("../src/skills/Lockfile").DotaiLockfile;
 import {
-  bunCliTestLayer,
   bunCommandLayer,
   bunCoreLayer,
   createBareGitSkillSource,
@@ -16,8 +14,6 @@ import {
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
-  makePromptTerminalLayer,
-  promptInput,
   writeSkillFixture,
 } from "./dotai-test-kit";
 
@@ -634,169 +630,6 @@ describe("dotai skills install", () => {
     );
 
     platformIt.effect(
-      "prompts from operator-visible skills when install is invoked without a skill name",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-
-          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-install-");
-          const terminalOutput: Array<string> = [];
-
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "visible-alpha", {
-            description: "Visible alpha skill",
-            name: "alpha",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "visible-beta", {
-            description: "Visible beta skill",
-            name: "beta",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "hidden-skill", {
-            description: "Hidden helper skill",
-            internal: true,
-            name: "hidden-helper",
-          });
-
-          const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  bunCliTestLayer,
-                  makePromptTerminalLayer(
-                    [promptInput.space(), promptInput.enter()],
-                    terminalOutput,
-                  ),
-                ),
-              ),
-            ),
-          );
-
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const output: Array<string> = [];
-                const originalConsoleLog = console.log;
-
-                console.log = (...args: ReadonlyArray<unknown>) => {
-                  output.push(args.map((value) => String(value)).join(" "));
-                };
-
-                try {
-                  yield* runDotaiCli(["skills", "install", fixturePaths.sourceRoot]);
-                } finally {
-                  console.log = originalConsoleLog;
-                }
-
-                const rendered = output.join("\n");
-                const prompted = terminalOutput.join("");
-
-                expect(prompted).toContain("Select skills to install:");
-                expect(prompted).toContain("alpha");
-                expect(prompted).toContain("beta");
-                expect(prompted).not.toContain("hidden-helper");
-                expect(rendered).toContain("Installed skills");
-                expect(rendered).toContain("Directly installed:");
-                expect(rendered).toContain("- alpha");
-                expect(rendered).toContain("- beta");
-              }),
-            ),
-          );
-
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-            ),
-          ).toBe(true);
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-            ),
-          ).toBe(true);
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "hidden-helper"),
-            ),
-          ).toBe(false);
-        }),
-    );
-
-    platformIt.effect(
-      "prompts for installable skills discovered from a git repo skills directory",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-
-          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-install-");
-          const terminalOutput: Array<string> = [];
-          const sourceUrl = yield* createBareGitSkillSource({
-            fixtureRoot: fixturePaths.fixtureRoot,
-            repositoryName: "skill-catalog",
-            writeSkills: (workingTreePath) =>
-              Effect.gen(function* () {
-                yield* writeSkillFixture(workingTreePath, "skills/alpha-skill", {
-                  description: "Alpha skill description",
-                  name: "alpha",
-                });
-                yield* writeSkillFixture(workingTreePath, "skills/.system/hidden-helper", {
-                  description: "Hidden helper skill",
-                  internal: true,
-                  name: "hidden-helper",
-                });
-              }),
-          });
-
-          const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  bunCliTestLayer,
-                  makePromptTerminalLayer(
-                    [promptInput.space(), promptInput.enter()],
-                    terminalOutput,
-                  ),
-                ),
-              ),
-            ),
-          );
-
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const output: Array<string> = [];
-                const originalConsoleLog = console.log;
-
-                console.log = (...args: ReadonlyArray<unknown>) => {
-                  output.push(args.map((value) => String(value)).join(" "));
-                };
-
-                try {
-                  yield* runDotaiCli(["skills", "install", sourceUrl]);
-                } finally {
-                  console.log = originalConsoleLog;
-                }
-
-                const rendered = output.join("\n");
-                const prompted = terminalOutput.join("");
-
-                expect(prompted).toContain("Select skills to install:");
-                expect(prompted).toContain("alpha");
-                expect(prompted).not.toContain("hidden-helper");
-                expect(rendered).toContain("Installed skills");
-                expect(rendered).toContain("- alpha");
-              }),
-            ),
-          );
-
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-            ),
-          ).toBe(true);
-        }),
-    );
-
-    platformIt.effect(
       "renders an explicit no-op when the selected skill is already installed directly",
       () =>
         Effect.gen(function* () {
@@ -836,73 +669,6 @@ describe("dotai skills install", () => {
               }),
             ),
           );
-        }),
-    );
-
-    platformIt.effect(
-      "routes the legacy install command through the multi-root install workflow",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-
-          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-install-");
-
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
-            description: "Alpha skill description",
-            name: "alpha",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
-            description: "Beta skill description",
-            name: "beta",
-          });
-
-          const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
-          );
-
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const output: Array<string> = [];
-                const originalConsoleLog = console.log;
-
-                console.log = (...args: ReadonlyArray<unknown>) => {
-                  output.push(args.map((value) => String(value)).join(" "));
-                };
-
-                try {
-                  yield* runDotaiCli([
-                    "skills",
-                    "install",
-                    fixturePaths.sourceRoot,
-                    "alpha",
-                    "beta",
-                  ]);
-                } finally {
-                  console.log = originalConsoleLog;
-                }
-
-                const rendered = output.join("\n");
-
-                expect(rendered).toContain("Installed skills");
-                expect(rendered).toContain("Directly installed:");
-                expect(rendered).toContain("- alpha");
-                expect(rendered).toContain("- beta");
-              }),
-            ),
-          );
-
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-            ),
-          ).toBe(true);
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-            ),
-          ).toBe(true);
         }),
     );
   });

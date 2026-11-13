@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import {
   Clock,
@@ -67,7 +68,11 @@ export const validateCentralState = Effect.fnUntraced(function* (state: CentralS
       return yield* RegistryError.make({ reason: `Duplicate target location ${target.path}.` });
     targetPaths.add(target.path);
     for (const [name, usage] of Object.entries(target.skills)) {
-      if (usage.mode === "link" && state.entries[name]?.registrationId !== usage.registrationId)
+      if (
+        usage.mode === "link" &&
+        Option.getOrUndefined(Records.get(state.entries, name))?.registrationId !==
+          usage.registrationId
+      )
         return yield* RegistryError.make({
           reason: `Linked usage for ${name} has missing or mismatched registration. Inspect ${target.path}.`,
         });

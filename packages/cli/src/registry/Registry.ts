@@ -1,3 +1,4 @@
+import * as Records from "effect/Record";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { Context, Crypto, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { SafeWrites } from "../filesystem/SafeWrites";
@@ -40,6 +41,7 @@ export type RegisteredSkillStatus =
       readonly state: "unavailable";
       readonly name: string;
       readonly backing: "local" | "git";
+      readonly origin: import("./RegistryState").SkillOrigin;
       readonly reason: string;
     };
 
@@ -137,7 +139,9 @@ const makeRegistry = Effect.gen(function* () {
   };
   const inspect = Effect.fnUntraced(function* (name: string) {
     const state = yield* store.read;
-    const registration = Option.isSome(state) ? state.value.entries[name] : undefined;
+    const registration = Option.isSome(state)
+      ? Option.getOrUndefined(Records.get(state.value.entries, name))
+      : undefined;
     if (registration === undefined)
       return yield* RegistryInputError.make({
         reason: `Unknown registered skill ${name}. Run dotai registry list.`,
@@ -161,6 +165,7 @@ const makeRegistry = Effect.gen(function* () {
               state: "unavailable",
               name,
               backing: registration.kind,
+              origin: originOf(registration),
               reason: String(error),
             }),
           }),
@@ -174,7 +179,9 @@ const makeRegistry = Effect.gen(function* () {
   });
   const capture = Effect.fnUntraced(function* (name: string, stagingParent: string) {
     const state = yield* store.read;
-    const registration = Option.isSome(state) ? state.value.entries[name] : undefined;
+    const registration = Option.isSome(state)
+      ? Option.getOrUndefined(Records.get(state.value.entries, name))
+      : undefined;
     if (registration === undefined)
       return yield* RegistryInputError.make({
         reason: `Unknown registered skill ${name}. Run dotai registry list.`,
@@ -190,7 +197,9 @@ const makeRegistry = Effect.gen(function* () {
   });
   const reference = Effect.fnUntraced(function* (name: string) {
     const state = yield* store.read;
-    const registration = Option.isSome(state) ? state.value.entries[name] : undefined;
+    const registration = Option.isSome(state)
+      ? Option.getOrUndefined(Records.get(state.value.entries, name))
+      : undefined;
     if (registration === undefined)
       return yield* RegistryInputError.make({ reason: `Unknown registered skill ${name}.` });
     return (yield* verifyReference(name, registration)).reference;
@@ -254,7 +263,8 @@ const makeRegistry = Effect.gen(function* () {
                 sameOrigin(entry, skill.origin),
               )
             : undefined;
-          const name = renames[original] ?? sameIdentity?.[0] ?? original;
+          const name =
+            Option.getOrUndefined(Records.get(renames, original)) ?? sameIdentity?.[0] ?? original;
           yield* Schema.decodeEffect(SkillNameSchema)(name).pipe(
             Effect.mapError(() =>
               RegistryInputError.make({
@@ -275,7 +285,9 @@ const makeRegistry = Effect.gen(function* () {
             return yield* RegistryError.make({
               reason: `${original} is already registered as ${sameIdentity[0]}; a source identity has one name.`,
             });
-          const existing = Option.isSome(initial) ? initial.value.entries[name] : undefined;
+          const existing = Option.isSome(initial)
+            ? Option.getOrUndefined(Records.get(initial.value.entries, name))
+            : undefined;
           if (existing !== undefined && !sameOrigin(existing, skill.origin))
             return yield* RegistryError.make({
               reason: `Registered name ${name} belongs to a different source. Choose an explicit managed Git rename or a distinct upstream name.`,

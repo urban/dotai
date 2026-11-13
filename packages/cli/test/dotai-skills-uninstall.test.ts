@@ -1,7 +1,6 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
-import { runDotaiCli } from "../src/cli/commands/root";
 import { LockfileWriteError } from "../src/skills/Lockfile";
 import { LockfileStore } from "../src/skills/LockfileStore";
 import { MutationExecutionError } from "../src/skills/Mutation";
@@ -14,15 +13,12 @@ import { SkillWorkflows } from "../src/skills/SkillWorkflows";
 type DotaiLockfile = import("../src/skills/Lockfile").DotaiLockfile;
 type ResolvedTarget = import("../src/skills/SkillTarget").ResolvedTarget;
 import {
-  bunCliTestLayer,
   bunCommandLayer,
   bunCoreLayer,
   decodeJson,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
-  makePromptTerminalLayer,
-  promptInput,
   writeSkillFixture,
 } from "./dotai-test-kit";
 
@@ -128,173 +124,6 @@ describe("dotai skills uninstall", () => {
           expect(yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8")).toBe(
             lockfileBefore,
           );
-        }),
-    );
-
-    platformIt.effect("routes legacy uninstall and reports the exact blocker set", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-
-        const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-uninstall-");
-
-        yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
-          description: "Beta skill description",
-          name: "beta",
-        });
-        yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
-          dependencies: ["beta"],
-          description: "Alpha skill description",
-          name: "alpha",
-        });
-
-        const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
-        );
-
-        yield* Effect.promise(() =>
-          runtime.runPromise(
-            Effect.gen(function* () {
-              const workflows = yield* SkillWorkflows;
-
-              yield* workflows.install({
-                global: false,
-                requestedSkillNames: ["alpha"],
-                source: fixturePaths.sourceRoot,
-              });
-            }),
-          ),
-        );
-
-        const lockfileBefore = yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8");
-
-        yield* Effect.promise(() =>
-          runtime.runPromise(
-            Effect.gen(function* () {
-              const output: Array<string> = [];
-              const originalConsoleLog = console.log;
-
-              console.log = (...args: ReadonlyArray<unknown>) => {
-                output.push(args.map((value) => String(value)).join(" "));
-              };
-
-              try {
-                yield* runDotaiCli(["skills", "uninstall", "beta"]);
-              } finally {
-                console.log = originalConsoleLog;
-              }
-
-              const rendered = output.join("\n");
-
-              expect(rendered).toContain("Uninstall blocked");
-              expect(rendered).toContain("- beta");
-              expect(rendered).toContain("- alpha");
-              expect(rendered).toContain("No files or lock file were changed.");
-            }),
-          ),
-        );
-
-        expect(yield* fileSystem.readFileString(fixturePaths.lockfilePath, "utf8")).toBe(
-          lockfileBefore,
-        );
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-          ),
-        ).toBe(true);
-      }),
-    );
-
-    platformIt.effect(
-      "prompts from operator-visible installed skills when uninstall is invoked without a skill name",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-
-          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-uninstall-");
-          const terminalOutput: Array<string> = [];
-
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
-            description: "Beta skill description",
-            name: "beta",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
-            dependencies: ["beta", "hidden-helper"],
-            description: "Alpha skill description",
-            name: "alpha",
-          });
-          yield* writeSkillFixture(fixturePaths.sourceRoot, "hidden-skill", {
-            description: "Hidden helper skill",
-            internal: true,
-            name: "hidden-helper",
-          });
-
-          const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(
-                  bunCliTestLayer,
-                  makePromptTerminalLayer([promptInput.enter()], terminalOutput),
-                ),
-              ),
-            ),
-          );
-
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const workflows = yield* SkillWorkflows;
-
-                yield* workflows.install({
-                  global: false,
-                  requestedSkillNames: ["alpha"],
-                  source: fixturePaths.sourceRoot,
-                });
-              }),
-            ),
-          );
-
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const output: Array<string> = [];
-                const originalConsoleLog = console.log;
-
-                console.log = (...args: ReadonlyArray<unknown>) => {
-                  output.push(args.map((value) => String(value)).join(" "));
-                };
-
-                try {
-                  yield* runDotaiCli(["skills", "uninstall"]);
-                } finally {
-                  console.log = originalConsoleLog;
-                }
-
-                const rendered = output.join("\n");
-                const prompted = terminalOutput.join("");
-
-                expect(prompted).toContain("Select a skill to uninstall:");
-                expect(prompted).toContain("alpha");
-                expect(prompted).toContain("beta");
-                expect(prompted).not.toContain("hidden-helper");
-                expect(rendered).toContain("Removed skills");
-                expect(rendered).toContain("Removed:");
-                expect(rendered).toContain("- alpha");
-              }),
-            ),
-          );
-
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-            ),
-          ).toBe(false);
-          expect(
-            yield* fileSystem.exists(
-              path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-            ),
-          ).toBe(true);
         }),
     );
 
