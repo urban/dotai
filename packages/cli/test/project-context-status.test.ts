@@ -1,5 +1,7 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
+import { Registry } from "../src/registry/Registry";
+import { RegistryError } from "../src/registry/RegistryError";
 import { ProjectContextStatus } from "../src/project-context/ProjectContextStatus";
 import { ProjectContextSync } from "../src/project-context/ProjectContextSync";
 import {
@@ -107,6 +109,78 @@ layer(bunCoreLayer)("context v2 local status", (platformIt) => {
         ).pipe(Effect.flip);
         expect(failure.reason).toContain("Only context v2");
         expect(yield* fs.readFileString(manifest)).toBe('{"version":1,"skills":[]}');
+        yield* fs.remove(manifest);
+        const routing = path.join(fixture.projectRoot, "AGENTS.md");
+        const malformed = "Unmanaged text\n<!-- dotai context start -->\n";
+        yield* fs.writeFileString(routing, malformed);
+        const routingFailure = yield* withContext(
+          fixture,
+          Effect.scoped(
+            Effect.gen(function* () {
+              return yield* (yield* ProjectContextStatus).inspect({
+                invocationWorkingDirectory: fixture.projectRoot,
+              });
+            }),
+          ),
+        ).pipe(Effect.flip);
+        expect(routingFailure.reason).toContain("malformed");
+        expect(yield* fs.readFileString(routing)).toBe(malformed);
+      }),
+  );
+  platformIt.effect(
+    "reports corrupt registry authority as unavailable rather than retiring valid context",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeDotaiFixturePaths("context-status-central-invalid-");
+        yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
+          name: "alpha",
+          description: "Alpha",
+        });
+        yield* withContext(
+          fixture,
+          Effect.scoped(
+            Effect.gen(function* () {
+              const registry = yield* Registry;
+              const sync = yield* ProjectContextSync;
+              const options = { invocationWorkingDirectory: fixture.projectRoot };
+              yield* registry.register({ source: fixture.sourceRoot, names: ["alpha"] });
+              yield* (yield* sync.preflight({
+                ...options,
+                mode: "add",
+                catalog: { kind: "registry" },
+              })).apply(["alpha"]);
+              const ownership = path.join(
+                fixture.projectRoot,
+                ".agents",
+                "context",
+                "project-skills.json",
+              );
+              const before = yield* fs.readFileString(ownership);
+              const invalid = Registry.of({
+                ...registry,
+                status: () =>
+                  Effect.fail(RegistryError.make({ reason: "Unsupported central authority" })),
+              });
+              const context = yield* Layer.build(
+                Layer.fresh(ProjectContextStatus.layer).pipe(
+                  Layer.provide(Layer.succeed(Registry, invalid)),
+                ),
+              );
+              const report = yield* Effect.provideContext(
+                Effect.gen(function* () {
+                  return yield* (yield* ProjectContextStatus).inspect(options);
+                }),
+                context,
+              );
+              expect(report.sources[0]?.state).toBe("unavailable");
+              expect(report.toolboxes[0]?._tag).toBe("Current");
+              expect(report.synchronization.state).toBe("unknown");
+              expect(yield* fs.readFileString(ownership)).toBe(before);
+            }),
+          ),
+        );
       }),
   );
 });

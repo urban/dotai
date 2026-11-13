@@ -12,6 +12,10 @@ import {
 } from "./ProjectContextRegistry";
 
 type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
+type CatalogLoadResult = import("effect/Result").Result<
+  ProjectContextCatalogResult,
+  ProjectContextCatalogInvalidError
+>;
 type Scope = import("effect/Scope").Scope;
 export type ProjectContextCatalogInput =
   | { readonly kind: "registry" }
@@ -28,10 +32,32 @@ export interface ProjectContextCatalogSkill {
     ProjectContextCatalogInvalidError
   >;
 }
+const compareContextCatalogSkills = (
+  left: ProjectContextCatalogSkill,
+  right: ProjectContextCatalogSkill,
+): number =>
+  Number(left.entry.draft) - Number(right.entry.draft) ||
+  (left.category < right.category ? -1 : left.category > right.category ? 1 : 0) ||
+  (left.entry.name < right.entry.name ? -1 : left.entry.name > right.entry.name ? 1 : 0);
 export interface ProjectContextCatalogResult {
   readonly skills: ReadonlyArray<ProjectContextCatalogSkill>;
   readonly diagnostics: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
 }
+export type ProjectContextSourceObservation =
+  | {
+      readonly state: "available";
+      readonly name: string;
+      readonly entry: ProjectSkillRegistryEntry;
+    }
+  | { readonly state: "retired"; readonly name: string; readonly reason: string }
+  | { readonly state: "unavailable"; readonly name: string; readonly reason: string }
+  | { readonly state: "identity-conflict"; readonly name: string; readonly reason: string }
+  | { readonly state: "unverified"; readonly name: string; readonly reason: string };
+export const contextSourceLabel = (entry: ProjectSkillRegistryEntry): string =>
+  (entry.catalog === "registry" ? "registry · " : "direct · ") +
+  (entry.snapshot.kind === "local"
+    ? "live local · " + entry.snapshot.path
+    : (entry.catalog === "registry" ? "managed Git · " : "Git · ") + entry.snapshot.url);
 export class ProjectContextCatalogInvalidError extends Schema.TaggedError<ProjectContextCatalogInvalidError>()(
   "ProjectContextCatalogInvalidError",
   { path: Schema.String, reason: Schema.String },
@@ -45,6 +71,9 @@ export class ProjectContextCatalog extends Context.Service<
     readonly load: (
       input: ProjectContextCatalogInput,
     ) => Effect.Effect<ProjectContextCatalogResult, ProjectContextCatalogInvalidError, Scope>;
+    readonly observe: (
+      entries: ReadonlyArray<ProjectSkillRegistryEntry>,
+    ) => Effect.Effect<ReadonlyArray<ProjectContextSourceObservation>, never, Scope>;
   }
 >()("@urban/dotai/project-context/ProjectContextCatalog") {
   static readonly layer = Layer.effect(
@@ -91,8 +120,7 @@ export class ProjectContextCatalog extends Context.Service<
               entry,
               category: skill.category,
               internal: skill.internal,
-              sourceLabel:
-                skill.backing === "local" ? "registry · live local" : "registry · managed Git",
+              sourceLabel: contextSourceLabel(entry),
               capture: (parent) =>
                 registry.capture(skill.name, parent).pipe(
                   Effect.flatMap((captured) =>
@@ -121,7 +149,7 @@ export class ProjectContextCatalog extends Context.Service<
                 ),
             });
           }
-          return { skills, diagnostics };
+          return { skills: skills.toSorted(compareContextCatalogSkills), diagnostics };
         }
         const staged = yield* workspace
           .stage(input.source)
@@ -256,7 +284,7 @@ export class ProjectContextCatalog extends Context.Service<
               entry,
               category: categories.find((value) => value !== "in-progress") ?? "uncategorized",
               internal: manifest.metadata.internal,
-              sourceLabel: input.source,
+              sourceLabel: contextSourceLabel(entry),
               capture: (parent) =>
                 Effect.gen(function* () {
                   if ((yield* fs.realPath(staged.selectionPath)) !== selectionRoot)
@@ -327,13 +355,75 @@ export class ProjectContextCatalog extends Context.Service<
           names.add(skill.entry.name);
         }
         return {
-          skills: skills.toSorted((a, b) =>
-            a.entry.name < b.entry.name ? -1 : a.entry.name > b.entry.name ? 1 : 0,
-          ),
+          skills: skills.toSorted(compareContextCatalogSkills),
           diagnostics,
         };
       });
-      return ProjectContextCatalog.of({ load });
+      const observe = Effect.fnUntraced(function* (
+        entries: ReadonlyArray<ProjectSkillRegistryEntry>,
+      ) {
+        const observations: Array<ProjectContextSourceObservation> = [];
+        const loaded = new Map<string, CatalogLoadResult>();
+        for (const entry of entries) {
+          if (entry.catalog === "source" && entry.snapshot.kind === "git") {
+            observations.push({
+              state: "unverified",
+              name: entry.name,
+              reason:
+                "Direct Git source is not fetched by status. Use explicit context sync --source SOURCE to inspect an available revision; installed snapshot remains readable.",
+            });
+            continue;
+          }
+          const key =
+            entry.catalog === "source" && entry.snapshot.kind === "local"
+              ? entry.snapshot.path
+              : "registry";
+          let result = loaded.get(key);
+          if (result === undefined) {
+            result = yield* load(
+              entry.catalog === "registry" ? { kind: "registry" } : { kind: "source", source: key },
+            ).pipe(Effect.result);
+            loaded.set(key, result);
+          }
+          if (result._tag === "Failure") {
+            observations.push({
+              state: "unavailable",
+              name: entry.name,
+              reason: result.failure.reason,
+            });
+            continue;
+          }
+          const diagnostic = result.success.diagnostics.find((item) => item.name === entry.name);
+          if (diagnostic !== undefined) {
+            observations.push({
+              state: "unavailable",
+              name: entry.name,
+              reason: diagnostic.reason,
+            });
+            continue;
+          }
+          const available = result.success.skills.find((item) => item.entry.name === entry.name);
+          if (available === undefined) {
+            observations.push({
+              state: "retired",
+              name: entry.name,
+              reason:
+                "Recorded skill is absent from its catalog; installed snapshot and route remain owned.",
+            });
+          } else if (!sameOrigin(entry.snapshot, available.entry.snapshot)) {
+            observations.push({
+              state: "identity-conflict",
+              name: entry.name,
+              reason:
+                "The catalog name now belongs to a different original source; explicitly reconcile provenance before updating.",
+            });
+          } else {
+            observations.push({ state: "available", name: entry.name, entry: available.entry });
+          }
+        }
+        return observations;
+      });
+      return ProjectContextCatalog.of({ load, observe });
     }),
   );
 }

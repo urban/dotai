@@ -45,6 +45,7 @@ export interface ProjectContextStateSnapshot {
   readonly encoded: string | undefined;
   readonly routing: string;
   readonly local: ReadonlyArray<ProjectContextLocalState>;
+  readonly unmanaged: ReadonlyArray<string>;
 }
 export type ProjectContextChange =
   | {
@@ -124,7 +125,15 @@ export class ProjectContextState extends Context.Service<
               ? { version: 2, skills: [] }
               : yield* decodeProjectContextRegistry(encoded);
           const routing = (yield* readFile(target.routingPath)) ?? "";
-          const expectedRouting = yield* updateProjectContextRouting(routing, registry.skills);
+          const expectedRouting = yield* updateProjectContextRouting(routing, registry.skills).pipe(
+            Effect.mapError((error) =>
+              ProjectContextPreflightError.make({
+                operation: "validate routing",
+                path: target.routingPath,
+                reason: error.reason,
+              }),
+            ),
+          );
           if (routing !== expectedRouting)
             return yield* ProjectContextPreflightError.make({
               operation: "validate routing",
@@ -167,7 +176,13 @@ export class ProjectContextState extends Context.Service<
             );
             local.push(inspected);
           }
-          return { target, identity, containers, registry, encoded, routing, local };
+          const skillsDirectory = yield* evidence.optional(target.skillsPath);
+          const unmanaged = Option.isNone(skillsDirectory)
+            ? []
+            : (yield* fs.readDirectory(target.skillsPath))
+                .filter((name) => !registry.skills.some((entry) => entry.name === name))
+                .toSorted();
+          return { target, identity, containers, registry, encoded, routing, local, unmanaged };
         },
         Effect.mapError((error) =>
           error._tag === "ProjectContextPreflightError"

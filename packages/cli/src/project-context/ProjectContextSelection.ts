@@ -4,6 +4,7 @@ import * as Terminal from "effect/Terminal";
 import { Context, Effect, Layer } from "effect";
 import { Prompt } from "effect/unstable/cli";
 
+import { renderProjectContextVersion } from "../cli/ProjectContextOutput";
 import { makeProvidePromptEnvironment } from "../cli/PromptEnvironment";
 
 type PreparedProjectContextSync = import("./ProjectContextSync").PreparedProjectContextSync;
@@ -11,7 +12,15 @@ type PreparedProjectContextSync = import("./ProjectContextSync").PreparedProject
 const selectionTitle = (skill: PreparedProjectContextSync["currentSkills"][number]): string => {
   const labels = [skill.category, ...(skill.draft ? ["draft"] : []), skill.sourceLabel];
 
-  return `${skill.name} [${labels.join(", ")}]`;
+  const versions =
+    skill.comparison.kind === "update"
+      ? "current " +
+        renderProjectContextVersion(skill.comparison.current) +
+        " -> available " +
+        renderProjectContextVersion(skill.snapshot)
+      : (skill.comparison.kind === "remove" ? "installed " : "available ") +
+        renderProjectContextVersion(skill.snapshot);
+  return skill.name + " [" + labels.join(", ") + "]\n" + versions;
 };
 
 export class ProjectContextSelection extends Context.Service<

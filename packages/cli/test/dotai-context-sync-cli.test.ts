@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { expect, layer } from "@effect/vitest";
 import { runDotaiCli } from "../src/cli/commands/root";
+import { ProjectContextSync } from "../src/project-context/ProjectContextSync";
 import { Registry } from "../src/registry/Registry";
 import {
   bunCliTestLayer,
@@ -137,5 +138,86 @@ layer(bunCoreLayer)("dotai context add CLI", (platformIt) => {
       expect(result.output).toContain("No changes");
       expect(result.terminal).not.toContain("Select project skills");
     }),
+  );
+  platformIt.effect(
+    "sync shows current and available versions, preserves skipped updates, and remove needs no catalog",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeDotaiFixturePaths("context-cli-maintenance-");
+        for (const name of ["alpha", "beta"])
+          yield* writeSkillFixture(fixture.sourceRoot, name, {
+            name,
+            description: name + " complete description",
+          });
+        const runtime = ManagedRuntime.make(makeDotaiTestLayer(fixture));
+        yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.scoped(
+              Effect.gen(function* () {
+                yield* (yield* Registry).register({
+                  source: fixture.sourceRoot,
+                  names: ["alpha", "beta"],
+                });
+                yield* (yield* (yield* ProjectContextSync).preflight({
+                  invocationWorkingDirectory: fixture.projectRoot,
+                  mode: "add",
+                  catalog: { kind: "registry" },
+                })).apply(["alpha", "beta"]);
+              }),
+            ),
+          ),
+        ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+        for (const name of ["alpha", "beta"])
+          yield* fs.writeFileString(path.join(fixture.sourceRoot, name, "resource"), name + " new");
+        const installed = path.join(fixture.projectRoot, ".agents", "context", "project-skills");
+        const empty = yield* run(fixture, ["context", "sync", "--registry"], [promptInput.enter()]);
+        expect(empty.output).toContain("No changes");
+        expect(yield* fs.exists(path.join(installed, "alpha", "resource"))).toBe(false);
+        const updated = yield* run(
+          fixture,
+          ["context", "sync", "--registry"],
+          [
+            promptInput.down(),
+            promptInput.down(),
+            promptInput.space(),
+            promptInput.enter(),
+            promptInput.yes(),
+          ],
+        );
+        expect(updated.terminal).toContain("current sha256:");
+        expect(updated.terminal).toContain("available sha256:");
+        expect(updated.terminal).toContain(fixture.sourceRoot);
+        expect(updated.terminal).toContain("alpha complete description");
+        expect(updated.output).toContain("Skills to update:\n- alpha");
+        expect(yield* fs.readFileString(path.join(installed, "alpha", "resource"))).toBe(
+          "alpha new",
+        );
+        expect(yield* fs.exists(path.join(installed, "beta", "resource"))).toBe(false);
+        const skipped = yield* run(
+          fixture,
+          ["context", "sync", "--registry"],
+          [promptInput.down(), promptInput.down()],
+        );
+        expect(skipped.output).toContain("cancelled");
+        expect(skipped.terminal).toContain("beta complete description");
+        expect(skipped.terminal).not.toContain("alpha complete description");
+        yield* fs.remove(fixture.sourceRoot, { recursive: true });
+        const removed = yield* run(
+          fixture,
+          ["context", "remove"],
+          [
+            promptInput.down(),
+            promptInput.down(),
+            promptInput.space(),
+            promptInput.enter(),
+            promptInput.yes(),
+          ],
+        );
+        expect(removed.output).toContain("Skills to remove:\n- alpha");
+        expect(yield* fs.exists(path.join(installed, "alpha"))).toBe(false);
+        expect(yield* fs.exists(path.join(installed, "beta"))).toBe(true);
+      }),
   );
 });

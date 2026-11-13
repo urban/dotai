@@ -25,6 +25,41 @@ class ProjectContextCliReportedError extends Schema.TaggedError<ProjectContextCl
   override readonly [Runtime.errorReported] = false;
 }
 
+type PreparedProjectContextSync =
+  import("../../project-context/ProjectContextSync").PreparedProjectContextSync;
+type Scope = import("effect/Scope").Scope;
+const runContextWorkflow = (
+  prepare: Effect.Effect<PreparedProjectContextSync, ProjectContextPreflightError, Scope>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const prepared = yield* prepare;
+      const selection = yield* ProjectContextSelection;
+      if (prepared.currentSkills.length === 0) {
+        for (const diagnostic of prepared.diagnostics)
+          yield* Console.log("Blocked/unavailable: " + diagnostic.name + ": " + diagnostic.reason);
+        return yield* Console.log(renderProjectContextNoop(prepared.target));
+      }
+      const names = yield* selection.chooseDesiredSkills(prepared);
+      const preview = yield* prepared.preview(names);
+      yield* Console.log(renderProjectContextPreview({ prepared, preview }));
+      if (preview.noOp) return yield* Console.log(renderProjectContextNoop(prepared.target));
+      const confirmed = yield* selection.confirmSynchronization({
+        deletionCount: preview.plan.steps.filter((step) => step._tag === "Delete").length,
+        desiredSetIsEmpty: names.length === 0,
+      });
+      if (!confirmed) return yield* Console.log(renderProjectContextDeclined(prepared.target));
+      return yield* Console.log(renderProjectContextReceipt(yield* prepared.apply(names)));
+    }),
+  ).pipe(
+    Effect.catchTag("QuitError", () => Console.log(renderProjectContextCancelled())),
+    Effect.catch((error) =>
+      Console.error(renderProjectContextError(error)).pipe(
+        Effect.andThen(Effect.fail(ProjectContextCliReportedError.make())),
+      ),
+    ),
+  );
+
 const membershipCommand = (mode: "add" | "sync") =>
   Command.make(
     mode,
@@ -34,20 +69,17 @@ const membershipCommand = (mode: "add" | "sync") =>
       target: Argument.string("target").pipe(Argument.optional),
     },
     Effect.fnUntraced(function* (input) {
-      const runtimeDirectories = yield* RuntimeDirectories;
+      const directories = yield* (yield* RuntimeDirectories).getDirectories;
       const sync = yield* ProjectContextSync;
-      const selection = yield* ProjectContextSelection;
-
-      const workflow = Effect.scoped(
+      yield* runContextWorkflow(
         Effect.gen(function* () {
-          const directories = yield* runtimeDirectories.getDirectories;
           if (input.registry === Option.isSome(input.source))
             return yield* ProjectContextPreflightError.make({
               operation: "select catalog",
               path: "catalog",
               reason: "Exactly one of --registry and --source SOURCE is required.",
             });
-          const prepared = yield* sync.preflight({
+          return yield* sync.preflight({
             invocationWorkingDirectory: directories.currentWorkingDirectory,
             mode,
             catalog: Option.isSome(input.source)
@@ -55,42 +87,7 @@ const membershipCommand = (mode: "add" | "sync") =>
               : { kind: "registry" },
             ...(Option.isNone(input.target) ? {} : { requestedTarget: input.target.value }),
           });
-          if (prepared.currentSkills.length === 0) {
-            for (const diagnostic of prepared.diagnostics)
-              yield* Console.log(`Blocked/unavailable: ${diagnostic.name}: ${diagnostic.reason}`);
-            return yield* Console.log(renderProjectContextNoop(prepared.target));
-          }
-          const desiredSkillNames = yield* selection.chooseDesiredSkills(prepared);
-          const preview = yield* prepared.preview(desiredSkillNames);
-
-          yield* Console.log(renderProjectContextPreview({ prepared, preview }));
-
-          if (preview.noOp) {
-            return yield* Console.log(renderProjectContextNoop(prepared.target));
-          }
-
-          const deletionCount = preview.plan.steps.filter((step) => step._tag === "Delete").length;
-          const confirmed = yield* selection.confirmSynchronization({
-            deletionCount,
-            desiredSetIsEmpty: desiredSkillNames.length === 0,
-          });
-
-          if (!confirmed) {
-            return yield* Console.log(renderProjectContextDeclined(prepared.target));
-          }
-
-          const receipt = yield* prepared.apply(desiredSkillNames);
-          return yield* Console.log(renderProjectContextReceipt(receipt));
         }),
-      );
-
-      yield* workflow.pipe(
-        Effect.catchTag("QuitError", () => Console.log(renderProjectContextCancelled())),
-        Effect.catch((error) =>
-          Console.error(renderProjectContextError(error)).pipe(
-            Effect.andThen(Effect.fail(ProjectContextCliReportedError.make())),
-          ),
-        ),
       );
     }),
   ).pipe(
@@ -100,6 +97,28 @@ const membershipCommand = (mode: "add" | "sync") =>
         : "Update only selected stale project context after preview and confirmation",
     ),
   );
+
+const removeCommand = Command.make(
+  "remove",
+  {
+    target: Argument.string("target").pipe(Argument.optional),
+  },
+  Effect.fnUntraced(function* (input) {
+    const directories = yield* (yield* RuntimeDirectories).getDirectories;
+    const sync = yield* ProjectContextSync;
+    yield* runContextWorkflow(
+      sync.preflight({
+        invocationWorkingDirectory: directories.currentWorkingDirectory,
+        mode: "remove",
+        ...(Option.isNone(input.target) ? {} : { requestedTarget: input.target.value }),
+      }),
+    );
+  }),
+).pipe(
+  Command.withDescription(
+    "Remove only selected owned project context after preview and confirmation",
+  ),
+);
 
 const statusCommand = Command.make(
   "status",
@@ -129,5 +148,10 @@ const statusCommand = Command.make(
 
 export const commandContext = Command.make("context").pipe(
   Command.withDescription("Manage tracked project context"),
-  Command.withSubcommands([membershipCommand("add"), membershipCommand("sync"), statusCommand]),
+  Command.withSubcommands([
+    membershipCommand("add"),
+    membershipCommand("sync"),
+    removeCommand,
+    statusCommand,
+  ]),
 );

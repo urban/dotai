@@ -15,6 +15,9 @@ type ProjectContextCliError =
   | import("../project-context/ProjectContextSync").ProjectContextDesiredSetInvalidError
   | import("../project-context/ProjectContextSync").ProjectContextPreflightError
   | import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
+type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
+export const renderProjectContextVersion = (snapshot: SkillSnapshot): string =>
+  (snapshot.kind === "git" ? snapshot.commit + "; " : "") + "sha256:" + snapshot.digest.sha256;
 const renderNames = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
   names.length === 0 ? ["- (none)"] : names.map((name) => `- ${name}`);
 const renderPlanSections = (plan: ProjectContextPlan): ReadonlyArray<string> => [
@@ -39,7 +42,7 @@ export const renderProjectContextPreview = (input: {
   [
     "Project context preview",
     `Target: ${input.prepared.target.rootPath}`,
-    `Catalog: ${input.prepared.source.kind === "registry" ? "registered skills" : input.prepared.source.source}`,
+    `Catalog: ${input.prepared.source.kind === "registry" ? "registered skills" : input.prepared.source.kind === "source" ? input.prepared.source.source : "owned project context"}`,
     ...renderPlanSections(input.preview.plan),
     ...input.prepared.diagnostics.map(
       (diagnostic) => `Blocked/unavailable: ${diagnostic.name}: ${diagnostic.reason}`,
@@ -67,13 +70,40 @@ export const renderProjectContextError = (error: ProjectContextCliError): string
 export const renderProjectContextStatus = (report: ProjectContextStatusReport): string =>
   [
     "Project context status",
-    `Target: ${report.target.rootPath}`,
-    `Manifest: ${report.registry._tag === "Empty" ? "empty" : "valid v2"}`,
+    "Target: " + report.target.rootPath,
+    "Manifest: " + (report.registry._tag === "Empty" ? "empty" : "valid v2"),
     "Local toolboxes:",
     ...report.toolboxes.map(
       (toolbox) =>
-        `- ${toolbox.name}: ${toolbox._tag.toLowerCase()}${toolbox._tag === "Invalid" ? ` (${toolbox.reason})` : ""}`,
+        "- " +
+        toolbox.name +
+        ": " +
+        toolbox._tag.toLowerCase() +
+        (toolbox._tag === "Invalid" ? " (" + toolbox.reason + ")" : ""),
     ),
+    "Recorded sources:",
+    ...report.sources.flatMap((source) => [
+      "- " + source.name + ": " + source.state + " (" + source.sourceLabel + ")",
+      "  Installed: " + renderProjectContextVersion(source.snapshot),
+      ...("available" in source
+        ? ["  Available: " + renderProjectContextVersion(source.available)]
+        : ["  " + source.reason]),
+    ]),
+    "Unmanaged context paths:",
+    ...renderNames(report.conflicts),
+    ...(report.git.state === "repository"
+      ? [
+          "Ignored managed paths (advisory):",
+          ...renderNames(report.git.ignoredPaths),
+          "Managed paths not tracked by Git (advisory):",
+          ...renderNames(report.git.untrackedPaths),
+        ]
+      : ["Git tracking advisory: unavailable for this target."]),
+    "Synchronization: " +
+      report.synchronization.state +
+      (report.synchronization.state === "unknown"
+        ? " (" + report.synchronization.reason + ")"
+        : ""),
   ].join("\n");
 export const renderProjectContextStatusError = (
   error:

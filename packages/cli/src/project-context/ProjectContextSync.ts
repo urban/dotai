@@ -2,7 +2,7 @@ import { Context, Effect, FileSystem, Layer } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
 import { sameOrigin } from "../source/SkillSnapshot";
-import { ProjectContextCatalog } from "./ProjectContextCatalog";
+import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog";
 import {
   ProjectContextApplicationError,
   ProjectContextDesiredSetInvalidError,
@@ -21,10 +21,16 @@ type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkill
 type ProjectContextRegistry = import("./ProjectContextRegistry").ProjectContextRegistry;
 type ProjectContextPlan = import("./ProjectContextPlan").ProjectContextPlan;
 type ProjectContextTarget = import("./ProjectContextTarget").ProjectContextTarget;
+type Scope = import("effect/Scope").Scope;
+type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
 type ProjectContextChange = import("./ProjectContextState").ProjectContextChange;
 export interface ProjectContextSelectableSkill extends ProjectSkillRegistryEntry {
   readonly category: string;
   readonly sourceLabel: string;
+  readonly comparison:
+    | { readonly kind: "new" }
+    | { readonly kind: "update"; readonly current: SkillSnapshot }
+    | { readonly kind: "remove" };
 }
 export interface ProjectContextApplyReceipt {
   readonly plan: ProjectContextPlan;
@@ -35,8 +41,7 @@ export interface ProjectContextSyncPreview {
   readonly noOp: boolean;
   readonly plan: ProjectContextPlan;
 }
-export interface PreparedProjectContextSync {
-  readonly mode: "add" | "sync";
+interface PreparedContextOperation {
   readonly apply: (
     names: ReadonlyArray<string>,
   ) => Effect.Effect<
@@ -52,25 +57,26 @@ export interface PreparedProjectContextSync {
     names: ReadonlyArray<string>,
   ) => Effect.Effect<ProjectContextSyncPreview, ProjectContextDesiredSetInvalidError>;
   readonly registry: ProjectContextRegistry;
-  readonly source: ProjectContextCatalogInput;
   readonly target: ProjectContextTarget;
 }
-export interface ProjectContextPreflightOptions {
+export type PreparedProjectContextSync = PreparedContextOperation &
+  (
+    | { readonly mode: "add" | "sync"; readonly source: ProjectContextCatalogInput }
+    | { readonly mode: "remove"; readonly source: { readonly kind: "installed" } }
+  );
+export type ProjectContextPreflightOptions = {
   readonly invocationWorkingDirectory: string;
   readonly requestedTarget?: string;
-  readonly catalog: ProjectContextCatalogInput;
-  readonly mode: "add" | "sync";
-}
+} & (
+  | { readonly mode: "add" | "sync"; readonly catalog: ProjectContextCatalogInput }
+  | { readonly mode: "remove" }
+);
 export class ProjectContextSync extends Context.Service<
   ProjectContextSync,
   {
     readonly preflight: (
       options: ProjectContextPreflightOptions,
-    ) => Effect.Effect<
-      PreparedProjectContextSync,
-      ProjectContextPreflightError,
-      import("effect/Scope").Scope
-    >;
+    ) => Effect.Effect<PreparedProjectContextSync, ProjectContextPreflightError, Scope>;
   }
 >()("@urban/dotai/project-context/ProjectContextSync") {
   static readonly layer = Layer.effect(
@@ -81,19 +87,39 @@ export class ProjectContextSync extends Context.Service<
       const writes = yield* SafeWrites;
       const state = yield* ProjectContextState;
       const catalog = yield* ProjectContextCatalog;
-      const preflight = Effect.fnUntraced(function* (options: ProjectContextPreflightOptions) {
+      const preflight = Effect.fnUntraced(function* (
+        options: ProjectContextPreflightOptions,
+      ): Effect.fn.Return<PreparedProjectContextSync, ProjectContextPreflightError, Scope> {
         const before = yield* state.read(options);
-        const loaded = yield* catalog.load(options.catalog).pipe(
-          Effect.mapError((error) =>
-            ProjectContextPreflightError.make({
-              operation: "inspect catalog",
-              path: error.path,
-              reason: error.reason,
-            }),
-          ),
-        );
+        const loaded =
+          options.mode === "remove"
+            ? { skills: [], diagnostics: [] }
+            : yield* catalog.load(options.catalog).pipe(
+                Effect.mapError((error) =>
+                  ProjectContextPreflightError.make({
+                    operation: "inspect catalog",
+                    path: error.path,
+                    reason: error.reason,
+                  }),
+                ),
+              );
         const candidates: Array<ProjectContextCatalogSkill> = [];
-        const diagnostics = [...loaded.diagnostics];
+        const diagnostics: Array<{ readonly name: string; readonly reason: string }> = [
+          ...loaded.diagnostics,
+        ];
+        if (options.mode !== "add")
+          for (const local of before.local) {
+            if (local.state !== "current")
+              diagnostics.push({
+                name: local.entry.name,
+                reason:
+                  "Owned local toolbox is " +
+                  local.state +
+                  "; preserve edits and resolve ownership before " +
+                  options.mode +
+                  ".",
+              });
+          }
         for (const available of loaded.skills) {
           const owned = before.registry.skills.find((entry) => entry.name === available.entry.name);
           if (options.mode === "add") {
@@ -110,13 +136,7 @@ export class ProjectContextSync extends Context.Service<
             continue;
           }
           const local = before.local.find((value) => value.entry.name === owned.name);
-          if (local?.state !== "current") {
-            diagnostics.push({
-              name: owned.name,
-              reason: `Owned local toolbox is ${local?.state ?? "unavailable"}; preserve edits and resolve ownership before updating.`,
-            });
-            continue;
-          }
+          if (local?.state !== "current") continue;
           if (contextEntryNeedsUpdate(owned, available.entry)) candidates.push(available);
         }
         if (options.mode === "sync")
@@ -130,7 +150,15 @@ export class ProjectContextSync extends Context.Service<
                 reason:
                   "Recorded source is retired or unavailable in this catalog; installed context is preserved.",
               });
-        const availableNames = new Set(candidates.map((skill) => skill.entry.name));
+        const removable =
+          options.mode === "remove"
+            ? before.local.flatMap((local) => (local.state === "current" ? [local.entry] : []))
+            : [];
+        const availableNames = new Set(
+          options.mode === "remove"
+            ? removable.map((entry) => entry.name)
+            : candidates.map((skill) => skill.entry.name),
+        );
         const plan = (names: ReadonlyArray<string>) =>
           Effect.gen(function* () {
             const invalid = names.find(
@@ -157,11 +185,16 @@ export class ProjectContextSync extends Context.Service<
           );
         const apply = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
           const selectedPlan = yield* plan(names);
-          const selected = selectedPlan.steps.filter(
-            (step) => step._tag === "Add" || step._tag === "Replace",
-          );
+          const selected = selectedPlan.steps.filter((step) => step._tag !== "Noop");
           if (selected.length === 0)
             return { plan: selectedPlan, registry: before.registry, target: before.target };
+          if (options.mode === "remove") {
+            const changes: ReadonlyArray<ProjectContextChange> = selected.flatMap((step) =>
+              step._tag === "Delete" ? [{ kind: "remove", entry: step.skill }] : [],
+            );
+            const registry = yield* state.apply(before, changes);
+            return { plan: selectedPlan, registry, target: before.target };
+          }
           const parent = yield* fs
             .makeTempDirectory({ directory: before.target.rootPath, prefix: ".dotai-context-" })
             .pipe(
@@ -188,6 +221,7 @@ export class ProjectContextSync extends Context.Service<
           let publicationVerified = false;
           return yield* Effect.gen(function* () {
             for (const step of selected) {
+              if (step._tag === "Delete") continue;
               const available = candidates.find((skill) => skill.entry.name === step.skill.name);
               if (available === undefined)
                 return yield* ProjectContextApplicationError.make({
@@ -237,21 +271,39 @@ export class ProjectContextSync extends Context.Service<
             ),
           );
         });
-        return {
-          mode: options.mode,
+        const prepared = {
           apply,
-          currentSkills: candidates.map((skill) => ({
-            ...skill.entry,
-            category: skill.category,
-            sourceLabel: skill.sourceLabel,
-          })),
+          currentSkills:
+            options.mode === "remove"
+              ? removable.map((entry): ProjectContextSelectableSkill => ({
+                  ...entry,
+                  category: "owned",
+                  sourceLabel: contextSourceLabel(entry),
+                  comparison: { kind: "remove" },
+                }))
+              : candidates.map((skill): ProjectContextSelectableSkill => {
+                  const previous = before.registry.skills.find(
+                    (entry) => entry.name === skill.entry.name,
+                  );
+                  return {
+                    ...skill.entry,
+                    category: skill.category,
+                    sourceLabel: skill.sourceLabel,
+                    comparison:
+                      previous === undefined
+                        ? { kind: "new" }
+                        : { kind: "update", current: previous.snapshot },
+                  };
+                }),
           diagnostics,
           plan,
           preview,
           registry: before.registry,
-          source: options.catalog,
           target: before.target,
         };
+        return options.mode === "remove"
+          ? { ...prepared, mode: "remove", source: { kind: "installed" } }
+          : { ...prepared, mode: options.mode, source: options.catalog };
       });
       return ProjectContextSync.of({ preflight });
     }),
