@@ -73,9 +73,24 @@ const membershipCommand = (mode: "add" | "sync") =>
   Command.make(
     mode,
     {
-      source: Flag.string("source").pipe(Flag.optional),
-      registry: Flag.boolean("registry").pipe(Flag.withDefault(false)),
-      target: Argument.string("target").pipe(Argument.optional),
+      source: Flag.string("source").pipe(
+        Flag.optional,
+        Flag.withDescription(
+          "Explicit local/Git catalog; exactly one of --source and --registry is required",
+        ),
+      ),
+      registry: Flag.boolean("registry").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription(
+          "Use current registered content without fetching originals; conflicts with --source",
+        ),
+      ),
+      target: Argument.string("target").pipe(
+        Argument.optional,
+        Argument.withDescription(
+          "Existing project directory; defaults to the invocation directory",
+        ),
+      ),
     },
     Effect.fnUntraced(function* (input) {
       if (input.registry === Option.isSome(input.source))
@@ -96,17 +111,25 @@ const membershipCommand = (mode: "add" | "sync") =>
       );
     }),
   ).pipe(
+    Command.withShortDescription(
+      mode === "add"
+        ? "Add new copied context after preview/confirmation"
+        : "Update selected stale context; preserve skipped entries",
+    ),
     Command.withDescription(
       mode === "add"
-        ? "Add selected new project context after preview and confirmation"
-        : "Update only selected stale project context after preview and confirmation",
+        ? "Add selected new copied toolboxes and AGENTS.md routes after preview/confirmation. Existing memberships are preserved; adding does not refresh them. Use an explicit catalog and an interactive terminal."
+        : "Update only selected already-added stale context after preview/confirmation. Skipped copies, routes, and provenance stay unchanged and remain eligible later; sync never adds or removes membership. Use an explicit catalog and an interactive terminal.",
     ),
   );
 
 const removeCommand = Command.make(
   "remove",
   {
-    target: Argument.string("target").pipe(Argument.optional),
+    target: Argument.string("target").pipe(
+      Argument.optional,
+      Argument.withDescription("Existing project directory; defaults to the invocation directory"),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     const directories = yield* (yield* RuntimeDirectories).getDirectories;
@@ -120,15 +143,19 @@ const removeCommand = Command.make(
     );
   }),
 ).pipe(
+  Command.withShortDescription("Remove selected owned context without a catalog"),
   Command.withDescription(
-    "Remove only selected owned project context after preview and confirmation",
+    "Remove only explicitly selected owned context and routes after preview/confirmation. No catalog is needed; local edit and ownership checks still apply. Empty selection or cancellation leaves context unchanged.",
   ),
 );
 
 const statusCommand = Command.make(
   "status",
   {
-    target: Argument.string("target").pipe(Argument.optional),
+    target: Argument.string("target").pipe(
+      Argument.optional,
+      Argument.withDescription("Existing project directory; defaults to the invocation directory"),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     const runtimeDirectories = yield* RuntimeDirectories;
@@ -149,10 +176,18 @@ const statusCommand = Command.make(
       ),
     );
   }),
-).pipe(Command.withDescription("Report tracked project-context health without mutation"));
+).pipe(
+  Command.withShortDescription("Report local and source context health without fetching"),
+  Command.withDescription(
+    "Report local snapshot/routing health separately from source updates, retirement, and identity conflicts, plus Git advisories. Never fetches or writes; direct Git source provenance remains unverified.",
+  ),
+);
 
 export const commandContext = Command.make("context").pipe(
-  Command.withDescription("Manage tracked project context"),
+  Command.withShortDescription("Manage copied, tracked project context"),
+  Command.withDescription(
+    "Manage copied, tracked project context independently of ordinary activations. Mutations use unchecked selection, preview, and confirmation. Only v2 manifests are supported: preserve edits/backups and manually recreate old or corrupt context; no converter is provided.",
+  ),
   Command.withSubcommands([
     membershipCommand("add"),
     membershipCommand("sync"),

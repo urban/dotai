@@ -8,8 +8,13 @@ import { InteractiveInput, makeProvidePromptEnvironment } from "../PromptEnviron
 const discover = Command.make(
   "discover",
   {
-    source: Argument.string("source"),
-    all: Flag.boolean("all").pipe(Flag.withDefault(false)),
+    source: Argument.string("source").pipe(
+      Argument.withDescription("Local path or supported Git source to inspect"),
+    ),
+    all: Flag.boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Include internal source skills"),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     const registry = yield* Registry;
@@ -26,16 +31,34 @@ const discover = Command.make(
             .join("\n"),
     );
   }),
-);
+).pipe(Command.withDescription("Inspect a source without registering or activating skills"));
 
 const register = Command.make(
   "register",
   {
-    source: Argument.string("source"),
-    names: Argument.string("source-name").pipe(Argument.variadic()),
-    all: Flag.boolean("all").pipe(Flag.withDefault(false)),
-    rename: Flag.string("rename").pipe(Flag.atLeast(0)),
-    nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+    source: Argument.string("source").pipe(
+      Argument.withDescription("Local path for live references, or Git source for managed content"),
+    ),
+    names: Argument.string("source-name").pipe(
+      Argument.variadic(),
+      Argument.withDescription("Exact source-local names; omit for an unchecked picker"),
+    ),
+    all: Flag.boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Select all eligible visible source skills; excludes internal skills and conflicts with names",
+      ),
+    ),
+    rename: Flag.string("rename").pipe(
+      Flag.atLeast(0),
+      Flag.withDescription(
+        "Repeat SOURCE_NAME=NAME for selected managed Git skills only; never changes upstream",
+      ),
+    ),
+    nonInteractive: Flag.boolean("non-interactive").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     const registry = yield* Registry;
@@ -95,11 +118,32 @@ const register = Command.make(
         : outcomes.map((result) => `${result.name}: ${result.status}`).join("\n"),
     );
   }),
+).pipe(
+  Command.withShortDescription("Register selected independent toolboxes without activation"),
+  Command.withDescription(
+    "Register selected independent toolboxes for this user, outside agent discovery. Local sources stay live and must remain available; Git content is managed. Registration activates nothing and repeated registration does not refresh content.",
+  ),
+  Command.withExamples([
+    {
+      command: "dotai registry register ./skills-source alpha beta",
+      description: "Register live local skills without activating them",
+    },
+    {
+      command:
+        "dotai registry register github:example/skills#main alpha --rename alpha=example-alpha",
+      description: "Adapt a managed Git name while preserving its source identity",
+    },
+  ]),
 );
 
 const list = Command.make(
   "list",
-  { all: Flag.boolean("all").pipe(Flag.withDefault(false)) },
+  {
+    all: Flag.boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Include internal registrations"),
+    ),
+  },
   Effect.fnUntraced(function* (input) {
     const entries = yield* (yield* RegistryMaintenance).list();
     const visible = entries.filter(
@@ -119,6 +163,11 @@ const list = Command.make(
             .join("\n"),
     );
   }),
+).pipe(
+  Command.withShortDescription("Report registered content, availability, and known usage"),
+  Command.withDescription(
+    "Report backing, current versus observed content, source availability, managed integrity, and known target usage without fetching. Live observations are not content pins.",
+  ),
 );
 
 const selectRegisteredNames = Effect.fnUntraced(function* (
@@ -168,15 +217,33 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
   );
 });
 const selectionOptions = {
-  names: Argument.string("name").pipe(Argument.variadic()),
-  all: Flag.boolean("all").pipe(Flag.withDefault(false)),
-  nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+  names: Argument.string("name").pipe(
+    Argument.variadic(),
+    Argument.withDescription(
+      "Exact registered names, including internal names; omit for an unchecked picker",
+    ),
+  ),
+  all: Flag.boolean("all").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription(
+      "Select eligible visible registrations; excludes internal skills and conflicts with names",
+    ),
+  ),
+  nonInteractive: Flag.boolean("non-interactive").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
+  ),
 };
 const update = Command.make(
   "update",
   {
     ...selectionOptions,
-    discardLocalChanges: Flag.boolean("discard-local-changes").pipe(Flag.withDefault(false)),
+    discardLocalChanges: Flag.boolean("discard-local-changes").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Replace edited managed Git content after source validation; explicit Git names only, no --all or live local entries. Back up edits first",
+      ),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     if (input.discardLocalChanges && (input.all || input.names.length === 0))
@@ -200,6 +267,11 @@ const update = Command.make(
             .join("\n"),
     );
   }),
+).pipe(
+  Command.withShortDescription("Advance selected managed Git content or observe live sources"),
+  Command.withDescription(
+    "Fetch selected managed Git registrations or validate/observe live local sources. Linked projects see published content; target copies and context snapshots stay unchanged. Local edits already reach links without this command.",
+  ),
 );
 const unregister = Command.make(
   "unregister",
@@ -218,7 +290,16 @@ const unregister = Command.make(
             .join("\n"),
     );
   }),
+).pipe(
+  Command.withShortDescription("Remove registrations after ownership and known-link checks"),
+  Command.withDescription(
+    "Remove selected registrations after ownership and known-link checks. Active or uncertain ordinary links block removal; copies and context snapshots survive. Original local sources are never deleted. Checks cover recorded consumers, not arbitrary manual links or every filesystem.",
+  ),
 );
 export const commandRegistry = Command.make("registry").pipe(
+  Command.withShortDescription("Manage the shared per-user skills catalog"),
+  Command.withDescription(
+    "Manage one per-user catalog outside agent discovery. Registration, ordinary activation, and tracked context are separate. Supported on macOS/Linux local disks; interrupted writes require scoped manual recovery.",
+  ),
   Command.withSubcommands([discover, register, list, update, unregister]),
 );

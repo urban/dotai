@@ -4,25 +4,25 @@ import styles from "./WorkflowSection.module.css";
 const workflow = [
   {
     number: "01",
-    title: "Point to a source",
-    body: "Use a local directory, file URL, GitHub or GitLab shorthand, SSH source, or Git URL.",
+    title: "Register independent skills",
+    body: "Use a live local development source or managed Git content. Registration alone activates nothing.",
   },
   {
     number: "02",
     title: "Choose deliberately",
-    body: "Select skills interactively, or name exactly what should be installed from the command line.",
+    body: "Link registered names in chosen projects, or take independent copies with --copy. Each target owns its selection.",
   },
   {
     number: "03",
-    title: "Record provenance",
-    body: "dotai stores source and dependency information in its lock file so later updates know where to look.",
+    title: "Advance explicitly",
+    body: "Local edits reach linked projects immediately. Registry updates, copy refreshes, and context sync remain separate actions.",
   },
   {
     number: "04",
     title: "Review change",
-    body: "Project-context synchronization previews additions, replacements, retained items, and deletions before writing.",
+    body: "Context additions, selected stale updates, and explicit removals each require preview and confirmation. Skipping an update preserves it.",
   },
-] as const;
+];
 
 export const WorkflowSection = () => (
   <section className={styles["section"]} id="workflow" aria-labelledby="workflow-title">

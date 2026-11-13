@@ -9,8 +9,8 @@ export const SafetySection = () => (
         <strong>.agents/context/</strong>
       </div>
       <div className={`${styles["pathCard"]} ${styles["topCard"]}`}>
-        <span>provenance</span>
-        <strong>dotai-lock.json</strong>
+        <span>copied toolboxes</span>
+        <strong>project-skills/</strong>
       </div>
       <div className={`${styles["pathCard"]} ${styles["bottomCard"]}`}>
         <span>routing</span>
@@ -23,13 +23,14 @@ export const SafetySection = () => (
       <p className={shared["eyebrow"]}>Reviewable by design</p>
       <h2 id="safety-title">Project context stays visible in Git.</h2>
       <p>
-        Synchronization owns only its marked routing section, registry, and managed toolbox
-        directories. Unrelated files and ordinary skill installations remain outside that boundary.
+        Context owns its marked routing section, ownership manifest, and copied toolboxes. Ordinary
+        activations have a separate lifecycle; unrelated files stay outside context ownership.
       </p>
       <ul>
         <li>Preview planned changes before confirmation</li>
         <li>Decline or quit without writing</li>
-        <li>Inspect source availability and local drift with status</li>
+        <li>Skip updates without removing installed guidance</li>
+        <li>Inspect source availability and local drift without fetching</li>
       </ul>
     </div>
   </section>

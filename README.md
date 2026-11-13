@@ -1,26 +1,18 @@
 # dotai
 
-`dotai` is a CLI for agent skill and project-context management. It helps you install reusable skills for an agent provider and synchronize a complete, Git-tracked set of skills that guide work in a project.
+`dotai` registers reusable skills once, activates them selectively in projects, and maintains copied, Git-tracked project context.
 
 This repository is a Bun workspace with two packages:
 
 - [`packages/cli`](./packages/cli) contains the published `@urban/dotai` package and `dotai` executable.
 - [`packages/website`](./packages/website) contains the public marketing website.
 
-It can discover skills from local directories or git-backed sources, install them into local or global `.agents/skills` directories, record provenance in a lock file, and later update or uninstall what was installed.
-
-It can also synchronize selected skill toolboxes into `.agents/context/project-skills/`, record their ownership in `.agents/context/project-skills.json`, and maintain their routes in the target project's root `AGENTS.md`.
-
 ## What it does
 
-- discovers skills from a source repo or directory
-- installs selected skills plus dependency skills
-- hides `internal` helper skills from normal operator prompts
-- records install provenance in `dotai-lock.json`
-- updates installed skills from their recorded sources
-- supports local installs and `--global` installs
-- synchronizes complete desired sets of tracked project skills
-- reports project-context source, ownership, routing, and local drift without mutation
+- `registry` discovers and registers independent toolboxes in one per-user catalog outside agent discovery.
+- `skills` activates registered names as live links or independent copies under `.agents/skills/`, locally or with explicit `--global` activation.
+- `context` adds copied project guidance, updates selected stale entries, and removes explicitly selected memberships while maintaining root `AGENTS.md` routes.
+- Status commands report source availability, ownership, and local drift. Reference repository management remains a separate `repos` workflow.
 
 ## Skill format
 
@@ -31,13 +23,13 @@ Each skill is a directory containing a `SKILL.md` file with YAML frontmatter:
 name: alpha
 description: Example skill
 metadata:
-  dependencies:
-    - helper
   internal: false
 ---
 ```
 
-`dotai` searches the source root, `skills/`, `skills/.curated/`, `skills/.experimental/`, `skills/.system/`, and `.agents/skills/`.
+Registry discovery searches the source root, `skills/`, `skills/.curated/`, `skills/.experimental/`, `skills/.system/`, and `.agents/skills/`. Registered names use 1–64 lowercase letters, digits, and hyphens, without leading, trailing, or consecutive hyphens, and must match the skill directory. Names are unique within the user's registry.
+
+Each toolbox is independent. Supporting scripts, references, and assets belong inside it; no other skill is loaded automatically. Registration rejects nonempty legacy `metadata.dependencies`. Direct-source context retains its own discovery rules and does not inherit that registry validation policy. Internal skills are hidden from ordinary addition choices but can be managed by exact name.
 
 ## CLI
 
@@ -66,60 +58,103 @@ dotai --help
 
 `bun link` creates a linked `dotai` binary that points at the CLI package entrypoint. If `dotai --help` fails while `bun run cli -- --help` works, verify that Bun is installed and available on your `PATH`.
 
-Examples:
+### Register a source, then activate names
 
 ```sh
+dotai registry discover ./skills-source
+dotai registry register ./skills-source alpha beta
+dotai registry list
+dotai skills add alpha
+dotai skills add beta --copy
 dotai skills list
-dotai skills discover ./skills-source
-dotai skills install ./skills-source alpha beta
-dotai skills update
-dotai skills uninstall alpha
-dotai skills list --global
+dotai skills add alpha --target ../another-project
+dotai skills add alpha --global
 ```
 
-## Skills versus project context
+Registration alone enables nothing in a project or globally. The registry lives under `~/.dotai/`, outside agent discovery. `register` takes source-local names; `skills add` takes registered names and never treats an argument as a source locator. Registry and activation commands leave the original development checkout unchanged.
 
-`dotai skills` and `dotai context` have different ownership and lifecycle semantics:
+A local path registers a live reference. Editing any resource in that source immediately affects projects linked to it, without running Dotai. Keep the development source available at its recorded location. A Git source, including `file://` acquisition, creates managed content with original source identity, requested ref, and verified commit provenance. Registering the same identity again is a no-op; use `registry update` to advance it.
 
-- `dotai skills` incrementally installs, updates, and uninstalls provider-discovered skills under `.agents/skills/`. It records provenance and dependencies in `dotai-lock.json` and supports local or explicit `--global` targets.
-- `dotai context` synchronizes the complete selected set of project guidance under `.agents/context/project-skills/`. It records tracked ownership separately and maintains a marked routing section in the target root `AGENTS.md`. It is project-only and has no `--global` mode.
-
-Synchronize context for the current directory from an explicit local source:
+Managed Git names can be adapted explicitly:
 
 ```sh
-dotai context sync --source ./skills-source
+dotai registry register github:example/skills#main alpha --rename alpha=example-alpha
 ```
 
-Or name an existing target directory and a Git-backed source:
+The adaptation changes only managed directory/frontmatter names and retains the original name and identity. Live local aliases are rejected; resolve a local collision by giving the development skill a distinct name.
+
+Supported sources include local paths, `file://` URLs, `github:owner/repo[#ref]`, `gitlab:owner/repo[#ref]`, SSH, and supported Git repository URLs. Git must be available for Git-backed sources. Relative source and target paths resolve from the invocation directory; targets must already exist. The default activation target is the invocation directory, without searching upward for a repository root. `--target PATH` and `--global` are mutually exclusive; the registry itself has neither option.
+
+### Advance or detach deliberately
 
 ```sh
+dotai registry update alpha
+dotai skills refresh beta
+dotai skills remove alpha
+dotai registry unregister alpha
+```
+
+`registry update` fetches selected managed Git registrations or validates and records an observation of a live local source. It never refreshes target copies or context. Local edits already reach linked projects; an observation is not a pin. Named/default Git refs retain their ref policy; verified commit pins remain pinned.
+
+`skills add` defaults to `--link`. Links use stable, absolute registry references and are machine-specific. Editing through a link edits shared source content; agents may need to reload instructions. `--copy` captures the complete toolbox as an independent snapshot. Copies remain unchanged until `skills refresh`, which uses matching current registry content without fetching. To change an activation's mode, remove it and add it again with the desired mode.
+
+Toolbox change detection includes every file byte, hidden resources, empty directories, executable status, and supported relative resource-link destinations. Timestamps and file ownership do not count. Internal links must resolve within the same toolbox; broken, looping, absolute, or escaping resource links are rejected. A new Git commit with identical delivered content is not a content update. Fingerprints detect changes and drift; they do not authenticate a source.
+
+Refresh and removal protect edited copies and unmanaged or replaced paths. Preserve edits outside the managed destination before retrying. A missing owned copy can be recreated by refresh after checks. Clean copies remain listable/removable after unregistering or when moved to another machine; refresh still needs the matching source identity registered there.
+
+Unregistering blocks known active or uncertain ordinary links. Detach those activations first. Copies and context snapshots survive unregistering and do not block it. Dotai checks recorded consumers, not every filesystem: manually created links and copied manifests are outside automatic discovery. Counts describe known references, not guaranteed agent reloads or universal dangling-link prevention.
+
+### Selection and exits
+
+Registry register/update/unregister and skills add/refresh/remove open unchecked pickers when names are omitted. Exact names authorize the requested operation without another confirmation. Pickers show full descriptions, source labels, and backing/mode/state. Leaving a skill unchecked never removes it during registration or addition.
+
+On selection commands, `--all` chooses eligible visible skills and cannot be combined with names; it excludes internal skills. On discover/list, `--all` includes internal entries. Exact internal names remain usable. `--copy` and `--link` are mutually exclusive. `--non-interactive` disables registry/skills pickers: supply exact names or `--all` when choices exist. Non-TTY input never opens a prompt. No eligible choices or an explicitly empty selection is a successful no-op.
+
+Registry/skills exit statuses are `0` for success/unchanged, `1` for operational, integrity, or ownership conflicts, `2` for argument errors, unknown explicit names, or unavailable selection input, and `130` for cancellation before mutation. Removing/unregistering a genuinely absent name is a harmless no-op; an unmanaged path at that name is still a conflict. Failures after earlier independent successes remain nonzero.
+
+Managed Git cache edits are protected. After backing them up, an explicitly named update may discard only those managed bytes:
+
+```sh
+dotai registry update example-alpha --discard-local-changes --non-interactive
+```
+
+This option rejects `--all`, picker selection, and live local entries. It never discards development-source edits or target copies. Registry/skills have no `--force`, `--yes`, migration, or recovery command.
+
+## Tracked project context
+
+Context owns copied toolboxes under `.agents/context/project-skills/`, a separate ownership manifest, and the marked routing section in root `AGENTS.md`. It is project-only; ordinary activation and context membership are independent.
+
+```sh
+dotai context add --registry
+dotai context sync --registry
+dotai context remove
+dotai context status
+```
+
+Add/sync require exactly one explicit catalog, either `--registry` or `--source SOURCE`. Direct-source acquisition remains supported:
+
+```sh
+dotai context add ../my-project --source github:example/agent-skills#main
 dotai context sync ../my-project --source github:example/agent-skills#main
 ```
 
-Every `context sync` requires `--source`; Dotai does not bundle or silently choose a catalog. Relative local source paths resolve from the directory where the command is invoked, not from the target directory. The source accepts the same local, `file://`, GitHub, GitLab, SSH, and Git URL families as skill acquisition.
+`add` offers new memberships only. `sync` offers only already-added entries whose matching catalog content needs an update; it neither adds new entries nor removes skipped ones. Selecting one stale entry preserves every skipped copy, route, and recorded provenance, and skipped updates remain eligible next time. Existing internal entries can still be updated. A different origin reusing a name is a conflict. Retired or unavailable registrations leave installed context intact.
 
-The interactive selector represents the complete desired set. Managed skills that you leave unselected are scheduled for deletion; selecting nothing can therefore delete all managed project skills. Before writing, Dotai previews additions, replacements, retained retired skills, deletions, a source change when applicable, and all managed paths. It then asks for confirmation with No as the default. Declining or quitting makes no changes, and a confirmed no-op exits without another confirmation.
+`remove` selects owned memberships explicitly and needs no source/registry. Context pickers start unchecked; mutations require preview and confirmation with No as the default. Empty selections, no updates, declining, and quitting leave context unchanged. Context has no `--global`, `--non-interactive`, or noninteractive selection API. If choices exist, use a terminal for selection, preview, and confirmation. Its cancellation/confirmation behavior is separate from registry/skills.
 
-Inspect the current tracked state without changing it:
+`status` separates local snapshot health from source updates, retirement, unavailability, and identity conflicts, and reports routing, unmanaged paths, and Git tracking/ignore advisories. It never fetches, activates, or rewrites content. Direct Git provenance is reported as unverified rather than claiming the remote was checked. Registry mode reads current registered content without fetching originals. Missing sources do not invalidate otherwise readable local snapshots; corrupt ownership/routing is not treated as empty state.
 
-```sh
-dotai context status
-dotai context status ../my-project
-```
-
-`status` uses the registry's recorded source. It reports current and retired managed skills, missing or changed toolboxes, registry and routing health, relevant destination conflicts, source availability, ignored managed paths, and whether the project context appears synchronized. A missing registry is a valid empty state; an unavailable source does not make otherwise readable local tracked state invalid.
-
-### Tracked context and recovery
+### Review and recover context with Git
 
 Project context owns these tracked paths in the target:
 
 ```text
 AGENTS.md                                      # only the marked dotai context section
-.agents/context/project-skills.json           # ownership and source registry
+.agents/context/project-skills.json           # v2 ownership and per-entry provenance
 .agents/context/project-skills/<name>/         # complete copied skill toolboxes
 ```
 
-Unrelated files under `.agents/context/`, unmanaged project-skill directories, and `.agents/skills/` installations are outside that ownership and are not deleted by context synchronization.
+Unrelated `AGENTS.md` content, unmanaged files, and ordinary `.agents/skills/` activations remain outside context ownership. Local changes or missing owned toolboxes block conflicting mutations; context sync is not a repair operation.
 
 Dotai does not create a transaction journal, promise rollback, or run Git restore commands. Review and commit the generated changes with Git. For dependable recovery, start from a committed state; after a synchronization you can inspect the paths with:
 
@@ -136,14 +171,64 @@ git restore -- AGENTS.md .agents/context
 
 Git cannot restore newly created, untracked files, so review them before removing them manually or commit the desired baseline first.
 
-Dotai does not add context paths to `.gitignore` or rewrite broad ignore rules. A broad `/.agents/` rule can hide managed project context. Prefer narrow ignores that leave context tracked:
+## Breaking changes and manual recreation
+
+The retired `skills discover`, `install`, `update`, and `uninstall` commands fail as unknown commands. Registration and activation are separate steps; `skills add` accepts registered names only. There are no compatibility aliases or migration tools. Automatic dependency loading is removed.
+
+Older ordinary skill lockfiles are rejected rather than adopted as new links or copies. Back up local edits, inspect the old manifest and destinations, and manually clear only the old owned activation paths and legacy lockfile after preserving needed content. Leave unmanaged files and original sources alone. Then register the desired source and activate names explicitly.
+
+Context supports only v2. V1, unknown, and corrupt manifests stop with recreation guidance and are never automatically converted or overwritten. Preserve edits and a Git/other backup; inspect the old ownership manifest and managed route section. Explicitly clear only the old owned context toolboxes, old manifest, and marked route section, preserving unrelated `AGENTS.md` content and unmanaged paths. Recreate desired membership with `context add --registry` or `context add --source SOURCE`, using normal preview/confirmation. There is no compatibility reader, converter, or legacy fingerprint bridge.
+
+## Independent targets and Git worktrees
+
+Each checkout/worktree is an independent target. Add these root patterns to your own `.gitignore` when using ordinary activations:
 
 ```gitignore
 /.agents/skills/
-/.dotai/
+/dotai-lock.json
 ```
 
-For managed reference repositories:
+Dotai does not edit ignores, stage/untrack files, or automate Git worktrees. Ignore rules do not untrack files already committed; resolve that tracking deliberately. Do not ignore all of `.agents/`: context toolboxes, `.agents/context/project-skills.json`, and `AGENTS.md` routes are tracked project guidance.
+
+A fresh worktree with these paths untracked does not inherit ordinary selections or an ID. Run `skills add` there (or use `--target`) to create its distinct target ID and choose activations from the same user registry. Linked source edits reach every linked worktree, but selections and copied snapshots remain independent. Keep live development sources stable if consuming worktrees will outlive temporary directories. Tracked context comes from the checked-out revision independently.
+
+Before deleting a worktree, detach all ordinary activations and confirm cleanup succeeds:
+
+```sh
+dotai skills list --all --target ~/work/storefront-feature
+dotai skills remove --all --target ~/work/storefront-feature
+```
+
+Also remove internal activations shown by `list --all` using their exact names, because selection `--all` excludes them. Preserve/reconcile edited copies that block removal, and verify no active usage remains before running:
+
+```sh
+git worktree remove ~/work/storefront-feature
+```
+
+Detachment clears only that target's usage; registrations, other targets, and tracked context remain independent. An empty local manifest may remain until directory deletion. Preserve context through normal Git work before removing the directory.
+
+Two existing directories with the same target ID are a conflict. `add` or `list` may announce a verified move only when the former location is absent and identity, manifest, and actual links agree; list is otherwise read-only. There is no automatic sibling discovery, inheritance, prune exemption, hook, or public forget-target command.
+
+Deleting a directory first leaves its known link references uncertain and can block unregistering. With all Dotai writers stopped, back up the complete current `~/.dotai/skills-state.json`, independently verify the target was permanently deleted, and remove only its obsolete target-usage record while preserving registrations and other targets. Re-run `registry list --all` and relevant `skills list --all` checks before retrying. Never edit registration IDs or active link destinations to bypass conflicts.
+
+## Safe writes and manual recovery
+
+Supported storage is macOS/Linux local disks. Windows, network drives, and cloud-synchronized managed storage are outside scope. Dotai requires local staging, same-filesystem safe rename, symlinks, and exclusive lock-directory creation; unsupported capabilities fail with affected paths rather than falling back to cross-device copy/delete.
+
+Registry/skills writers use one per-user lock for the selected batch and wait at most five seconds for contention. Long batches block other writers. A stale-looking lock is never broken automatically; remove it manually only after independently verifying no Dotai writer remains active.
+
+Selected toolboxes are staged and validated before publication. Previous managed content is retained until content, ownership, and central state are verified. Each skill completes independently; a later failure stops further skills and exits nonzero without undoing earlier completions. These are individual safe replacements, not a transaction across all files or a crash/power-loss guarantee. An abrupt kill can be silent, and later checks may not detect every partial state. There is no automatic completion/rollback, transaction journal, or new recovery command.
+
+For a caught failure, follow its reported paths and retained-content locations:
+
+1. Stop Dotai writers, verify none is active, preserve edits, and back up the current central state, affected ownership manifest, and affected paths.
+2. Inspect only the affected skill's actual paths, owned link targets, retained bytes, and current records. Restore verified prior content or finish matching ownership/usage edits only when ownership is unambiguous; otherwise preserve conflicting material and resolve the conflict first.
+3. Preserve unrelated updates. Never restore an entire old central-state backup over newer registrations or target changes. Retain uncertain staging/backups rather than deleting them blindly.
+4. Re-run existing registry/skills list checks before retrying the selected command. Context uses its separate Git/manual recovery workflow above.
+
+Live source edits are immediate external changes; Dotai does not provide a last-known-good fallback for them. Readers and already-running agents may observe different versions during publication or need an instruction reload.
+
+## Reference repositories
 
 ```sh
 dotai repos init
@@ -161,30 +246,21 @@ clean. Use `--force` to remove a dirty checkout or one whose Git status cannot b
 command also cleans up registered project links that still target the checkout and warns about any
 links that require manual removal.
 
-If `install`, `update`, or `uninstall` is run without a skill name, `dotai` prompts for a selection.
-
-Supported source locators include:
-
-- local paths
-- `file://` URLs
-- `github:owner/repo[#ref]`
-- `gitlab:owner/repo[#ref]`
-- SSH and git repository URLs
-
-Git must be available for git-backed sources.
-
 ## Files it manages
 
+- shared registrations and ordinary target usage: `~/.dotai/skills-state.json`
+- stable registered skill references: `~/.dotai/skills/` (outside agent discovery)
+- private managed Git revisions/staging: under `~/.dotai/`
 - local skills: `.agents/skills/`
 - local reference repo links: `.dotai/repos/`
-- local project context registry: `.agents/context/project-skills.json`
+- local project context ownership manifest: `.agents/context/project-skills.json`
 - local project context skills: `.agents/context/project-skills/`
 - local project context routing: managed section in `AGENTS.md`
-- local lock file: `dotai-lock.json`
+- local ordinary activation manifest: `dotai-lock.json`
 - global skills: `~/.agents/skills/`
 - global managed reference repos: `~/.dotai/repos/`
 - global reference repo link registry: `~/.dotai/repo-links.json`
-- global lock file: `~/.agents/.dotai-lock.json`
+- global ordinary activation manifest: `~/.agents/.dotai-lock.json`
 
 ## Development
 

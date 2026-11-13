@@ -7,17 +7,37 @@ import { SkillActivationMaintenance } from "../../skills/SkillActivationMaintena
 import { InteractiveInput, makeProvidePromptEnvironment } from "../PromptEnvironment";
 
 export const skillsRootCommand = Command.make("skills").pipe(
+  Command.withShortDescription("Activate registered skills as target links or copies"),
+  Command.withDescription(
+    "Activate registered names in independent targets. Links are machine-specific and require their sources; copies advance only with explicit refresh. Agents may need to reload instructions. Keep ordinary activations and dotai-lock.json untracked in worktrees, and detach before deleting a target.",
+  ),
   Command.withSharedFlags({
-    global: Flag.boolean("global").pipe(Flag.withDefault(false)),
+    global: Flag.boolean("global").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Use ~/.agents/skills/ with the same user registry; conflicts with --target",
+      ),
+    ),
   }),
 );
 
 const targetOptions = {
-  target: Flag.string("target").pipe(Flag.optional),
+  target: Flag.string("target").pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "Existing target directory; defaults to invocation directory without searching upward. Conflicts with --global",
+    ),
+  ),
 };
 const listCommand = Command.make(
   "list",
-  { ...targetOptions, all: Flag.boolean("all").pipe(Flag.withDefault(false)) },
+  {
+    ...targetOptions,
+    all: Flag.boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Include internal activations"),
+    ),
+  },
   Effect.fnUntraced(function* (input) {
     const { global } = yield* skillsRootCommand;
     const result = yield* (yield* SkillActivations).list({
@@ -29,16 +49,42 @@ const listCommand = Command.make(
       `Target: ${result.target.kind}\nTarget root: ${result.target.rootPath}${result.reconciled ? "\nReconciled verified moved target location in the shared registry." : ""}\n${visible.length === 0 ? "No activated skills." : visible.map((entry) => `- ${entry.name} (${entry.mode}): ${entry.state}\n  ${entry.description}\n  ${entry.detail}`).join("\n")}`,
     );
   }),
+).pipe(
+  Command.withShortDescription("Report target activation, source availability, and drift"),
+  Command.withDescription(
+    "Report target links/copies, source availability, drift, and unmanaged paths. Read-only except announced, evidence-verified moved-target location reconciliation; duplicate target IDs conflict.",
+  ),
 );
 const addCommand = Command.make(
   "add",
   {
     ...targetOptions,
-    names: Argument.string("name").pipe(Argument.variadic()),
-    all: Flag.boolean("all").pipe(Flag.withDefault(false)),
-    copy: Flag.boolean("copy").pipe(Flag.withDefault(false)),
-    link: Flag.boolean("link").pipe(Flag.withDefault(false)),
-    nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+    names: Argument.string("name").pipe(
+      Argument.variadic(),
+      Argument.withDescription(
+        "Exact registered names, including internal names; never source locators. Omit for an unchecked picker",
+      ),
+    ),
+    all: Flag.boolean("all").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Select eligible visible registrations; excludes internal skills and conflicts with names",
+      ),
+    ),
+    copy: Flag.boolean("copy").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Take independent complete snapshots; conflicts with --link"),
+    ),
+    link: Flag.boolean("link").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Use stable registry links (default); shared edits reach linked projects. Conflicts with --copy",
+      ),
+    ),
+    nonInteractive: Flag.boolean("non-interactive").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
+    ),
   },
   Effect.fnUntraced(function* (input) {
     const { global } = yield* skillsRootCommand;
@@ -104,6 +150,21 @@ const addCommand = Command.make(
     for (const entry of result.retained)
       yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
   }),
+).pipe(
+  Command.withShortDescription("Activate selected registered names without fetching"),
+  Command.withDescription(
+    "Incrementally activate selected registered skills without fetching. Existing activations remain selected independently; changing link/copy mode requires removal and re-addition. Unmanaged or replaced paths are protected.",
+  ),
+  Command.withExamples([
+    {
+      command: "dotai skills add alpha --target ../project",
+      description: "Link a registered name in an existing project",
+    },
+    {
+      command: "dotai skills add beta --copy --non-interactive",
+      description: "Take an independent registered snapshot",
+    },
+  ]),
 );
 
 const maintenanceCommand = (action: "refresh" | "remove") =>
@@ -111,9 +172,22 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
     action,
     {
       ...targetOptions,
-      names: Argument.string("name").pipe(Argument.variadic()),
-      all: Flag.boolean("all").pipe(Flag.withDefault(false)),
-      nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+      names: Argument.string("name").pipe(
+        Argument.variadic(),
+        Argument.withDescription(
+          "Exact owned target names, including internal names; omit for an unchecked picker",
+        ),
+      ),
+      all: Flag.boolean("all").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription(
+          "Select eligible visible target entries; excludes internal skills and conflicts with names",
+        ),
+      ),
+      nonInteractive: Flag.boolean("non-interactive").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
+      ),
     },
     Effect.fnUntraced(function* (input) {
       const { global } = yield* skillsRootCommand;
@@ -178,6 +252,17 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
       for (const entry of result.retained)
         yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
     }),
+  ).pipe(
+    Command.withShortDescription(
+      action === "refresh"
+        ? "Refresh selected owned copies without fetching"
+        : "Detach selected owned activations without deleting sources",
+    ),
+    Command.withDescription(
+      action === "refresh"
+        ? "Advance selected owned copies from matching registered content without fetching. Refuses links, edited copies, and identity changes; a missing owned copy may be recreated after checks. Registry updates never refresh copies automatically."
+        : "Detach only selected owned links/copies, preserving registrations, other targets, and context. Links are unlinked without deleting source bytes; edited copies and unexpected paths are protected. Clean copies remain removable offline. Detach every visible and internal activation before deleting a worktree.",
+    ),
   );
 
 const subcommands = Command.withSubcommands([

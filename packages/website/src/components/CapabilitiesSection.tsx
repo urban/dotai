@@ -4,15 +4,15 @@ import styles from "./CapabilitiesSection.module.css";
 const capabilities = [
   {
     eyebrow: "Skills",
-    title: "Install what an agent needs",
-    body: "Discover skills, choose the useful ones, and install their dependencies into local or global .agents/skills directories.",
-    detail: "discover · install · update · uninstall",
+    title: "Register once, activate selectively",
+    body: "Register independent toolboxes, then link selected names into projects or take copies that advance only with explicit refresh.",
+    detail: "registry · add · refresh · remove",
   },
   {
     eyebrow: "Context",
-    title: "Synchronize the complete set",
-    body: "Keep project guidance under .agents/context/project-skills and maintain its ownership registry and AGENTS.md routes together.",
-    detail: "sync · status · drift reporting",
+    title: "Update the context you choose",
+    body: "Add tracked toolbox copies and AGENTS.md routes. Sync selected stale entries; skipped guidance stays installed until explicitly removed.",
+    detail: "add · sync · remove · status",
   },
   {
     eyebrow: "References",
@@ -20,7 +20,7 @@ const capabilities = [
     body: "Manage reference repository checkouts globally, then link the ones a project needs under its local .dotai/repos directory.",
     detail: "init · add · list · update · link",
   },
-] as const;
+];
 
 export const CapabilitiesSection = () => (
   <section

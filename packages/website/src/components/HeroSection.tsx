@@ -13,8 +13,8 @@ export const HeroSection = ({ githubUrl }: HeroSectionProps) => (
         Give coding agents a <em>better working set.</em>
       </h1>
       <p className={styles["summary"]}>
-        dotai is a command-line tool for installing reusable agent skills and synchronizing complete
-        project context from local or Git-backed sources.
+        Register reusable skills from local or Git-backed sources, activate them selectively, and
+        update copied project context when you choose.
       </p>
       <div className={styles["actions"]}>
         <a className={`${shared["button"]} ${shared["primaryButton"]}`} href="#start">
@@ -37,17 +37,17 @@ export const HeroSection = ({ githubUrl }: HeroSectionProps) => (
         <span className={styles["terminalState"]}>ready</span>
       </div>
       <div className={styles["terminalBody"]}>
-        <p>Discover a source</p>
+        <p>Register independent skills</p>
         <code>
-          <span>$</span> dotai skills discover ./skills-source
+          <span>$</span> dotai registry register ./skills-source alpha
         </code>
-        <p>Install a selected set</p>
+        <p>Link a registered name</p>
         <code>
-          <span>$</span> dotai skills install ./skills-source alpha beta
+          <span>$</span> dotai skills add alpha
         </code>
-        <p>Synchronize project context</p>
+        <p>Add tracked project context</p>
         <code>
-          <span>$</span> dotai context sync --source ./skills-source
+          <span>$</span> dotai context add --registry
         </code>
         <div className={styles["cursor"]} aria-hidden="true">
           <span>$</span>
