@@ -1,376 +1,339 @@
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import { Context, Crypto, Effect, Layer, Runtime, Schema } from "effect";
-
+import { Context, Effect, FileSystem, Layer, Path, Runtime, Schema } from "effect";
+import { PathEvidence } from "../filesystem/PathEvidence";
+import { Registry } from "../registry/Registry";
 import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
+import { skillOriginFromStage, SnapshotSchema, sameOrigin } from "../source/SkillSnapshot";
+import { SourceWorkspace } from "../source/SourceWorkspace";
+import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 import {
   ProjectSkillDescriptionSchema,
   ProjectSkillNameSchema,
   ProjectSkillRegistryEntrySchema,
-  ProjectSkillSourcePathSchema,
 } from "./ProjectContextRegistry";
-import { digestProjectSkillToolbox } from "./ProjectSkillDigest";
 
 type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
-type ProjectSkillToolboxEntry = import("./ProjectSkillDigest").ProjectSkillToolboxEntry;
-type PlatformError = import("effect/PlatformError").PlatformError;
-
-export interface ProjectContextToolboxDirectory {
-  readonly _tag: "Directory";
-  readonly path: string;
-}
-
-export interface ProjectContextToolboxFile {
-  readonly _tag: "File";
-  readonly content: Uint8Array;
-  readonly executable: boolean;
-  readonly mode: number;
-  readonly path: string;
-}
-
-export type ProjectContextToolboxEntry = ProjectContextToolboxDirectory | ProjectContextToolboxFile;
-
+type Scope = import("effect/Scope").Scope;
+export type ProjectContextCatalogInput =
+  | { readonly kind: "registry" }
+  | { readonly kind: "source"; readonly source: string };
 export interface ProjectContextCatalogSkill {
   readonly category: string;
   readonly entry: ProjectSkillRegistryEntry;
-  readonly toolbox: ReadonlyArray<ProjectContextToolboxEntry>;
+  readonly internal: boolean;
+  readonly sourceLabel: string;
+  readonly capture: (
+    parent: string,
+  ) => Effect.Effect<
+    { readonly path: string; readonly entry: ProjectSkillRegistryEntry },
+    ProjectContextCatalogInvalidError
+  >;
 }
-
+export interface ProjectContextCatalogResult {
+  readonly skills: ReadonlyArray<ProjectContextCatalogSkill>;
+  readonly diagnostics: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
+}
 export class ProjectContextCatalogInvalidError extends Schema.TaggedError<ProjectContextCatalogInvalidError>()(
   "ProjectContextCatalogInvalidError",
-  {
-    path: Schema.String,
-    reason: Schema.String,
-  },
+  { path: Schema.String, reason: Schema.String },
 ) {
   override readonly [Runtime.errorExitCode] = 1;
 }
 
-const compareCodePoints = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0;
-
-const invalidCatalog = (
-  path: string,
-  reason: string,
-): Effect.Effect<never, ProjectContextCatalogInvalidError> =>
-  Effect.fail(ProjectContextCatalogInvalidError.make({ path, reason }));
-
-const isSafeEntryName = (name: string): boolean =>
-  name.length > 0 && name !== "." && name !== ".." && !name.includes("/") && !name.includes("\\");
-
-const toPosixPath = (path: Path.Path, value: string): string =>
-  path.sep === "/" ? value : value.split(path.sep).join("/");
-
-const categoryFor = (sourcePath: string): string => {
-  const directorySegments = sourcePath.split("/").slice(0, -1);
-  const skillsIndex = directorySegments.lastIndexOf("skills");
-  const belowSkills =
-    skillsIndex === -1 ? directorySegments : directorySegments.slice(skillsIndex + 1);
-  const meaningful = belowSkills.find((segment) => segment !== "in-progress");
-
-  return meaningful ?? "uncategorized";
-};
-
-const isDraftPath = (sourcePath: string): boolean => {
-  const segments = sourcePath.split("/");
-
-  return segments.some(
-    (segment, index) => segment === "skills" && segments[index + 1] === "in-progress",
-  );
-};
-
-const compareCatalogSkills = (
-  left: ProjectContextCatalogSkill,
-  right: ProjectContextCatalogSkill,
-): number =>
-  Number(left.entry.draft) - Number(right.entry.draft) ||
-  compareCodePoints(left.category, right.category) ||
-  compareCodePoints(left.entry.name, right.entry.name);
-
 export class ProjectContextCatalog extends Context.Service<
   ProjectContextCatalog,
   {
-    readonly discover: (
-      sourceRoot: string,
-    ) => Effect.Effect<
-      ReadonlyArray<ProjectContextCatalogSkill>,
-      PlatformError | ProjectContextCatalogInvalidError
-    >;
-    readonly digestToolbox: (
-      toolbox: ReadonlyArray<ProjectContextToolboxEntry>,
-    ) => Effect.Effect<string, PlatformError | ProjectContextCatalogInvalidError>;
-    readonly readToolbox: (
-      toolboxRoot: string,
-    ) => Effect.Effect<
-      ReadonlyArray<ProjectContextToolboxEntry>,
-      PlatformError | ProjectContextCatalogInvalidError
-    >;
+    readonly load: (
+      input: ProjectContextCatalogInput,
+    ) => Effect.Effect<ProjectContextCatalogResult, ProjectContextCatalogInvalidError, Scope>;
   }
 >()("@urban/dotai/project-context/ProjectContextCatalog") {
   static readonly layer = Layer.effect(
     ProjectContextCatalog,
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
+      const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const crypto = yield* Crypto.Crypto;
-
-      const digestToolbox = (toolbox: ReadonlyArray<ProjectContextToolboxEntry>) =>
-        digestProjectSkillToolbox(
-          toolbox.flatMap((entry): ReadonlyArray<ProjectSkillToolboxEntry> =>
-            entry._tag === "File"
-              ? [
-                  {
-                    _tag: "File",
-                    content: entry.content,
-                    executable: entry.executable,
-                    path: entry.path,
-                  },
-                ]
-              : [],
-          ),
-        ).pipe(
-          Effect.provideService(Crypto.Crypto, crypto),
+      const evidence = yield* PathEvidence;
+      const toolbox = yield* Toolbox;
+      const workspace = yield* SourceWorkspace;
+      const registry = yield* Registry;
+      const load = Effect.fnUntraced(function* (
+        input: ProjectContextCatalogInput,
+      ): Effect.fn.Return<ProjectContextCatalogResult, ProjectContextCatalogInvalidError, Scope> {
+        if (input.kind === "registry") {
+          const statuses = yield* registry
+            .status()
+            .pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({ path: "registry", reason: String(error) }),
+              ),
+            );
+          const skills: Array<ProjectContextCatalogSkill> = [];
+          const diagnostics: Array<{ readonly name: string; readonly reason: string }> = [];
+          for (const status of statuses) {
+            if (status.state === "unavailable") {
+              diagnostics.push({ name: status.name, reason: status.reason });
+              continue;
+            }
+            const skill = status.skill;
+            const decoded = yield* Schema.decodeEffect(ProjectSkillRegistryEntrySchema)({
+              name: skill.name,
+              description: skill.description,
+              draft: skill.draft,
+              catalog: "registry",
+              snapshot: skill.snapshot,
+            }).pipe(Effect.result);
+            if (decoded._tag === "Failure") {
+              diagnostics.push({ name: skill.name, reason: decoded.failure.message });
+              continue;
+            }
+            const entry = decoded.success;
+            skills.push({
+              entry,
+              category: skill.category,
+              internal: skill.internal,
+              sourceLabel:
+                skill.backing === "local" ? "registry · live local" : "registry · managed Git",
+              capture: (parent) =>
+                registry.capture(skill.name, parent).pipe(
+                  Effect.flatMap((captured) =>
+                    sameOrigin(captured.skill.snapshot, entry.snapshot) &&
+                    sameDigest(captured.skill.snapshot.digest, entry.snapshot.digest)
+                      ? Effect.succeed({
+                          path: captured.path,
+                          entry: { ...entry, snapshot: captured.skill.snapshot },
+                        })
+                      : Effect.fail(
+                          ProjectContextCatalogInvalidError.make({
+                            path: skill.name,
+                            reason:
+                              "Registered content changed after selection; review a fresh preview before retrying.",
+                          }),
+                        ),
+                  ),
+                  Effect.mapError((error) =>
+                    error._tag === "ProjectContextCatalogInvalidError"
+                      ? error
+                      : ProjectContextCatalogInvalidError.make({
+                          path: skill.name,
+                          reason: String(error),
+                        }),
+                  ),
+                ),
+            });
+          }
+          return { skills, diagnostics };
+        }
+        const staged = yield* workspace
+          .stage(input.source)
+          .pipe(
+            Effect.mapError((error) =>
+              ProjectContextCatalogInvalidError.make({ path: input.source, reason: String(error) }),
+            ),
+          );
+        const selectionRoot = yield* fs.realPath(staged.selectionPath).pipe(
           Effect.mapError((error) =>
-            error._tag === "PlatformError"
-              ? error
-              : ProjectContextCatalogInvalidError.make({
-                  path: error.path,
-                  reason: error.reason,
-                }),
+            ProjectContextCatalogInvalidError.make({
+              path: staged.selectionPath,
+              reason: String(error),
+            }),
           ),
         );
-
-      const readTree = Effect.fnUntraced(function* (
-        lexicalRoot: string,
-        canonicalRoot: string,
-      ): Effect.fn.Return<
-        ReadonlyArray<ProjectContextToolboxEntry>,
-        PlatformError | ProjectContextCatalogInvalidError
-      > {
-        const walk = Effect.fnUntraced(function* (
-          lexicalDirectory: string,
-          canonicalDirectory: string,
-          relativeSegments: ReadonlyArray<string>,
-        ): Effect.fn.Return<
-          ReadonlyArray<ProjectContextToolboxEntry>,
-          PlatformError | ProjectContextCatalogInvalidError
-        > {
-          const names = (yield* fileSystem.readDirectory(lexicalDirectory)).toSorted(
-            compareCodePoints,
-          );
-          const entries: Array<ProjectContextToolboxEntry> = [];
-
-          for (const name of names) {
-            if (!isSafeEntryName(name)) {
-              return yield* invalidCatalog(
-                path.join(lexicalDirectory, name),
-                "Expected a safe relative toolbox entry name.",
-              );
-            }
-            if (name.startsWith(".")) {
-              continue;
-            }
-
-            const lexicalEntry = path.join(lexicalDirectory, name);
-            const canonicalEntry = yield* fileSystem.realPath(lexicalEntry);
-            const expectedCanonicalEntry = path.join(canonicalDirectory, name);
-            if (canonicalEntry !== expectedCanonicalEntry) {
-              return yield* invalidCatalog(lexicalEntry, "Symbolic links are not supported.");
-            }
-
-            const info = yield* fileSystem.stat(lexicalEntry);
-            const entrySegments = [...relativeSegments, name];
-            const relativePath = entrySegments.join("/");
-
-            if (info.type === "Directory") {
-              entries.push({ _tag: "Directory", path: relativePath });
-              entries.push(...(yield* walk(lexicalEntry, canonicalEntry, entrySegments)));
-              continue;
-            }
-            if (info.type === "File") {
-              entries.push({
-                _tag: "File",
-                content: yield* fileSystem.readFile(lexicalEntry),
-                executable: (info.mode & 0o111) !== 0,
-                mode: info.mode & 0o777,
-                path: relativePath,
+        const discover = Effect.fnUntraced(function* (
+          directory: string,
+        ): Effect.fn.Return<ReadonlyArray<string>, ProjectContextCatalogInvalidError> {
+          const info = yield* evidence
+            .inspect(directory)
+            .pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({ path: directory, reason: String(error) }),
+              ),
+            );
+          if (
+            !info.isDirectory() ||
+            (yield* fs.realPath(directory).pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({
+                  path: directory,
+                  reason: String(error),
+                }),
+              ),
+            )) !== directory
+          )
+            return yield* ProjectContextCatalogInvalidError.make({
+              path: directory,
+              reason: "Source catalog directories must not traverse symlinks.",
+            });
+          const roots: Array<string> = [];
+          if (
+            yield* fs.exists(path.join(directory, "SKILL.md")).pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({
+                  path: directory,
+                  reason: String(error),
+                }),
+              ),
+            )
+          )
+            roots.push(directory);
+          for (const name of yield* fs
+            .readDirectory(directory)
+            .pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({ path: directory, reason: String(error) }),
+              ),
+            )) {
+            if (name.startsWith(".")) continue;
+            const candidate = path.join(directory, name);
+            const info = yield* evidence.inspect(candidate).pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({
+                  path: candidate,
+                  reason: String(error),
+                }),
+              ),
+            );
+            if (info.isSymbolicLink()) continue;
+            if (info.isDirectory()) roots.push(...(yield* discover(candidate)));
+          }
+          return roots;
+        });
+        const roots = yield* discover(selectionRoot);
+        const skills: Array<ProjectContextCatalogSkill> = [];
+        const diagnostics: Array<{ readonly name: string; readonly reason: string }> = [];
+        for (const root of roots) {
+          const inspected = yield* Effect.gen(function* () {
+            const manifest = yield* decodeAgentSkillManifest(
+              yield* fs.readFileString(path.join(root, "SKILL.md")),
+            );
+            yield* Schema.decodeEffect(ProjectSkillNameSchema)(manifest.name);
+            yield* Schema.decodeEffect(ProjectSkillDescriptionSchema)(manifest.description);
+            const originalDirectory =
+              root === selectionRoot &&
+              staged.normalizedSource._tag === "GitSource" &&
+              staged.normalizedSource.subpath === undefined
+                ? staged.normalizedSource.URL.replace(/\/$/u, "")
+                    .split("/")
+                    .at(-1)
+                    ?.replace(/\.git$/u, "")
+                : path.basename(root);
+            if (manifest.name !== originalDirectory)
+              return yield* ProjectContextCatalogInvalidError.make({
+                path: root,
+                reason: "Skill name must match its source directory.",
               });
-              continue;
-            }
-
-            return yield* invalidCatalog(
-              lexicalEntry,
-              "Only regular files and directories are supported.",
+            const origin = yield* skillOriginFromStage(staged, root, manifest.name).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
             );
-          }
-
-          return entries;
-        });
-
-        return yield* walk(lexicalRoot, canonicalRoot, []);
-      });
-
-      const readToolbox = Effect.fnUntraced(function* (
-        toolboxRoot: string,
-      ): Effect.fn.Return<
-        ReadonlyArray<ProjectContextToolboxEntry>,
-        PlatformError | ProjectContextCatalogInvalidError
-      > {
-        const info = yield* fileSystem.stat(toolboxRoot);
-        if (info.type !== "Directory") {
-          return yield* invalidCatalog(toolboxRoot, "Expected a toolbox directory.");
-        }
-
-        const canonicalRoot = yield* fileSystem.realPath(toolboxRoot);
-        return yield* readTree(toolboxRoot, canonicalRoot);
-      });
-
-      const discoverManifestPaths = Effect.fnUntraced(function* (
-        lexicalRoot: string,
-        canonicalRoot: string,
-      ): Effect.fn.Return<
-        ReadonlyArray<string>,
-        PlatformError | ProjectContextCatalogInvalidError
-      > {
-        const walk = Effect.fnUntraced(function* (
-          lexicalDirectory: string,
-          canonicalDirectory: string,
-          relativeSegments: ReadonlyArray<string>,
-        ): Effect.fn.Return<
-          ReadonlyArray<string>,
-          PlatformError | ProjectContextCatalogInvalidError
-        > {
-          const names = (yield* fileSystem.readDirectory(lexicalDirectory)).toSorted(
-            compareCodePoints,
-          );
-          const manifests: Array<string> = [];
-
-          for (const name of names) {
-            if (!isSafeEntryName(name)) {
-              return yield* invalidCatalog(
-                path.join(lexicalDirectory, name),
-                "Expected a safe relative catalog entry name.",
-              );
+            const digest = yield* toolbox.digest(root);
+            const commit = "commit" in staged ? staged.commit : undefined;
+            if (origin.kind === "git" && commit === undefined)
+              return yield* ProjectContextCatalogInvalidError.make({
+                path: root,
+                reason: "Git source lacks verified commit provenance.",
+              });
+            let snapshot: import("../source/SkillSnapshot").SkillSnapshot;
+            if (origin.kind === "local") snapshot = SnapshotSchema.make({ ...origin, digest });
+            else {
+              if (commit === undefined)
+                return yield* ProjectContextCatalogInvalidError.make({
+                  path: root,
+                  reason: "Git source lacks verified commit provenance.",
+                });
+              snapshot = SnapshotSchema.make({ ...origin, commit, sourceDigest: digest, digest });
             }
-            if (name.startsWith(".")) {
-              continue;
-            }
-
-            const lexicalEntry = path.join(lexicalDirectory, name);
-            const canonicalEntry = yield* fileSystem.realPath(lexicalEntry);
-            if (canonicalEntry !== path.join(canonicalDirectory, name)) {
-              return yield* invalidCatalog(lexicalEntry, "Symbolic links are not supported.");
-            }
-
-            const info = yield* fileSystem.stat(lexicalEntry);
-            const entrySegments = [...relativeSegments, name];
-            if (info.type === "Directory") {
-              manifests.push(...(yield* walk(lexicalEntry, canonicalEntry, entrySegments)));
-            } else if (info.type === "File" && name === "SKILL.md") {
-              manifests.push(entrySegments.join("/"));
-            }
-          }
-
-          return manifests;
-        });
-
-        return yield* walk(lexicalRoot, canonicalRoot, []);
+            const segments = path.relative(selectionRoot, root).split(path.sep);
+            const skillIndex = segments.lastIndexOf("skills");
+            const categories = segments.slice(skillIndex === -1 ? 0 : skillIndex + 1, -1);
+            const entry = ProjectSkillRegistryEntrySchema.make({
+              name: manifest.name,
+              description: manifest.description,
+              draft: categories.includes("in-progress"),
+              catalog: "source",
+              snapshot,
+            });
+            const skill: ProjectContextCatalogSkill = {
+              entry,
+              category: categories.find((value) => value !== "in-progress") ?? "uncategorized",
+              internal: manifest.metadata.internal,
+              sourceLabel: input.source,
+              capture: (parent) =>
+                Effect.gen(function* () {
+                  if ((yield* fs.realPath(staged.selectionPath)) !== selectionRoot)
+                    return yield* ProjectContextCatalogInvalidError.make({
+                      path: root,
+                      reason: "Source identity changed before capture.",
+                    });
+                  if (
+                    (yield* fs.realPath(root)) !== root ||
+                    !sameOrigin(
+                      yield* skillOriginFromStage(staged, root, entry.name).pipe(
+                        Effect.provideService(FileSystem.FileSystem, fs),
+                        Effect.provideService(Path.Path, path),
+                      ),
+                      entry.snapshot,
+                    )
+                  )
+                    return yield* ProjectContextCatalogInvalidError.make({
+                      path: root,
+                      reason: "Recorded source identity changed before capture.",
+                    });
+                  const capture = yield* toolbox.capture(root, parent);
+                  if (
+                    (yield* fs.realPath(root)) !== root ||
+                    (yield* fs.realPath(staged.selectionPath)) !== selectionRoot
+                  )
+                    return yield* ProjectContextCatalogInvalidError.make({
+                      path: root,
+                      reason: "Recorded source identity changed during capture.",
+                    });
+                  const manifestNow = yield* decodeAgentSkillManifest(
+                    yield* fs.readFileString(path.join(capture.path, "SKILL.md")),
+                  );
+                  if (
+                    manifestNow.name !== entry.name ||
+                    !sameDigest(capture.digest, entry.snapshot.digest)
+                  )
+                    return yield* ProjectContextCatalogInvalidError.make({
+                      path: root,
+                      reason:
+                        "Source changed after selection; review a fresh preview before retrying.",
+                    });
+                  return { path: capture.path, entry };
+                }).pipe(
+                  Effect.mapError((error) =>
+                    error._tag === "ProjectContextCatalogInvalidError"
+                      ? error
+                      : ProjectContextCatalogInvalidError.make({
+                          path: root,
+                          reason: String(error),
+                        }),
+                  ),
+                ),
+            };
+            return skill;
+          }).pipe(Effect.result);
+          if (inspected._tag === "Failure")
+            diagnostics.push({ name: path.basename(root), reason: String(inspected.failure) });
+          else skills.push(inspected.success);
+        }
+        const names = new Set<string>();
+        for (const skill of skills) {
+          if (names.has(skill.entry.name))
+            return yield* ProjectContextCatalogInvalidError.make({
+              path: input.source,
+              reason: `Duplicate source skill name ${skill.entry.name}.`,
+            });
+          names.add(skill.entry.name);
+        }
+        return {
+          skills: skills.toSorted((a, b) =>
+            a.entry.name < b.entry.name ? -1 : a.entry.name > b.entry.name ? 1 : 0,
+          ),
+          diagnostics,
+        };
       });
-
-      const discover = Effect.fnUntraced(function* (
-        sourceRoot: string,
-      ): Effect.fn.Return<
-        ReadonlyArray<ProjectContextCatalogSkill>,
-        PlatformError | ProjectContextCatalogInvalidError
-      > {
-        const sourceInfo = yield* fileSystem.stat(sourceRoot);
-        if (sourceInfo.type !== "Directory") {
-          return yield* invalidCatalog(sourceRoot, "Expected a source catalog directory.");
-        }
-
-        const canonicalSourceRoot = yield* fileSystem.realPath(sourceRoot);
-        const manifestPaths = yield* discoverManifestPaths(sourceRoot, canonicalSourceRoot);
-        const discovered: Array<ProjectContextCatalogSkill> = [];
-
-        for (const manifestRelativePath of manifestPaths) {
-          const sourcePath =
-            manifestRelativePath === "SKILL.md"
-              ? "."
-              : manifestRelativePath.slice(0, -"/SKILL.md".length);
-          const toolboxPath =
-            sourcePath === "." ? sourceRoot : path.join(sourceRoot, ...sourcePath.split("/"));
-          const manifestPath = path.join(toolboxPath, "SKILL.md");
-          const manifestContent = yield* fileSystem.readFileString(manifestPath);
-          const manifest = yield* decodeAgentSkillManifest(manifestContent).pipe(
-            Effect.mapError((error) =>
-              ProjectContextCatalogInvalidError.make({ path: manifestPath, reason: error.reason }),
-            ),
-          );
-          const directoryName = path.basename(toolboxPath);
-          if (manifest.name !== directoryName) {
-            return yield* invalidCatalog(
-              manifestPath,
-              `Skill name '${manifest.name}' must match directory '${directoryName}'.`,
-            );
-          }
-
-          yield* Schema.decodeEffect(ProjectSkillNameSchema)(manifest.name).pipe(
-            Effect.mapError((error) =>
-              ProjectContextCatalogInvalidError.make({ path: manifestPath, reason: error.message }),
-            ),
-          );
-          yield* Schema.decodeEffect(ProjectSkillDescriptionSchema)(manifest.description).pipe(
-            Effect.mapError((error) =>
-              ProjectContextCatalogInvalidError.make({ path: manifestPath, reason: error.message }),
-            ),
-          );
-          const normalizedSourcePath = toPosixPath(path, sourcePath);
-          yield* Schema.decodeEffect(ProjectSkillSourcePathSchema)(normalizedSourcePath).pipe(
-            Effect.mapError((error) =>
-              ProjectContextCatalogInvalidError.make({ path: manifestPath, reason: error.message }),
-            ),
-          );
-
-          const toolbox = yield* readToolbox(toolboxPath);
-          const sourceDigest = yield* digestToolbox(toolbox).pipe(
-            Effect.mapError((error) =>
-              error._tag === "PlatformError"
-                ? error
-                : ProjectContextCatalogInvalidError.make({
-                    path: toolboxPath,
-                    reason: error.reason,
-                  }),
-            ),
-          );
-          const entry = yield* Schema.decodeEffect(ProjectSkillRegistryEntrySchema)({
-            description: manifest.description,
-            draft: isDraftPath(normalizedSourcePath),
-            name: manifest.name,
-            sourceDigest,
-            sourcePath: normalizedSourcePath,
-          }).pipe(
-            Effect.mapError((error) =>
-              ProjectContextCatalogInvalidError.make({ path: manifestPath, reason: error.message }),
-            ),
-          );
-
-          discovered.push({ category: categoryFor(normalizedSourcePath), entry, toolbox });
-        }
-
-        const duplicate = discovered
-          .toSorted((left, right) => compareCodePoints(left.entry.name, right.entry.name))
-          .find((skill, index, skills) => skills[index - 1]?.entry.name === skill.entry.name);
-        if (duplicate !== undefined) {
-          return yield* invalidCatalog(
-            path.join(sourceRoot, duplicate.entry.sourcePath),
-            `Duplicate project skill name: ${duplicate.entry.name}`,
-          );
-        }
-
-        return discovered.toSorted(compareCatalogSkills);
-      });
-
-      return ProjectContextCatalog.of({ digestToolbox, discover, readToolbox });
+      return ProjectContextCatalog.of({ load });
     }),
   );
 }

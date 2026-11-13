@@ -9,11 +9,7 @@ import { makeProvidePromptEnvironment } from "../cli/PromptEnvironment";
 type PreparedProjectContextSync = import("./ProjectContextSync").PreparedProjectContextSync;
 
 const selectionTitle = (skill: PreparedProjectContextSync["currentSkills"][number]): string => {
-  const labels = [
-    skill.category,
-    ...(skill.draft ? ["draft"] : []),
-    ...(skill.retired && skill.category !== "retired" ? ["retired"] : []),
-  ];
+  const labels = [skill.category, ...(skill.draft ? ["draft"] : []), skill.sourceLabel];
 
   return `${skill.name} [${labels.join(", ")}]`;
 };
@@ -41,10 +37,9 @@ export class ProjectContextSelection extends Context.Service<
       const chooseDesiredSkills = (
         prepared: PreparedProjectContextSync,
       ): Effect.Effect<ReadonlyArray<string>, Terminal.QuitError> => {
-        const managedNames = new Set(prepared.registry.skills.map((skill) => skill.name));
-        const choices = [...prepared.currentSkills, ...prepared.retiredSkills].map((skill) => ({
+        const choices = prepared.currentSkills.map((skill) => ({
           description: skill.description,
-          selected: managedNames.has(skill.name),
+          selected: false,
           title: selectionTitle(skill),
           value: skill.name,
         }));
@@ -52,8 +47,7 @@ export class ProjectContextSelection extends Context.Service<
         return providePromptEnvironment(
           Prompt.multiSelect({
             choices,
-            message:
-              "Select every project skill to keep.\nUnselected managed skills will be deleted.",
+            message: `Select project skills to ${prepared.mode}. Unselected entries remain unchanged.`,
             min: 0,
           }).pipe(Prompt.run),
         );
@@ -66,9 +60,10 @@ export class ProjectContextSelection extends Context.Service<
         providePromptEnvironment(
           Prompt.confirm({
             initial: false,
-            message: input.desiredSetIsEmpty
-              ? `Apply synchronization and delete all ${input.deletionCount} managed project skills?`
-              : "Apply this project context synchronization?",
+            message:
+              input.deletionCount > 0
+                ? `Remove these ${input.deletionCount} selected project skills?`
+                : "Apply these selected project context changes?",
           }).pipe(Prompt.run),
         );
 

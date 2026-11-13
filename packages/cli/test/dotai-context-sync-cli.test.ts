@@ -1,19 +1,18 @@
-import { Effect, FileSystem, Layer, ManagedRuntime, Path, Stream } from "effect";
+import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { expect, layer } from "@effect/vitest";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
-
 import { runDotaiCli } from "../src/cli/commands/root";
+import { Registry } from "../src/registry/Registry";
 import {
   bunCliTestLayer,
   bunCoreLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
+  makeDotaiTestLayer,
   makePromptTerminalLayer,
   promptInput,
   writeSkillFixture,
 } from "./dotai-test-kit";
-
+type DotaiFixturePaths = import("./dotai-test-kit").DotaiFixturePaths;
 const captureConsoleLog = (run: () => Promise<void>) => {
   const output: Array<string> = [];
   const original = console.log;
@@ -32,273 +31,111 @@ const captureConsoleLog = (run: () => Promise<void>) => {
   ).pipe(Effect.map((lines) => lines.join("\n")));
 };
 
-layer(bunCoreLayer)("dotai context sync CLI", (platformIt) => {
+const run = (
+  fixture: DotaiFixturePaths,
+  args: ReadonlyArray<string>,
+  inputs: ReadonlyArray<ReturnType<typeof promptInput.enter>>,
+) =>
+  Effect.gen(function* () {
+    const terminal: Array<string> = [];
+    const runtime = ManagedRuntime.make(
+      makeDotaiCommandTestLayer(fixture).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer(inputs, terminal)),
+        ),
+      ),
+    );
+    const output = yield* captureConsoleLog(() => runtime.runPromise(runDotaiCli(args))).pipe(
+      Effect.ensuring(Effect.promise(() => runtime.dispose())),
+    );
+    return { output, terminal: terminal.join("") };
+  });
+layer(bunCoreLayer)("dotai context add CLI", (platformIt) => {
   platformIt.effect(
-    "selects the complete categorized set, previews it, confirms, and prints a receipt",
+    "selects registered skills unchecked, previews full descriptions, and confirms additions",
     () =>
       Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
+        const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const fixture = yield* makeDotaiFixturePaths("dotai-context-cli-");
-        const terminalOutput: Array<string> = [];
-
-        yield* writeSkillFixture(path.join(fixture.sourceRoot, "skills"), "alpha", {
-          description: "Alpha complete description",
-          name: "alpha",
-        });
-        yield* writeSkillFixture(path.join(fixture.sourceRoot, "skills", "in-progress"), "beta", {
-          description: "Beta draft complete description",
-          name: "beta",
-        });
-
-        const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixture).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                bunCliTestLayer,
-                makePromptTerminalLayer(
-                  [
-                    promptInput.space(),
-                    promptInput.down(),
-                    promptInput.down(),
-                    promptInput.down(),
-                    promptInput.enter(),
-                    promptInput.yes(),
-                  ],
-                  terminalOutput,
-                ),
-              ),
-            ),
-          ),
-        );
-        const rendered = yield* captureConsoleLog(() =>
-          runtime.runPromise(
-            runDotaiCli(["context", "sync", fixture.projectRoot, "--source", fixture.sourceRoot]),
-          ),
-        );
-        const prompted = terminalOutput.join("");
-
-        expect(prompted).toContain("Select every project skill to keep.");
-        expect(prompted).toContain("Unselected managed skills will be deleted.");
-        expect(prompted).toContain("alpha [uncategorized]");
-        expect(prompted).toContain("Alpha complete description");
-        expect(prompted).toContain("beta [uncategorized, draft]");
-        expect(prompted).toContain("Beta draft complete description");
-        expect(prompted).toContain("Apply this project context synchronization?");
-        expect(rendered).toContain("Project context synchronization preview");
-        expect(rendered).toContain("Skills to add:\n- alpha\n- beta");
-        expect(rendered).toContain("Managed skills to delete:\n- (none)");
-        expect(rendered).toContain("Project context synchronized");
-        expect(rendered).toContain("Review and commit the resulting Git changes.");
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixture.projectRoot, ".agents", "context", "project-skills", "alpha"),
-          ),
-        ).toBe(true);
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixture.projectRoot, ".agents", "context", "project-skills", "beta"),
-          ),
-        ).toBe(true);
-      }),
-  );
-
-  platformIt.effect("declines delete-all without mutation and skips confirmation for a no-op", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const fixture = yield* makeDotaiFixturePaths("dotai-context-cli-decline-");
-      yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
-        description: "Alpha description",
-        name: "alpha",
-      });
-
-      const runWithInputs = (inputs: ReadonlyArray<ReturnType<typeof promptInput.enter>>) => {
-        const terminalOutput: Array<string> = [];
-        const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixture).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer(inputs, terminalOutput)),
-            ),
-          ),
-        );
-
-        return captureConsoleLog(() =>
-          runtime.runPromise(runDotaiCli(["context", "sync", "--source", fixture.sourceRoot])),
-        ).pipe(Effect.map((rendered) => ({ prompted: terminalOutput.join(""), rendered })));
-      };
-
-      yield* runWithInputs([promptInput.space(), promptInput.enter(), promptInput.yes()]);
-      const installedPath = path.join(
-        fixture.projectRoot,
-        ".agents",
-        "context",
-        "project-skills",
-        "alpha",
-      );
-      const declined = yield* runWithInputs([
-        promptInput.space(),
-        promptInput.enter(),
-        promptInput.enter(),
-      ]);
-
-      expect(declined.rendered).toContain("Managed skills to delete:\n- alpha");
-      expect(declined.prompted).toContain("delete all 1 managed project skills");
-      expect(declined.rendered).toContain("Synchronization declined");
-      expect(declined.rendered).toContain("No changes were made.");
-      expect(yield* fileSystem.exists(installedPath)).toBe(true);
-
-      const noOp = yield* runWithInputs([promptInput.enter()]);
-      expect(noOp.rendered).toContain("No changes");
-      expect(noOp.rendered).toContain("Project context is already synchronized.");
-      expect(noOp.prompted).not.toContain("Apply this project context synchronization?");
-
-      const routingPath = path.join(fixture.projectRoot, "AGENTS.md");
-      yield* fileSystem.remove(routingPath);
-      const repairDeclined = yield* runWithInputs([promptInput.enter(), promptInput.enter()]);
-      expect(repairDeclined.prompted).toContain("Apply this project context synchronization?");
-      expect(repairDeclined.rendered).toContain("Synchronization declined");
-      expect(yield* fileSystem.exists(routingPath)).toBe(false);
-    }),
-  );
-
-  platformIt.effect(
-    "shows retainable retired skills and treats selector quit as cancellation",
-    () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const fixture = yield* makeDotaiFixturePaths("dotai-context-cli-retired-");
-        const sourceSkillPath = path.join(fixture.sourceRoot, "alpha");
+        const fixture = yield* makeDotaiFixturePaths("context-cli-add-");
         yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
-          description: "Retirable complete description",
           name: "alpha",
+          description: "Alpha complete description",
         });
-
-        const synchronizeRuntime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixture).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                bunCliTestLayer,
-                makePromptTerminalLayer(
-                  [promptInput.space(), promptInput.enter(), promptInput.yes()],
-                  [],
-                ),
-              ),
-            ),
-          ),
-        );
-        yield* captureConsoleLog(() =>
-          synchronizeRuntime.runPromise(
-            runDotaiCli(["context", "sync", "--source", fixture.sourceRoot]),
-          ),
-        );
-        yield* fileSystem.remove(sourceSkillPath, { recursive: true });
-
-        const retiredPrompt: Array<string> = [];
-        const retiredRuntime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixture).pipe(
-            Layer.provideMerge(
-              Layer.mergeAll(
-                bunCliTestLayer,
-                makePromptTerminalLayer(
-                  [promptInput.down(), promptInput.down(), promptInput.enter()],
-                  retiredPrompt,
-                ),
-              ),
-            ),
-          ),
-        );
-        const retiredRendered = yield* captureConsoleLog(() =>
-          retiredRuntime.runPromise(
-            runDotaiCli(["context", "sync", "--source", fixture.sourceRoot]),
-          ),
-        );
-
-        expect(retiredPrompt.join("")).toContain("alpha [retired]");
-        expect(retiredPrompt.join("")).toContain("Retirable complete description");
-        expect(retiredRendered).toContain("Retired skills to retain from tracked local copies:");
-        expect(retiredRendered).toContain("No changes");
-
         yield* writeSkillFixture(fixture.sourceRoot, "beta", {
-          description: "Beta description",
           name: "beta",
+          description: "Beta complete description",
         });
-        const quitRuntime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixture).pipe(
-            Layer.provideMerge(Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer([], []))),
+        const runtime = ManagedRuntime.make(makeDotaiTestLayer(fixture));
+        yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.scoped(
+              Effect.gen(function* () {
+                yield* (yield* Registry).register({
+                  source: fixture.sourceRoot,
+                  names: ["alpha", "beta"],
+                });
+              }),
+            ),
           ),
+        ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+        const result = yield* run(
+          fixture,
+          ["context", "add", "--registry"],
+          [
+            promptInput.down(),
+            promptInput.down(),
+            promptInput.space(),
+            promptInput.enter(),
+            promptInput.yes(),
+          ],
         );
-        const cancelled = yield* captureConsoleLog(() =>
-          quitRuntime.runPromise(runDotaiCli(["context", "sync", "--source", fixture.sourceRoot])),
-        );
-
-        expect(cancelled).toContain("Project context synchronization cancelled.");
-        expect(cancelled).toContain("No changes were made.");
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixture.projectRoot, ".agents", "context", "project-skills", "beta"),
-          ),
-        ).toBe(false);
+        expect(result.terminal).toContain("Select project skills to add");
+        expect(result.terminal).toContain("Unselected entries remain unchanged");
+        expect(result.terminal).toContain("Alpha complete description");
+        expect(result.output).toContain("Skills to add:\n- alpha");
+        expect(result.output).toContain("Review and commit");
+        const root = path.join(fixture.projectRoot, ".agents", "context", "project-skills");
+        expect(yield* fs.exists(path.join(root, "alpha"))).toBe(true);
+        expect(yield* fs.exists(path.join(root, "beta"))).toBe(false);
       }),
   );
-
   platformIt.effect(
-    "exposes context help and expected failure status through the real process",
+    "empty selection, declined preview, and cancellation leave context untouched",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const fixture = yield* makeDotaiFixturePaths("dotai-context-process-");
-        const cliPath = path.resolve(import.meta.dirname, "..", "src", "cli.ts");
-        const runProcess = (arguments_: ReadonlyArray<string>) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const child = yield* childProcessSpawner.spawn(
-                ChildProcess.make("bun", ["run", cliPath, ...arguments_], {
-                  cwd: fixture.projectRoot,
-                  env: { HOME: fixture.homeRoot },
-                  extendEnv: true,
-                  stderr: "pipe",
-                  stdout: "pipe",
-                }),
-              );
-
-              return yield* Effect.all(
-                {
-                  exitCode: child.exitCode,
-                  output: Stream.mkString(Stream.decodeText(child.all)),
-                },
-                { concurrency: "unbounded" },
-              );
-            }),
-          );
-
-        const help = yield* runProcess(["context"]);
-        expect(help.exitCode).toBe(0);
-        expect(help.output).toContain("Manage tracked project context");
-        expect(help.output).toContain("sync");
-        expect(help.output).toContain("status");
-
-        const status = yield* runProcess(["context", "status"]);
-        expect(status.exitCode).toBe(0);
-        expect(status.output).toContain("Project context status");
-        expect(status.output).toContain("Registry: empty");
-        expect(status.output).toContain("No managed project context.");
-
-        const missingSource = yield* runProcess(["context", "sync"]);
-        expect(missingSource.exitCode).toBe(1);
-        expect(missingSource.output).toContain("Missing required flag: --source");
-
-        const failure = yield* runProcess([
-          "context",
-          "sync",
-          "--source",
-          path.join(fixture.fixtureRoot, "missing-source"),
+        const fixture = yield* makeDotaiFixturePaths("context-cli-noops-");
+        yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
+          name: "alpha",
+          description: "Alpha",
+        });
+        const args = ["context", "add", "--source", fixture.sourceRoot];
+        const empty = yield* run(fixture, args, [promptInput.enter()]);
+        expect(empty.output).toContain("No changes");
+        expect(empty.terminal).not.toContain("Apply these");
+        const declined = yield* run(fixture, args, [
+          promptInput.space(),
+          promptInput.enter(),
+          promptInput.enter(),
         ]);
-        expect(failure.exitCode).toBe(1);
-        expect(failure.output).toContain("error: stage source failed");
-        expect(failure.output).not.toContain("ProjectContextPreflightError:");
+        expect(declined.output).toContain("declined");
+        const cancelled = yield* run(fixture, args, []);
+        expect(cancelled.output).toContain("cancelled");
+        expect(yield* fs.exists(path.join(fixture.projectRoot, ".agents", "context"))).toBe(false);
       }),
+  );
+  platformIt.effect("sync never offers additions to empty context", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeDotaiFixturePaths("context-cli-sync-empty-");
+      yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
+        name: "alpha",
+        description: "Alpha",
+      });
+      const result = yield* run(fixture, ["context", "sync", "--source", fixture.sourceRoot], []);
+      expect(result.output).toContain("No changes");
+      expect(result.terminal).not.toContain("Select project skills");
+    }),
   );
 });

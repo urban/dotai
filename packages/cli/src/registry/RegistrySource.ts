@@ -1,15 +1,10 @@
+import { skillOriginFromStage } from "../source/SkillSnapshot";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { SourceWorkspace } from "../source/SourceWorkspace";
 import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
 import { Toolbox } from "../toolbox/Toolbox";
-import {
-  DescriptionSchema,
-  GitOriginSchema,
-  LocalOriginSchema,
-  RequestedRefSchema,
-  SkillNameSchema,
-} from "./RegistryState";
+import { DescriptionSchema, SkillNameSchema } from "./RegistryState";
 import { RegistryError } from "./RegistryError";
 
 type SkillOrigin = import("./RegistryState").SkillOrigin;
@@ -196,39 +191,11 @@ export class RegistrySource extends Context.Service<
               path: selectionRoot,
               reason: `Ambiguous duplicate source name ${manifest.name}. Narrow SOURCE to the intended skill; rename cannot disambiguate discovery.`,
             });
-          const relative = path.relative(selectionRoot, root) || ".";
-          const normalized = staged.normalizedSource;
-          const requestedRef = normalized._tag === "GitSource" ? normalized.ref : undefined;
-          const ref =
-            requestedRef === undefined
-              ? RequestedRefSchema.make({ kind: "default" })
-              : requestedRef.toLowerCase() === commit
-                ? RequestedRefSchema.make({ kind: "commit", value: requestedRef.toLowerCase() })
-                : RequestedRefSchema.make({ kind: "named", value: requestedRef });
-          let url = normalized._tag === "GitSource" ? normalized.URL : "";
-          if (URL.canParse(url)) {
-            const parsed = new URL(url);
-            parsed.password = "";
-            if (parsed.protocol !== "ssh:") parsed.username = "";
-            parsed.hash = "";
-            url = parsed.href;
-          }
-          const origin: SkillOrigin =
-            normalized._tag === "LocalSource"
-              ? LocalOriginSchema.make({
-                  kind: "local",
-                  path: selectionRoot,
-                  skillPath: relative,
-                  skillName: manifest.name,
-                })
-              : GitOriginSchema.make({
-                  kind: "git",
-                  url,
-                  requestedRef: ref,
-                  namespacePath: path.relative(staged.namespacePath, staged.selectionPath) || ".",
-                  skillPath: relative,
-                  skillName: manifest.name,
-                });
+          const origin = yield* skillOriginFromStage(staged, root, manifest.name).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.mapError((error) => RegistryError.make({ path: root, reason: String(error) })),
+          );
           skills.push({ name: manifest.name, root, origin, manifest, commit });
         }
         return skills.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

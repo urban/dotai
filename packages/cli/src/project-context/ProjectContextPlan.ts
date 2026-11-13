@@ -1,16 +1,7 @@
-type NormalizedSource = import("../source/Source").NormalizedSource;
+import { dual } from "effect/Function";
+import { sameOrigin } from "../source/SkillSnapshot";
+import { sameDigest } from "../toolbox/Toolbox";
 type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
-
-export interface ProjectContextPlanInput {
-  readonly currentSkills: ReadonlyArray<ProjectSkillRegistryEntry>;
-  readonly desiredSkillNames: ReadonlyArray<string>;
-  readonly registry: {
-    readonly source: NormalizedSource;
-    readonly skills: ReadonlyArray<ProjectSkillRegistryEntry>;
-  };
-  readonly source: NormalizedSource;
-}
-
 export type ProjectContextPlanStep =
   | { readonly _tag: "Add"; readonly skill: ProjectSkillRegistryEntry }
   | {
@@ -18,58 +9,53 @@ export type ProjectContextPlanStep =
       readonly previous: ProjectSkillRegistryEntry;
       readonly skill: ProjectSkillRegistryEntry;
     }
-  | { readonly _tag: "RetainRetired"; readonly skill: ProjectSkillRegistryEntry }
   | { readonly _tag: "Delete"; readonly skill: ProjectSkillRegistryEntry }
   | { readonly _tag: "Noop"; readonly skill: ProjectSkillRegistryEntry };
-
 export interface ProjectContextPlan {
   readonly sourceChanged: boolean;
   readonly steps: ReadonlyArray<ProjectContextPlanStep>;
 }
+export const contextEntryNeedsUpdate: {
+  (available: ProjectSkillRegistryEntry): (current: ProjectSkillRegistryEntry) => boolean;
+  (current: ProjectSkillRegistryEntry, available: ProjectSkillRegistryEntry): boolean;
+} = dual(
+  2,
+  (current: ProjectSkillRegistryEntry, available: ProjectSkillRegistryEntry): boolean =>
+    !sameDigest(current.snapshot.digest, available.snapshot.digest) ||
+    current.description !== available.description ||
+    current.draft !== available.draft,
+);
 
-const compareCodePoints = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0;
-
-const sourcesEqual = (left: NormalizedSource, right: NormalizedSource): boolean =>
-  left._tag === "LocalSource"
-    ? right._tag === "LocalSource" && left.filepath === right.filepath
-    : right._tag === "GitSource" &&
-      left.URL === right.URL &&
-      left.ref === right.ref &&
-      left.subpath === right.subpath;
-
-const entriesEqual = (left: ProjectSkillRegistryEntry, right: ProjectSkillRegistryEntry): boolean =>
-  left.name === right.name &&
-  left.sourcePath === right.sourcePath &&
-  left.description === right.description &&
-  left.draft === right.draft &&
-  left.sourceDigest === right.sourceDigest;
-
-export const planProjectContext = (input: ProjectContextPlanInput): ProjectContextPlan => {
-  const desiredNames = new Set(input.desiredSkillNames);
-  const currentByName = new Map(input.currentSkills.map((skill) => [skill.name, skill]));
-  const managedByName = new Map(input.registry.skills.map((skill) => [skill.name, skill]));
-  const allNames = new Set([...desiredNames, ...managedByName.keys()]);
-  const sourceChanged = !sourcesEqual(input.registry.source, input.source);
-  const steps = [...allNames]
-    .toSorted(compareCodePoints)
+export const planProjectContext = (input: {
+  readonly mode: "add" | "sync" | "remove";
+  readonly currentSkills: ReadonlyArray<ProjectSkillRegistryEntry>;
+  readonly selectedSkillNames: ReadonlyArray<string>;
+  readonly registry: { readonly skills: ReadonlyArray<ProjectSkillRegistryEntry> };
+}): ProjectContextPlan => {
+  const current = new Map(input.currentSkills.map((entry) => [entry.name, entry]));
+  const owned = new Map(input.registry.skills.map((entry) => [entry.name, entry]));
+  const steps = input.selectedSkillNames
+    .toSorted()
     .flatMap((name): ReadonlyArray<ProjectContextPlanStep> => {
-      const current = currentByName.get(name);
-      const managed = managedByName.get(name);
-
-      if (!desiredNames.has(name)) {
-        return managed === undefined ? [] : [{ _tag: "Delete", skill: managed }];
-      }
-      if (current === undefined) {
-        return managed === undefined ? [] : [{ _tag: "RetainRetired", skill: managed }];
-      }
-      if (managed === undefined) {
-        return [{ _tag: "Add", skill: current }];
-      }
-      return entriesEqual(current, managed) && !sourceChanged
-        ? [{ _tag: "Noop", skill: current }]
-        : [{ _tag: "Replace", previous: managed, skill: current }];
+      const available = current.get(name);
+      const previous = owned.get(name);
+      if (input.mode === "remove")
+        return previous === undefined ? [] : [{ _tag: "Delete", skill: previous }];
+      if (available === undefined) return [];
+      if (input.mode === "add")
+        return previous === undefined
+          ? [{ _tag: "Add", skill: available }]
+          : [{ _tag: "Noop", skill: previous }];
+      return previous !== undefined &&
+        sameOrigin(previous.snapshot, available.snapshot) &&
+        contextEntryNeedsUpdate(previous, available)
+        ? [{ _tag: "Replace", previous, skill: available }]
+        : [{ _tag: "Noop", skill: previous ?? available }];
     });
-
-  return { sourceChanged, steps };
+  return {
+    sourceChanged: steps.some(
+      (step) => step._tag === "Replace" && step.previous.catalog !== step.skill.catalog,
+    ),
+    steps,
+  };
 };

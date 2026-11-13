@@ -1,137 +1,74 @@
 import { Effect, Schema } from "effect";
+import { DescriptionSchema, SkillNameSchema, SnapshotSchema } from "../source/SkillSnapshot";
 
-import { makeSchemaJsonCodec } from "../persistence/SchemaJsonFile";
-import { NormalizedSourceSchema } from "../source/Source";
-
-export const PROJECT_CONTEXT_REGISTRY_VERSION = 1 as const;
-
-const isSafeRelativePath = (value: string): boolean => {
-  const segments = value.split("/");
-
-  return (
-    value.length > 0 &&
-    !value.startsWith("/") &&
-    !value.includes("\\") &&
-    segments.every(
-      (segment) =>
-        segment.length > 0 && segment !== "." && segment !== ".." && !segment.startsWith("."),
-    )
-  );
-};
-
-const doesNotContainRoutingMarkerLine = (value: string): boolean =>
-  value
-    .split(/\r\n|\n|\r/)
-    .every(
-      (line) => line !== "<!-- dotai context start -->" && line !== "<!-- dotai context end -->",
-    );
-
-export const ProjectSkillNameSchema = Schema.String.check(
-  Schema.isMaxLength(64),
-  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+export const PROJECT_CONTEXT_REGISTRY_VERSION = 2;
+export const ProjectSkillNameSchema = SkillNameSchema;
+export const ProjectSkillDescriptionSchema = DescriptionSchema.check(
+  Schema.makeFilter(
+    (value) =>
+      value
+        .split(/\r\n|\n|\r/u)
+        .every(
+          (line) =>
+            line !== "<!-- dotai context start -->" && line !== "<!-- dotai context end -->",
+        ),
+    { expected: "a description without dotai context marker lines" },
+  ),
 );
-
-export const ProjectSkillDigestSchema = Schema.String.check(
-  Schema.isPattern(/^sha256:[0-9a-f]{64}$/),
-);
-
-export const ProjectSkillSourcePathSchema = Schema.String.check(
-  Schema.makeFilter(isSafeRelativePath, { expected: "a safe POSIX relative path" }),
-);
-
-export const ProjectSkillDescriptionSchema = Schema.String.check(
-  Schema.isMaxLength(1024),
-  Schema.makeFilter(doesNotContainRoutingMarkerLine, {
-    expected: "a description without dotai context marker lines",
-  }),
-);
-
 export const ProjectSkillRegistryEntrySchema = Schema.Struct({
-  name: ProjectSkillNameSchema,
-  sourcePath: ProjectSkillSourcePathSchema,
+  name: SkillNameSchema,
   description: ProjectSkillDescriptionSchema,
   draft: Schema.Boolean,
-  sourceDigest: ProjectSkillDigestSchema,
+  catalog: Schema.Literals(["source", "registry"]),
+  snapshot: SnapshotSchema,
 });
-
 export type ProjectSkillRegistryEntry = typeof ProjectSkillRegistryEntrySchema.Type;
-
 export const ProjectContextRegistrySchema = Schema.Struct({
-  version: Schema.Literal(PROJECT_CONTEXT_REGISTRY_VERSION),
-  source: NormalizedSourceSchema,
+  version: Schema.Literal(2),
   skills: Schema.Array(ProjectSkillRegistryEntrySchema),
 });
-
 export type ProjectContextRegistry = typeof ProjectContextRegistrySchema.Type;
-
 export class ProjectContextRegistryInvalidError extends Schema.TaggedError<ProjectContextRegistryInvalidError>()(
   "ProjectContextRegistryInvalidError",
-  {
-    reason: Schema.String,
-  },
+  { reason: Schema.String },
 ) {}
-
-const registryJson = makeSchemaJsonCodec({
-  format: { space: 2, trailingNewline: true },
-  schema: ProjectContextRegistrySchema,
+export const contextRecreationGuidance =
+  "Only context v2 is supported. Preserve local edits and a Git/other backup; inspect and explicitly clear only old owned context toolboxes, the old manifest, and managed route section. Preserve unrelated AGENTS.md content and unmanaged files, then recreate with dotai context add. No automatic conversion is performed.";
+const validate = Effect.fnUntraced(function* (registry: ProjectContextRegistry) {
+  const names = new Set<string>();
+  for (const skill of registry.skills) {
+    if (names.has(skill.name))
+      return yield* ProjectContextRegistryInvalidError.make({
+        reason: `Duplicate project skill name: ${skill.name}.`,
+      });
+    names.add(skill.name);
+    if (skill.snapshot.kind === "local" && skill.name !== skill.snapshot.skillName)
+      return yield* ProjectContextRegistryInvalidError.make({
+        reason: `Local project skill ${skill.name} differs from original name ${skill.snapshot.skillName}.`,
+      });
+  }
+  return ProjectContextRegistrySchema.make({
+    version: 2,
+    skills: registry.skills.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+  });
 });
-
-const compareCodePoints = (left: string, right: string): number =>
-  left < right ? -1 : left > right ? 1 : 0;
-
-const canonicalizeRegistry = (registry: ProjectContextRegistry): ProjectContextRegistry => ({
-  source: registry.source,
-  skills: registry.skills.toSorted((left, right) => compareCodePoints(left.name, right.name)),
-  version: PROJECT_CONTEXT_REGISTRY_VERSION,
-});
-
-const findDuplicateName = (
-  entries: ReadonlyArray<ProjectSkillRegistryEntry>,
-): string | undefined => {
-  const seen = new Set<string>();
-
-  return entries.find((entry) => {
-    if (seen.has(entry.name)) {
-      return true;
-    }
-    seen.add(entry.name);
-    return false;
-  })?.name;
-};
-
-const validateUniqueNames = (
-  registry: ProjectContextRegistry,
-): Effect.Effect<ProjectContextRegistry, ProjectContextRegistryInvalidError> => {
-  const duplicate = findDuplicateName(registry.skills);
-
-  return duplicate === undefined
-    ? Effect.succeed(canonicalizeRegistry(registry))
-    : Effect.fail(
-        ProjectContextRegistryInvalidError.make({
-          reason: `Duplicate project skill name: ${duplicate}`,
-        }),
-      );
-};
-
-export const decodeProjectContextRegistry = (
-  input: string,
-): Effect.Effect<ProjectContextRegistry, ProjectContextRegistryInvalidError> =>
-  registryJson.decode(input).pipe(
-    Effect.mapError((error) => ProjectContextRegistryInvalidError.make({ reason: error.message })),
-    Effect.flatMap(validateUniqueNames),
+const json = Schema.fromJsonString(ProjectContextRegistrySchema, { space: 2 });
+export const decodeProjectContextRegistry = (input: string) =>
+  Schema.decodeEffect(json, { onExcessProperty: "error" })(input).pipe(
+    Effect.mapError((error) =>
+      ProjectContextRegistryInvalidError.make({
+        reason: `${error.message} ${contextRecreationGuidance}`,
+      }),
+    ),
+    Effect.flatMap(validate),
   );
-
-export const encodeProjectContextRegistry = (
-  registry: ProjectContextRegistry,
-): Effect.Effect<string, ProjectContextRegistryInvalidError> =>
-  validateUniqueNames(registry).pipe(
-    Effect.flatMap((validated) =>
-      registryJson
-        .encode(validated)
-        .pipe(
-          Effect.mapError((error) =>
-            ProjectContextRegistryInvalidError.make({ reason: error.message }),
-          ),
-        ),
+export const encodeProjectContextRegistry = (registry: ProjectContextRegistry) =>
+  validate(registry).pipe(
+    Effect.flatMap((value) => Schema.encodeEffect(json)(value)),
+    Effect.map((value) => `${value}\n`),
+    Effect.mapError((error) =>
+      error._tag === "ProjectContextRegistryInvalidError"
+        ? error
+        : ProjectContextRegistryInvalidError.make({ reason: error.message }),
     ),
   );
