@@ -1,7 +1,7 @@
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
@@ -14,7 +14,7 @@ type GitSource = import("./Source").GitSource;
 type NormalizedSource = import("./Source").NormalizedSource;
 type StagedSource = import("./Source").StagedSource;
 import { RuntimeDirectories } from "../runtime/RuntimeDirectories";
-import { GitSourceSchema, LocalSourceSchema } from "./Source";
+import { GitSourceSchema, LocalSourceSchema, VerifiedCommitSchema } from "./Source";
 type MissingHomeDirectoryError = import("../runtime/RuntimeDirectories").MissingHomeDirectoryError;
 
 const normalizeRef = (value: string): string | undefined => {
@@ -130,7 +130,9 @@ const normalizeGitUrl = (source: string): GitSource => {
     }
   }
 
-  return makeGitSource(source, normalizeRef(parsed.hash.replace(/^#/u, "")));
+  const ref = normalizeRef(parsed.hash.replace(/^#/u, ""));
+  parsed.hash = "";
+  return makeGitSource(parsed.href, ref);
 };
 
 const isGitSourceLocator = (source: string): boolean =>
@@ -205,19 +207,15 @@ export class SourceWorkspace extends Context.Service<
                 .pipe(Effect.ignore),
           );
           const repositoryPath = path.join(workspacePath, "repo");
-          const cloneArguments =
-            normalizedSource.ref === undefined
-              ? ["clone", "--quiet", "--depth", "1", normalizedSource.URL, repositoryPath]
-              : [
-                  "clone",
-                  "--quiet",
-                  "--depth",
-                  "1",
-                  "--branch",
-                  normalizedSource.ref,
-                  normalizedSource.URL,
-                  repositoryPath,
-                ];
+          const cloneArguments = [
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+            "--",
+            normalizedSource.URL,
+            repositoryPath,
+          ];
 
           const exitCode = yield* childProcessSpawner.exitCode(
             ChildProcess.make("git", cloneArguments, {
@@ -232,10 +230,66 @@ export class SourceWorkspace extends Context.Service<
             });
           }
 
+          if (normalizedSource.ref !== undefined) {
+            const fetchCode = yield* childProcessSpawner.exitCode(
+              ChildProcess.make(
+                "git",
+                ["fetch", "--quiet", "--depth", "1", "--", "origin", normalizedSource.ref],
+                { cwd: repositoryPath },
+              ),
+            );
+            if (fetchCode !== 0)
+              return yield* SourceMaterializationFailedError.make({
+                reason: "Cannot resolve the requested Git ref or commit.",
+                source: sourceLocator,
+              });
+            const checkoutCode = yield* childProcessSpawner.exitCode(
+              ChildProcess.make("git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"], {
+                cwd: repositoryPath,
+              }),
+            );
+            if (checkoutCode !== 0)
+              return yield* SourceMaterializationFailedError.make({
+                reason: "Cannot check out the resolved Git commit.",
+                source: sourceLocator,
+              });
+          }
+
+          if (
+            normalizedSource.subpath !== undefined &&
+            (path.isAbsolute(normalizedSource.subpath) ||
+              normalizedSource.subpath.includes("\\") ||
+              normalizedSource.subpath.includes("\0") ||
+              normalizedSource.subpath
+                .split("/")
+                .some((part) => part.length === 0 || part === "." || part === ".."))
+          )
+            return yield* SourceMaterializationFailedError.make({
+              reason: "Expected a contained repository-relative source namespace.",
+              source: sourceLocator,
+            });
+
+          const canonicalRepository = yield* fileSystem.realPath(repositoryPath);
+          const commit = yield* childProcessSpawner
+            .string(
+              ChildProcess.make("git", ["rev-parse", "--verify", "HEAD^{commit}"], {
+                cwd: canonicalRepository,
+              }),
+            )
+            .pipe(
+              Effect.map((output) => output.trim()),
+              Effect.flatMap(Schema.decodeEffect(VerifiedCommitSchema)),
+              Effect.mapError((error) =>
+                SourceMaterializationFailedError.make({
+                  source: sourceLocator,
+                  reason: `Cannot verify resolved Git commit: ${String(error)}`,
+                }),
+              ),
+            );
           const selectionPath =
             normalizedSource.subpath === undefined
-              ? repositoryPath
-              : path.join(repositoryPath, normalizedSource.subpath);
+              ? canonicalRepository
+              : path.join(canonicalRepository, normalizedSource.subpath);
           const selectionExists = yield* fileSystem.exists(selectionPath);
 
           if (!selectionExists) {
@@ -244,10 +298,20 @@ export class SourceWorkspace extends Context.Service<
               source: sourceLocator,
             });
           }
+          if ((yield* fileSystem.realPath(selectionPath)) !== selectionPath)
+            return yield* SourceMaterializationFailedError.make({
+              reason: "Selected Git namespace must not traverse symbolic links.",
+              source: sourceLocator,
+            });
+
+          // The clone's administrative directory is acquisition machinery, not
+          // an upstream toolbox resource (including when SKILL.md is at root).
+          yield* fileSystem.remove(path.join(canonicalRepository, ".git"), { recursive: true });
 
           return {
             normalizedSource,
-            namespacePath: repositoryPath,
+            commit,
+            namespacePath: canonicalRepository,
             selectionPath,
             sourceLocator,
             workspacePath,

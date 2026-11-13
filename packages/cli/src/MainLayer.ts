@@ -14,6 +14,12 @@ import { SkillWorkflows } from "./skills/SkillWorkflows";
 import { SourceWorkspace } from "./source/SourceWorkspace";
 import { TargetPaths } from "./skills/TargetPaths";
 import { WorkIndicator } from "./runtime/WorkIndicator";
+import { PathEvidence } from "./filesystem/PathEvidence";
+import { SafeWrites } from "./filesystem/SafeWrites";
+import { Toolbox } from "./toolbox/Toolbox";
+import { RegistryStore } from "./registry/RegistryStore";
+import { RegistrySource } from "./registry/RegistrySource";
+import { Registry } from "./registry/Registry";
 
 export type MainLayerServices =
   | DependencyPlanner
@@ -28,7 +34,13 @@ export type MainLayerServices =
   | SkillWorkflows
   | SourceWorkspace
   | TargetPaths
-  | WorkIndicator;
+  | WorkIndicator
+  | PathEvidence
+  | SafeWrites
+  | Toolbox
+  | RegistryStore
+  | RegistrySource
+  | Registry;
 
 export type MainLayerOptions<WorkIndicatorRequirements = never> = {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
@@ -60,7 +72,31 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
     repoLinkRegistryLayer,
     workIndicatorLayer,
   );
+  const evidenceLayer = PathEvidence.layer;
+  const mechanismLayer = Layer.mergeAll(
+    SafeWrites.layer,
+    evidenceLayer,
+    Toolbox.layer.pipe(Layer.provide(evidenceLayer)),
+  );
+  const storeLayer = RegistryStore.layer.pipe(
+    Layer.provide(Layer.mergeAll(mechanismLayer, runtimeDirectoriesLayer)),
+  );
+  const sourceLayer = RegistrySource.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        mechanismLayer,
+        SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
+      ),
+    ),
+  );
+  const registryLayer = Registry.layer.pipe(
+    Layer.provide(Layer.mergeAll(mechanismLayer, storeLayer, sourceLayer)),
+  );
   const coreLayer = Layer.mergeAll(
+    mechanismLayer,
+    storeLayer,
+    sourceLayer,
+    registryLayer,
     runtimeDirectoriesLayer,
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),

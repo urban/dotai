@@ -18,10 +18,19 @@ export const NormalizedSourceSchema = Schema.Union([LocalSourceSchema, GitSource
 
 export type NormalizedSource = typeof NormalizedSourceSchema.Type;
 
-export interface StagedSource {
+export const VerifiedCommitSchema = Schema.String.check(
+  Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
+);
+
+interface SourceLocation {
   readonly sourceLocator: string;
-  readonly normalizedSource: NormalizedSource;
   readonly workspacePath: string;
   readonly namespacePath: string;
   readonly selectionPath: string;
 }
+
+export type StagedSource = SourceLocation &
+  (
+    | { readonly normalizedSource: LocalSource }
+    | { readonly normalizedSource: GitSource; readonly commit: string }
+  );
