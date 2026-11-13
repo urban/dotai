@@ -1,5 +1,9 @@
-import { Console, Effect, Option } from "effect";
-import { Argument, Command, Flag } from "effect/unstable/cli";
+import { Console, Effect, FileSystem, Option, Path, Terminal } from "effect";
+import { Argument, Command, Flag, Prompt } from "effect/unstable/cli";
+import { Registry } from "../../registry/Registry";
+import { RegistryInputError } from "../../registry/RegistryError";
+import { SkillActivations } from "../../skills/SkillActivations";
+import { makeProvidePromptEnvironment } from "../PromptEnvironment";
 
 import { SkillSelection, toRequestedSkillNames } from "../../skills/SkillSelection";
 import { SkillWorkflows } from "../../skills/SkillWorkflows";
@@ -9,8 +13,6 @@ import {
   renderDiscoverWorkflowResult,
   renderInstallWorkflowFailure,
   renderInstallWorkflowResult,
-  renderListWorkflowFailure,
-  renderListWorkflowResult,
   renderNoEligibleSelection,
   renderReadFailure,
   renderSelectionCancelled,
@@ -26,28 +28,101 @@ export const skillsRootCommand = Command.make("skills").pipe(
   }),
 );
 
+const targetOptions = {
+  target: Flag.string("target").pipe(Flag.optional),
+};
 const listCommand = Command.make(
   "list",
-  {},
-  Effect.fnUntraced(function* () {
+  { ...targetOptions, all: Flag.boolean("all").pipe(Flag.withDefault(false)) },
+  Effect.fnUntraced(function* (input) {
     const { global } = yield* skillsRootCommand;
-    const targetPaths = yield* TargetPaths;
-    const workflows = yield* SkillWorkflows;
-    const input = { global };
-
-    yield* Effect.matchEffect(targetPaths.resolve(input), {
-      onFailure: (error) => Console.error(renderListWorkflowFailure(error)),
-      onSuccess: (target) =>
-        Effect.matchEffect(workflows.list(input), {
-          onFailure: (error) =>
-            Console.error(
-              error._tag === "PlatformError"
-                ? renderReadFailure("Error: failed to read installed skills", { target }, error)
-                : renderListWorkflowFailure(error, target),
-            ),
-          onSuccess: (result) => Console.log(renderListWorkflowResult(result)),
-        }),
+    const result = yield* (yield* SkillActivations).list({
+      global,
+      ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
     });
+    const visible = result.entries.filter((entry) => input.all || !entry.internal);
+    yield* Console.log(
+      `Target: ${result.target.kind}\nTarget root: ${result.target.rootPath}${result.reconciled ? "\nReconciled verified moved target location in the shared registry." : ""}\n${visible.length === 0 ? "No activated skills." : visible.map((entry) => `- ${entry.name} (${entry.mode}): ${entry.state}\n  ${entry.description}\n  ${entry.detail}`).join("\n")}`,
+    );
+  }),
+);
+const addCommand = Command.make(
+  "add",
+  {
+    ...targetOptions,
+    names: Argument.string("name").pipe(Argument.variadic()),
+    all: Flag.boolean("all").pipe(Flag.withDefault(false)),
+    copy: Flag.boolean("copy").pipe(Flag.withDefault(false)),
+    link: Flag.boolean("link").pipe(Flag.withDefault(false)),
+    nonInteractive: Flag.boolean("non-interactive").pipe(Flag.withDefault(false)),
+  },
+  Effect.fnUntraced(function* (input) {
+    const { global } = yield* skillsRootCommand;
+    if (global && Option.isSome(input.target))
+      return yield* RegistryInputError.make({
+        reason: "--target and --global are mutually exclusive.",
+      });
+    if (input.copy && input.link)
+      return yield* RegistryInputError.make({
+        reason: "--copy and --link are mutually exclusive.",
+      });
+    if (input.all && input.names.length > 0)
+      return yield* RegistryInputError.make({
+        reason: "--all and explicit names are mutually exclusive.",
+      });
+    let names: ReadonlyArray<string> = input.names;
+    if (input.all || names.length === 0) {
+      const choices = (yield* (yield* Registry).catalog()).filter((skill) => !skill.internal);
+      if (choices.length === 0) {
+        yield* Console.log("No eligible registered skills to add.");
+        return;
+      }
+      if (input.all) names = choices.map((skill) => skill.name);
+      else {
+        if (input.nonInteractive || !process.stdin.isTTY)
+          return yield* RegistryInputError.make({
+            reason:
+              "Choose registered names or use --all; selection input is unavailable. Example: dotai skills add NAME --non-interactive",
+          });
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const terminal = yield* Terminal.Terminal;
+        names = yield* makeProvidePromptEnvironment({ fileSystem, path, terminal })(
+          Prompt.multiSelect({
+            message: "Select registered skills to add:",
+            choices: choices.map((skill) => ({
+              title: `${skill.name} (${skill.backing === "local" ? "live local" : "managed Git"})`,
+              description: `${skill.description}\n${skill.snapshot.kind === "local" ? skill.snapshot.path : skill.snapshot.url}`,
+              value: skill.name,
+              selected: false,
+            })),
+          }).pipe(Prompt.run),
+        );
+      }
+    }
+    const result = yield* (yield* SkillActivations).add({
+      global,
+      ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
+      names,
+      mode: input.copy ? "copy" : "link",
+    });
+    yield* Console.log(
+      result.outcomes.length === 0
+        ? "No skills selected; nothing changed."
+        : result.outcomes
+            .map((entry) => `${entry.name}: ${entry.status} (${entry.mode})`)
+            .join("\n"),
+    );
+    if (result.reconciled)
+      yield* Console.log("Reconciled verified moved target location in the shared registry.");
+    if (result.outcomes.some((entry) => entry.mode === "link" && entry.status === "added"))
+      yield* Console.log(
+        "Linked edits affect shared source content. Links are machine-specific; agents may need to reload instructions.",
+      );
+    if (result.outcomes.some((entry) => entry.mode === "copy" && entry.status === "added"))
+      yield* Console.log("Copies are independent snapshots; refresh explicitly to advance them.");
+    for (const entry of result.retained)
+      yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
   }),
 );
 
@@ -172,7 +247,7 @@ const installCommand = Command.make(
         }),
     });
   }),
-).pipe(Command.withAlias("add"));
+);
 
 const uninstallCommand = Command.make(
   "uninstall",
@@ -318,6 +393,7 @@ const updateCommand = Command.make(
 
 const subcommands = Command.withSubcommands([
   listCommand,
+  addCommand,
   discoverCommand,
   installCommand,
   uninstallCommand,

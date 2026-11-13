@@ -771,7 +771,7 @@ describe("dotai skills install", () => {
                 };
 
                 try {
-                  yield* runDotaiCli(["skills", "add", sourceUrl]);
+                  yield* runDotaiCli(["skills", "install", sourceUrl]);
                 } finally {
                   console.log = originalConsoleLog;
                 }
@@ -839,63 +839,71 @@ describe("dotai skills install", () => {
         }),
     );
 
-    platformIt.effect("routes the add alias through the multi-root install workflow", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
+    platformIt.effect(
+      "routes the legacy install command through the multi-root install workflow",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
 
-        const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-install-");
+          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-install-");
 
-        yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
-          description: "Alpha skill description",
-          name: "alpha",
-        });
-        yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
-          description: "Beta skill description",
-          name: "beta",
-        });
+          yield* writeSkillFixture(fixturePaths.sourceRoot, "alpha-skill", {
+            description: "Alpha skill description",
+            name: "alpha",
+          });
+          yield* writeSkillFixture(fixturePaths.sourceRoot, "beta-skill", {
+            description: "Beta skill description",
+            name: "beta",
+          });
 
-        const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
-        );
+          const runtime = ManagedRuntime.make(
+            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          );
 
-        yield* Effect.promise(() =>
-          runtime.runPromise(
-            Effect.gen(function* () {
-              const output: Array<string> = [];
-              const originalConsoleLog = console.log;
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                const output: Array<string> = [];
+                const originalConsoleLog = console.log;
 
-              console.log = (...args: ReadonlyArray<unknown>) => {
-                output.push(args.map((value) => String(value)).join(" "));
-              };
+                console.log = (...args: ReadonlyArray<unknown>) => {
+                  output.push(args.map((value) => String(value)).join(" "));
+                };
 
-              try {
-                yield* runDotaiCli(["skills", "add", fixturePaths.sourceRoot, "alpha", "beta"]);
-              } finally {
-                console.log = originalConsoleLog;
-              }
+                try {
+                  yield* runDotaiCli([
+                    "skills",
+                    "install",
+                    fixturePaths.sourceRoot,
+                    "alpha",
+                    "beta",
+                  ]);
+                } finally {
+                  console.log = originalConsoleLog;
+                }
 
-              const rendered = output.join("\n");
+                const rendered = output.join("\n");
 
-              expect(rendered).toContain("Installed skills");
-              expect(rendered).toContain("Directly installed:");
-              expect(rendered).toContain("- alpha");
-              expect(rendered).toContain("- beta");
-            }),
-          ),
-        );
+                expect(rendered).toContain("Installed skills");
+                expect(rendered).toContain("Directly installed:");
+                expect(rendered).toContain("- alpha");
+                expect(rendered).toContain("- beta");
+              }),
+            ),
+          );
 
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-          ),
-        ).toBe(true);
-        expect(
-          yield* fileSystem.exists(
-            path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-          ),
-        ).toBe(true);
-      }),
+          expect(
+            yield* fileSystem.exists(
+              path.join(fixturePaths.projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
+            ),
+          ).toBe(true);
+          expect(
+            yield* fileSystem.exists(
+              path.join(fixturePaths.projectRoot, ".agents", "skills", "beta", "SKILL.md"),
+            ),
+          ).toBe(true);
+        }),
     );
   });
 });

@@ -23,6 +23,25 @@ export const TargetManifestSchema = Schema.Struct({
   skills: Schema.Record(SkillNameSchema, ActivationSchema),
 });
 export type TargetManifest = typeof TargetManifestSchema.Type;
+export type Activation = typeof ActivationSchema.Type;
+export interface TargetLocation {
+  readonly kind: "local" | "global";
+  readonly rootPath: string;
+  readonly skillsPath: string;
+  readonly manifestPath: string;
+}
+export type OwnedPath =
+  | { readonly kind: "missing" }
+  | {
+      readonly kind: "link";
+      readonly identity: import("../filesystem/PathEvidence").PathIdentity;
+      readonly target: string;
+    }
+  | {
+      readonly kind: "copy";
+      readonly identity: import("../filesystem/PathEvidence").PathIdentity;
+      readonly digest: import("../toolbox/Toolbox").ToolboxDigest;
+    };
 export interface KnownLink {
   readonly targetId: string;
   readonly targetPath: string;
@@ -37,6 +56,15 @@ export interface KnownLink {
 export class TargetOwnership extends Context.Service<
   TargetOwnership,
   {
+    readonly locations: (rootPath: string, kind: "local" | "global") => TargetLocation;
+    readonly read: (
+      target: TargetLocation,
+    ) => Effect.Effect<Option.Option<TargetManifest>, TargetOwnershipError>;
+    readonly inspect: (
+      target: TargetLocation,
+      name: string,
+      activation: Activation,
+    ) => Effect.Effect<OwnedPath, TargetOwnershipError>;
     readonly verifyKnownLink: (
       input: KnownLink,
     ) => Effect.Effect<"active" | "removed", TargetOwnershipError>;
@@ -49,55 +77,26 @@ export class TargetOwnership extends Context.Service<
       const path = yield* Path.Path;
       const evidence = yield* PathEvidence;
       const toolbox = yield* Toolbox;
-      const verifyKnownLink = (input: KnownLink) =>
+      const locations = (rootPath: string, kind: "local" | "global"): TargetLocation => ({
+        kind,
+        rootPath,
+        skillsPath: path.join(rootPath, ".agents", "skills"),
+        manifestPath:
+          kind === "local"
+            ? path.join(rootPath, "dotai-lock.json")
+            : path.join(rootPath, ".agents", ".dotai-lock.json"),
+      });
+      const read = (target: TargetLocation) =>
         Effect.gen(function* () {
-          if ((yield* fs.realPath(input.targetPath)) !== input.targetPath)
+          if (
+            (yield* fs.realPath(target.rootPath)) !== target.rootPath ||
+            (yield* fs.stat(target.rootPath)).type !== "Directory"
+          )
             return yield* TargetOwnershipError.make({
-              path: input.targetPath,
-              reason:
-                "Known target canonical location changed; reconcile its identity before proceeding.",
+              path: target.rootPath,
+              reason: "Target must be an existing canonical directory.",
             });
-          const candidates = [
-            {
-              manifest: path.join(input.targetPath, "dotai-lock.json"),
-              skills: path.join(input.targetPath, ".agents", "skills"),
-            },
-            {
-              manifest: path.join(input.targetPath, ".agents", ".dotai-lock.json"),
-              skills: path.join(input.targetPath, ".agents", "skills"),
-            },
-          ];
-          const matching: Array<{ readonly manifest: TargetManifest; readonly skills: string }> =
-            [];
-          for (const candidate of candidates) {
-            const info = yield* evidence.optional(candidate.manifest);
-            if (Option.isNone(info)) continue;
-            if (!info.value.isFile())
-              return yield* TargetOwnershipError.make({
-                path: candidate.manifest,
-                reason: "Target manifest must be a regular file.",
-              });
-            const manifest = yield* Schema.decodeEffect(
-              Schema.fromJsonString(TargetManifestSchema),
-              { onExcessProperty: "error" },
-            )(yield* fs.readFileString(candidate.manifest)).pipe(
-              Effect.mapError((error) =>
-                TargetOwnershipError.make({
-                  path: candidate.manifest,
-                  reason: `Invalid/unsupported activation ownership. Preserve it and reconcile manually: ${error.message}`,
-                }),
-              ),
-            );
-            if (manifest.targetId === input.targetId)
-              matching.push({ manifest, skills: candidate.skills });
-          }
-          const owned = matching[0];
-          if (matching.length !== 1 || owned === undefined)
-            return yield* TargetOwnershipError.make({
-              path: input.targetPath,
-              reason: "Known target identity is missing or ambiguous; its link usage is uncertain.",
-            });
-          for (const directory of [path.dirname(owned.skills), owned.skills]) {
+          for (const directory of [path.dirname(target.skillsPath), target.skillsPath]) {
             const actual = yield* evidence.optional(directory);
             if (
               Option.isSome(actual) &&
@@ -108,6 +107,92 @@ export class TargetOwnership extends Context.Service<
                 reason: "Target skill storage is replaced or traverses an unexpected link.",
               });
           }
+          const actual = yield* evidence.optional(target.manifestPath);
+          if (Option.isNone(actual)) return Option.none<TargetManifest>();
+          if (!actual.value.isFile())
+            return yield* TargetOwnershipError.make({
+              path: target.manifestPath,
+              reason: "Target manifest must be a regular file.",
+            });
+          const manifest = yield* Schema.decodeEffect(Schema.fromJsonString(TargetManifestSchema), {
+            onExcessProperty: "error",
+          })(yield* fs.readFileString(target.manifestPath)).pipe(
+            Effect.mapError((error) =>
+              TargetOwnershipError.make({
+                path: target.manifestPath,
+                reason: `Invalid/unsupported activation ownership. Preserve edits and backups, then manually recreate this target's ordinary activations; no old-format conversion is supported. ${error.message}`,
+              }),
+            ),
+          );
+          return Option.some(manifest);
+        }).pipe(
+          Effect.mapError((error) =>
+            error._tag === "TargetOwnershipError"
+              ? error
+              : TargetOwnershipError.make({ path: target.manifestPath, reason: String(error) }),
+          ),
+        );
+      const inspect = (target: TargetLocation, name: string, activation: Activation) =>
+        Effect.gen(function* (): Effect.fn.Return<
+          OwnedPath,
+          | import("effect/PlatformError").PlatformError
+          | import("../filesystem/PathEvidence").PathEvidenceError
+          | import("../toolbox/Toolbox").ToolboxError
+          | TargetOwnershipError
+        > {
+          const location = path.join(target.skillsPath, name);
+          const actual = yield* evidence.optional(location);
+          if (Option.isNone(actual)) return { kind: "missing" };
+          if (activation.kind === "link") {
+            if (!actual.value.isSymbolicLink())
+              return yield* TargetOwnershipError.make({
+                path: location,
+                reason: "Owned link was replaced by a different path kind.",
+              });
+            return {
+              kind: "link",
+              identity: actual.value,
+              target: yield* evidence.linkText(location),
+            };
+          }
+          if (!actual.value.isDirectory() || (yield* fs.realPath(location)) !== location)
+            return yield* TargetOwnershipError.make({
+              path: location,
+              reason: "Owned copy was replaced or traverses a link.",
+            });
+          return { kind: "copy", identity: actual.value, digest: yield* toolbox.digest(location) };
+        }).pipe(
+          Effect.mapError((error) =>
+            error._tag === "TargetOwnershipError"
+              ? error
+              : TargetOwnershipError.make({
+                  path: path.join(target.skillsPath, name),
+                  reason: String(error),
+                }),
+          ),
+        );
+      const verifyKnownLink = (input: KnownLink) =>
+        Effect.gen(function* () {
+          if ((yield* fs.realPath(input.targetPath)) !== input.targetPath)
+            return yield* TargetOwnershipError.make({
+              path: input.targetPath,
+              reason:
+                "Known target canonical location changed; reconcile its identity before proceeding.",
+            });
+          const matching: Array<{ readonly manifest: TargetManifest; readonly skills: string }> =
+            [];
+          for (const kind of ["local", "global"] satisfies ReadonlyArray<"local" | "global">) {
+            const target = locations(input.targetPath, kind);
+            const manifest = yield* read(target);
+            if (Option.isSome(manifest) && manifest.value.targetId === input.targetId)
+              matching.push({ manifest: manifest.value, skills: target.skillsPath });
+          }
+          const owned = matching[0];
+          if (matching.length !== 1 || owned === undefined)
+            return yield* TargetOwnershipError.make({
+              path: input.targetPath,
+              reason: "Known target identity is missing or ambiguous; its link usage is uncertain.",
+            });
           const destination = path.join(owned.skills, input.name);
           const entry = owned.manifest.skills[input.name];
           const actual = yield* evidence.optional(destination);
@@ -154,7 +239,7 @@ export class TargetOwnership extends Context.Service<
                 }),
           ),
         );
-      return TargetOwnership.of({ verifyKnownLink });
+      return TargetOwnership.of({ locations, read, inspect, verifyKnownLink });
     }),
   );
 }

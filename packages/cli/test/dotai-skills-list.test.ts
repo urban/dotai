@@ -70,7 +70,9 @@ describe("dotai skills list", () => {
               const rendered = output.join("\n");
 
               expect(rendered).toContain("Target: global");
-              expect(rendered).toContain(`Target root: ${fixturePaths.homeRoot}`);
+              expect(rendered).toContain(
+                `Target root: ${yield* (yield* FileSystem.FileSystem).realPath(fixturePaths.homeRoot)}`,
+              );
               expect(rendered).toContain("- global-skill");
             }),
           ),
@@ -387,47 +389,48 @@ describe("dotai skills list", () => {
         }),
     );
 
-    platformIt.effect("fails list when an installed skill manifest is malformed", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
+    platformIt.effect(
+      "lists malformed unmanaged skill paths without adopting or changing them",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
 
-        const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-list-");
-        const brokenSkillRoot = path.join(fixturePaths.localSkillsRoot, "broken-installed");
-        yield* fileSystem.makeDirectory(brokenSkillRoot, { recursive: true });
-        yield* fileSystem.writeFileString(path.join(brokenSkillRoot, "SKILL.md"), "# broken\n");
-        const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
-        );
+          const fixturePaths = yield* makeDotaiFixturePaths("dotai-skills-list-");
+          const brokenSkillRoot = path.join(fixturePaths.localSkillsRoot, "broken-installed");
+          yield* fileSystem.makeDirectory(brokenSkillRoot, { recursive: true });
+          yield* fileSystem.writeFileString(path.join(brokenSkillRoot, "SKILL.md"), "# broken\n");
+          const runtime = ManagedRuntime.make(
+            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          );
 
-        yield* Effect.promise(() =>
-          runtime.runPromise(
-            Effect.gen(function* () {
-              const output: Array<string> = [];
-              const originalConsoleError = console.error;
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                const output: Array<string> = [];
+                const originalConsoleLog = console.log;
 
-              console.error = (...args: ReadonlyArray<unknown>) => {
-                output.push(args.map((value) => String(value)).join(" "));
-              };
+                console.log = (...args: ReadonlyArray<unknown>) => {
+                  output.push(args.map((value) => String(value)).join(" "));
+                };
 
-              try {
-                yield* runDotaiCli(["skills", "list"]);
-              } finally {
-                console.error = originalConsoleError;
-              }
+                try {
+                  yield* runDotaiCli(["skills", "list"]);
+                } finally {
+                  console.log = originalConsoleLog;
+                }
 
-              const rendered = output.join("\n");
+                const rendered = output.join("\n");
 
-              expect(rendered).toContain("Error: invalid skill manifest");
-              expect(rendered).toContain(`Manifest: ${path.join(brokenSkillRoot, "SKILL.md")}`);
-              expect(rendered).toContain("No files or lock file were changed.");
-              expect(
-                yield* fileSystem.exists(path.join(fixturePaths.projectRoot, "dotai-lock.json")),
-              ).toBe(false);
-            }),
-          ),
-        );
-      }),
+                expect(rendered).toContain("broken-installed (unmanaged): unmanaged");
+                expect(rendered).toContain("Not owned by Dotai; preserved.");
+                expect(
+                  yield* fileSystem.exists(path.join(fixturePaths.projectRoot, "dotai-lock.json")),
+                ).toBe(false);
+              }),
+            ),
+          );
+        }),
     );
   });
 });

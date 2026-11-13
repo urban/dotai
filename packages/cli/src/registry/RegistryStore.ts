@@ -155,7 +155,26 @@ export class RegistryStore extends Context.Service<
       });
       const save = Effect.fnUntraced(function* (state: CentralState) {
         const paths = yield* locations;
-        const next = CentralStateSchema.make({ ...state, generation: yield* crypto.randomUUIDv4 });
+        const next = CentralStateSchema.make({
+          ...state,
+          generation: yield* crypto.randomUUIDv4,
+          entries: Object.fromEntries(
+            Object.entries(state.entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+          ),
+          targets: Object.fromEntries(
+            Object.entries(state.targets)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([id, target]) => [
+                id,
+                {
+                  ...target,
+                  skills: Object.fromEntries(
+                    Object.entries(target.skills).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+                  ),
+                },
+              ]),
+          ),
+        });
         yield* validateCentralState(next);
         const encoded = yield* Schema.encodeEffect(
           Schema.fromJsonString(CentralStateSchema, { space: 2 }),

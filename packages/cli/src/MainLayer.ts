@@ -22,6 +22,8 @@ import { RegistrySource } from "./registry/RegistrySource";
 import { Registry } from "./registry/Registry";
 import { RegistryMaintenance } from "./registry/RegistryMaintenance";
 import { TargetOwnership } from "./activation-ownership/TargetOwnership";
+import { ActivationTarget } from "./skills/ActivationTarget";
+import { SkillActivations } from "./skills/SkillActivations";
 
 export type MainLayerServices =
   | DependencyPlanner
@@ -44,7 +46,9 @@ export type MainLayerServices =
   | RegistrySource
   | Registry
   | RegistryMaintenance
-  | TargetOwnership;
+  | TargetOwnership
+  | ActivationTarget
+  | SkillActivations;
 
 export type MainLayerOptions<WorkIndicatorRequirements = never> = {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
@@ -102,7 +106,25 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
       Layer.mergeAll(mechanismLayer, storeLayer, sourceLayer, registryLayer, ownershipLayer),
     ),
   );
+  const activationTargetLayer = ActivationTarget.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(mechanismLayer, registryLayer, ownershipLayer, runtimeDirectoriesLayer),
+    ),
+  );
+  const activationLayer = SkillActivations.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        mechanismLayer,
+        registryLayer,
+        ownershipLayer,
+        storeLayer,
+        activationTargetLayer,
+      ),
+    ),
+  );
   const coreLayer = Layer.mergeAll(
+    activationTargetLayer,
+    activationLayer,
     mechanismLayer,
     storeLayer,
     sourceLayer,
