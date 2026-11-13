@@ -160,16 +160,14 @@ const makeSkillActivations = Effect.gen(function* () {
                 path: target.manifestPath,
                 reason: `Link ${name} has no matching registry authority.`,
               });
-            const owned = yield* registry
-              .ownedReference(name, registration)
-              .pipe(
-                Effect.mapError((error) =>
-                  TargetOwnershipError.make({
-                    path: path.join(target.skillsPath, name),
-                    reason: String(error),
-                  }),
-                ),
-              );
+            const owned = yield* registry.ownedReference(name, registration).pipe(
+              Effect.mapError((error) =>
+                TargetOwnershipError.make({
+                  path: path.join(target.skillsPath, name),
+                  reason: String(error),
+                }),
+              ),
+            );
             if (actual.kind !== "link" || actual.target !== owned.reference)
               return yield* TargetOwnershipError.make({
                 path: path.join(target.skillsPath, name),

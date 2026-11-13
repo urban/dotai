@@ -36,16 +36,14 @@ const makeActivationTarget = Effect.gen(function* () {
       input.global === true
         ? directories.homeDirectory
         : path.resolve(directories.currentWorkingDirectory, input.target ?? ".");
-    const root = yield* fs
-      .realPath(requested)
-      .pipe(
-        Effect.mapError((error) =>
-          TargetOwnershipError.make({
-            path: requested,
-            reason: `Target project must exist and be readable. ${String(error)}`,
-          }),
-        ),
-      );
+    const root = yield* fs.realPath(requested).pipe(
+      Effect.mapError((error) =>
+        TargetOwnershipError.make({
+          path: requested,
+          reason: `Target project must exist and be readable. ${String(error)}`,
+        }),
+      ),
+    );
     if ((yield* fs.stat(root)).type !== "Directory")
       return yield* TargetOwnershipError.make({
         path: root,
