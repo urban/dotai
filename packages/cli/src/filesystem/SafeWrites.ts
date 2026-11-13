@@ -1,8 +1,10 @@
 import { Context, Crypto, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import { PathEvidence } from "./PathEvidence";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
+type PathIdentity = import("./PathEvidence").PathIdentity;
 export class SafeWriteError extends Schema.TaggedError<SafeWriteError>()("SafeWriteError", {
   destination: Schema.String,
   retained: Schema.String,
@@ -28,6 +30,10 @@ export class SafeWrites extends Context.Service<
     readonly removeEmptyDirectory: (
       directory: string,
     ) => Effect.Effect<void, PlatformError | SafeWriteError>;
+    readonly removeDirectory: (
+      directory: string,
+      expected: PathIdentity,
+    ) => Effect.Effect<void, SafeWriteError>;
   }
 >()("@urban/dotai/filesystem/SafeWrites") {
   static readonly layer = Layer.effect(
@@ -37,6 +43,7 @@ export class SafeWrites extends Context.Service<
       const path = yield* Path.Path;
       const crypto = yield* Crypto.Crypto;
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const evidence = yield* PathEvidence;
       const replaceFile = Effect.fnUntraced(function* (destination: string, content: string) {
         const temporary = path.join(
           path.dirname(destination),
@@ -87,7 +94,39 @@ export class SafeWrites extends Context.Service<
               "Cannot safely remove the empty owned directory; unexpected contents or replacement may require inspection",
           });
       });
-      return SafeWrites.of({ replaceFile, publishLink, retain, removeEmptyDirectory });
+      const removeDirectory = (directory: string, expected: PathIdentity) =>
+        Effect.gen(function* () {
+          const actual = yield* evidence.inspect(directory);
+          if (
+            !expected.isDirectory() ||
+            !actual.isDirectory() ||
+            actual.dev !== expected.dev ||
+            actual.ino !== expected.ino
+          )
+            return yield* SafeWriteError.make({
+              destination: directory,
+              retained: directory,
+              reason: "Owned directory identity changed; cleanup refused",
+            });
+          yield* fs.remove(directory, { recursive: true });
+        }).pipe(
+          Effect.mapError((error) =>
+            error._tag === "SafeWriteError"
+              ? error
+              : SafeWriteError.make({
+                  destination: directory,
+                  retained: directory,
+                  reason: String(error),
+                }),
+          ),
+        );
+      return SafeWrites.of({
+        replaceFile,
+        publishLink,
+        retain,
+        removeEmptyDirectory,
+        removeDirectory,
+      });
     }),
   );
 }

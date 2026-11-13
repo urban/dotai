@@ -20,6 +20,8 @@ import { Toolbox } from "./toolbox/Toolbox";
 import { RegistryStore } from "./registry/RegistryStore";
 import { RegistrySource } from "./registry/RegistrySource";
 import { Registry } from "./registry/Registry";
+import { RegistryMaintenance } from "./registry/RegistryMaintenance";
+import { TargetOwnership } from "./activation-ownership/TargetOwnership";
 
 export type MainLayerServices =
   | DependencyPlanner
@@ -40,7 +42,9 @@ export type MainLayerServices =
   | Toolbox
   | RegistryStore
   | RegistrySource
-  | Registry;
+  | Registry
+  | RegistryMaintenance
+  | TargetOwnership;
 
 export type MainLayerOptions<WorkIndicatorRequirements = never> = {
   readonly lockfileStoreLayer?: Layer.Layer<LockfileStore, never>;
@@ -74,7 +78,7 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
   );
   const evidenceLayer = PathEvidence.layer;
   const mechanismLayer = Layer.mergeAll(
-    SafeWrites.layer,
+    SafeWrites.layer.pipe(Layer.provide(evidenceLayer)),
     evidenceLayer,
     Toolbox.layer.pipe(Layer.provide(evidenceLayer)),
   );
@@ -92,11 +96,19 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
   const registryLayer = Registry.layer.pipe(
     Layer.provide(Layer.mergeAll(mechanismLayer, storeLayer, sourceLayer)),
   );
+  const ownershipLayer = TargetOwnership.layer.pipe(Layer.provide(mechanismLayer));
+  const maintenanceLayer = RegistryMaintenance.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(mechanismLayer, storeLayer, sourceLayer, registryLayer, ownershipLayer),
+    ),
+  );
   const coreLayer = Layer.mergeAll(
     mechanismLayer,
     storeLayer,
     sourceLayer,
     registryLayer,
+    ownershipLayer,
+    maintenanceLayer,
     runtimeDirectoriesLayer,
     TargetPaths.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
     SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),

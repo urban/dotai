@@ -259,15 +259,32 @@ export class RegistrySource extends Context.Service<
           ...(origin.requestedRef.kind === "default" ? {} : { ref: origin.requestedRef.value }),
           ...(origin.namespacePath === "." ? {} : { subpath: origin.namespacePath }),
         });
-        const found = (yield* inventory(staged)).find(
-          (skill) => skill.origin.skillPath === origin.skillPath && skill.name === origin.skillName,
-        );
-        if (found === undefined)
+        const root = path.join(staged.selectionPath, origin.skillPath);
+        if ((yield* fs.realPath(root)) !== root || !(yield* pathIdentity(root)).isDirectory())
           return yield* RegistryError.make({
             reason: `Original skill ${origin.skillName} at ${origin.skillPath} is unavailable or renamed; explicitly reconcile provenance.`,
           });
-        yield* validateIndependentManifest(found.root, found.manifest);
-        return found;
+        const directoryName =
+          origin.skillPath === "." && origin.namespacePath === "."
+            ? origin.url
+                .replace(/\/$/u, "")
+                .split("/")
+                .at(-1)
+                ?.replace(/\.git$/u, "")
+            : path.basename(root);
+        if (directoryName !== origin.skillName)
+          return yield* RegistryError.make({
+            path: root,
+            reason: "Recorded skill directory does not match its original name.",
+          });
+        if (!("commit" in staged))
+          return yield* RegistryError.make({
+            path: root,
+            reason: "Git acquisition lacks verified commit provenance.",
+          });
+        const manifest = yield* readManifest(root, origin.skillName);
+        yield* toolbox.read(root);
+        return { name: origin.skillName, root, origin, manifest, commit: staged.commit };
       });
       return RegistrySource.of({ discover, readManifest, acquire });
     }),

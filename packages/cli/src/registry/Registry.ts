@@ -34,6 +34,14 @@ export interface RegistrationInput {
   readonly names: ReadonlyArray<string>;
   readonly renames?: Readonly<Record<string, string>>;
 }
+export type RegisteredSkillStatus =
+  | { readonly state: "available"; readonly skill: RegisteredSkill }
+  | {
+      readonly state: "unavailable";
+      readonly name: string;
+      readonly backing: "local" | "git";
+      readonly reason: string;
+    };
 
 const makeRegistry = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -51,7 +59,7 @@ const makeRegistry = Effect.gen(function* () {
   const toolbox = yield* Toolbox;
   const writes = yield* SafeWrites;
 
-  const verifyReference = Effect.fnUntraced(function* (name: string, registration: Registration) {
+  const ownedReference = Effect.fnUntraced(function* (name: string, registration: Registration) {
     const paths = yield* store.locations;
     const reference = path.join(paths.entries, name);
     const evidence = yield* optionalPathIdentity(reference);
@@ -69,34 +77,43 @@ const makeRegistry = Effect.gen(function* () {
           path: reference,
           reason: `Live reference differs from recorded source ${expected}.`,
         });
-      if (
-        (yield* fs.realPath(registration.path)) !== registration.path ||
-        (yield* fs.realPath(reference)) !== expected
-      )
-        return yield* RegistryError.make({
-          path: reference,
-          reason: "Live source identity changed; explicitly reconcile the source.",
-        });
     } else {
       const prefix = path.join(paths.revisions, registration.registrationId);
+      const actual = yield* optionalPathIdentity(destination);
       if (
-        !destination.startsWith(`${prefix}${path.sep}`) ||
-        (yield* fs.realPath(destination)) !== destination ||
-        (yield* fs.stat(destination)).type !== "Directory"
+        path.dirname(destination) !== prefix ||
+        (Option.isSome(actual) &&
+          (!actual.value.isDirectory() || (yield* fs.realPath(destination)) !== destination))
       )
         return yield* RegistryError.make({
           path: reference,
           reason: "Managed reference does not identify an owned private revision.",
         });
-      if (!sameDigest(yield* toolbox.digest(destination), registration.digest))
+    }
+    return { reference, destination, identity: evidence.value };
+  });
+  const verifyReference = Effect.fnUntraced(function* (name: string, registration: Registration) {
+    const owned = yield* ownedReference(name, registration);
+    if (registration.kind === "local") {
+      if (
+        (yield* fs.realPath(registration.path)) !== registration.path ||
+        (yield* fs.realPath(owned.reference)) !==
+          path.join(registration.path, registration.skillPath)
+      )
         return yield* RegistryError.make({
-          path: destination,
+          path: owned.reference,
+          reason: "Live source identity changed; explicitly reconcile the source.",
+        });
+    } else {
+      if (!sameDigest(yield* toolbox.digest(owned.destination), registration.digest))
+        return yield* RegistryError.make({
+          path: owned.destination,
           reason:
             "Managed Git content has local changes. Inspect them; only an explicitly named registry update --discard-local-changes may replace them.",
         });
     }
-    const manifest = yield* source.readManifest(reference, name);
-    return { reference, manifest };
+    const manifest = yield* source.readManifest(owned.reference, name);
+    return { reference: owned.reference, manifest };
   });
 
   const registeredView = (
@@ -129,12 +146,31 @@ const makeRegistry = Effect.gen(function* () {
     const digest = yield* toolbox.digest(current.reference);
     return registeredView(name, registration, current.manifest, digest);
   });
-  const catalog = Effect.fnUntraced(function* () {
+  const status = Effect.fnUntraced(function* () {
     const state = yield* store.read;
-    const entries: Array<RegisteredSkill> = [];
+    const entries: Array<RegisteredSkillStatus> = [];
     if (Option.isNone(state)) return entries;
-    for (const name of Object.keys(state.value.entries).sort()) entries.push(yield* inspect(name));
+    for (const [name, registration] of Object.entries(state.value.entries).sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
+      entries.push(
+        yield* inspect(name).pipe(
+          Effect.match({
+            onSuccess: (skill): RegisteredSkillStatus => ({ state: "available", skill }),
+            onFailure: (error): RegisteredSkillStatus => ({
+              state: "unavailable",
+              name,
+              backing: registration.kind,
+              reason: String(error),
+            }),
+          }),
+        ),
+      );
+    }
     return entries;
+  });
+  const catalog = Effect.fnUntraced(function* () {
+    return (yield* status()).flatMap((entry) => (entry.state === "available" ? [entry.skill] : []));
   });
   const capture = Effect.fnUntraced(function* (name: string, stagingParent: string) {
     const state = yield* store.read;
@@ -386,7 +422,18 @@ const makeRegistry = Effect.gen(function* () {
           );
       }),
     );
-  return { discover, register, catalog, inspect, capture, reference, verifyReference, adaptName };
+  return {
+    discover,
+    register,
+    catalog,
+    status,
+    inspect,
+    capture,
+    reference,
+    ownedReference,
+    verifyReference,
+    adaptName,
+  };
 });
 
 export class Registry extends Context.Service<Registry, Effect.Success<typeof makeRegistry>>()(
