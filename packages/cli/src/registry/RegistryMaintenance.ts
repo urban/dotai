@@ -667,6 +667,18 @@ const makeRegistryMaintenance = Effect.gen(function* () {
                       ),
                     );
                 }
+                if (
+                  entry.registration.kind === "git" &&
+                  (entry.owned === undefined || Option.isNone(entry.revisionIdentity))
+                ) {
+                  const parent = path.join(paths.revisions, entry.registration.registrationId);
+                  if (Option.isSome(yield* evidence.optional(parent)))
+                    retainedMaterial.push({
+                      path: parent,
+                      reason:
+                        "Published content is missing; private revisions have uncertain reference evidence and remain retained for inspection.",
+                    });
+                }
                 completed.push({
                   name: entry.name,
                   status: "unregistered",

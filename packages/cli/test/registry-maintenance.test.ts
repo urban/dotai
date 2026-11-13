@@ -300,6 +300,15 @@ describe("registry maintenance", () => {
                 expect((yield* maintenance.unregister(["other-alpha"]))[0]?.status).toBe(
                   "unregistered",
                 );
+                const privatePinned = yield* fs.readLink(pinned);
+                yield* fs.remove(pinned);
+                const removedMissing = yield* maintenance.unregister(["pinned-alpha"]);
+                expect(
+                  removedMissing[0]?.retained.some(
+                    (material) => material.path === path.dirname(privatePinned),
+                  ),
+                ).toBe(true);
+                expect(yield* fs.exists(privatePinned)).toBe(true);
                 expect((yield* registry.inspect("beta")).snapshot).toEqual(beta.snapshot);
               }),
             ),
