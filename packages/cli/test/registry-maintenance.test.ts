@@ -29,6 +29,65 @@ import {
   writeSkillFixture,
 } from "./dotai-test-kit";
 
+type PlatformFailure = import("effect/PlatformError").PlatformError;
+type RegistryTestServices =
+  | Layer.Success<ReturnType<typeof makeDotaiTestLayer>>
+  | Layer.Success<typeof bunCoreLayer>;
+
+interface GitRegistryFixture {
+  readonly locator: string;
+  readonly workingTree: string;
+  readonly commitAndPush: (message: string) => Effect.Effect<void, PlatformFailure>;
+}
+
+const withGitRegistry = <A, E>(
+  run: (fixture: GitRegistryFixture) => Effect.Effect<A, E, RegistryTestServices>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const paths = yield* makeDotaiFixturePaths("registry-git-update-");
+      yield* Effect.addFinalizer(() =>
+        fs
+          .remove(paths.fixtureRoot, { recursive: true })
+          .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+      );
+      const locator = yield* createBareGitSkillSource({
+        fixtureRoot: paths.fixtureRoot,
+        repositoryName: "source",
+        writeSkills: (root) =>
+          Effect.gen(function* () {
+            for (const name of ["alpha", "beta"])
+              yield* writeSkillFixture(root, name, {
+                name,
+                description: name,
+                extraFiles: { resource: "one" },
+              });
+          }),
+      });
+      const workingTree = path.join(paths.fixtureRoot, "source-worktree");
+      const commitAndPush = Effect.fnUntraced(function* (message: string) {
+        for (const args of [
+          ["add", "."],
+          ["commit", "-m", message],
+          ["push", "origin", "HEAD"],
+        ])
+          yield* processes.string(ChildProcess.make("git", args, { cwd: workingTree }));
+      });
+      const runtime = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer))),
+        ),
+        (runtime) => runtime.disposeEffect,
+      );
+      return yield* Effect.promise((signal) =>
+        runtime.runPromise(run({ locator, workingTree, commitAndPush }), { signal }),
+      );
+    }),
+  );
+
 describe("registry maintenance", () => {
   layer(bunCoreLayer)("Bun platform", (platformIt) => {
     platformIt.effect(
@@ -200,121 +259,156 @@ describe("registry maintenance", () => {
         }),
     );
 
-    platformIt.effect(
-      "publishes only a selected Git skill, reapplies naming, protects cache edits and keeps pins",
-      () =>
+    platformIt.effect("publishes only a selected Git skill and reapplies its registered name", () =>
+      withGitRegistry(({ locator, workingTree, commitAndPush }) =>
         Effect.gen(function* () {
-          const paths = yield* makeDotaiFixturePaths("registry-git-update-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
-          const locator = yield* createBareGitSkillSource({
-            fixtureRoot: paths.fixtureRoot,
-            repositoryName: "source",
-            writeSkills: (root) =>
-              Effect.gen(function* () {
-                for (const name of ["alpha", "beta"])
-                  yield* writeSkillFixture(root, name, {
-                    name,
-                    description: name,
-                    extraFiles: { resource: "one" },
-                  });
-              }),
+          const registry = yield* Registry;
+          const maintenance = yield* RegistryMaintenance;
+          yield* registry.register({
+            source: locator,
+            names: ["alpha", "beta"],
+            renames: { alpha: "other-alpha" },
           });
-          const workingTree = path.join(paths.fixtureRoot, "source-worktree");
-          const git = (args: ReadonlyArray<string>) =>
-            processes.string(ChildProcess.make("git", args, { cwd: workingTree }));
-          const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+          const beta = yield* registry.inspect("beta");
+          for (const name of ["alpha", "beta"])
+            yield* fs.writeFileString(path.join(workingTree, name, "resource"), "two");
+          yield* commitAndPush("changed resources");
+          expect((yield* maintenance.update({ names: ["other-alpha"] }))[0]?.status).toBe(
+            "updated",
           );
-          yield* Effect.promise(() =>
-            runtime.runPromise(
-              Effect.gen(function* () {
-                const registry = yield* Registry;
-                const maintenance = yield* RegistryMaintenance;
-                const store = yield* RegistryStore;
-                yield* registry.register({
-                  source: locator,
-                  names: ["alpha", "beta"],
-                  renames: { alpha: "other-alpha" },
-                });
-                const alpha = yield* registry.inspect("other-alpha");
-                if (alpha.snapshot.kind !== "git") return expect.fail("Expected Git snapshot");
-                yield* registry.register({
-                  source: `${locator}#${alpha.snapshot.commit}`,
-                  names: ["alpha"],
-                  renames: { alpha: "pinned-alpha" },
-                });
-                const beta = yield* registry.inspect("beta");
-                for (const name of ["alpha", "beta"])
-                  yield* fs.writeFileString(path.join(workingTree, name, "resource"), "two");
-                yield* git(["add", "."]);
-                yield* git(["commit", "-m", "changed resources"]);
-                yield* git(["push", "origin", "HEAD"]);
-                expect((yield* maintenance.update({ names: ["other-alpha"] }))[0]?.status).toBe(
-                  "updated",
-                );
-                const reference = yield* registry.reference("other-alpha");
-                expect(yield* fs.readFileString(path.join(reference, "resource"))).toBe("two");
-                expect(yield* fs.readFileString(path.join(reference, "SKILL.md"))).toContain(
-                  "name: other-alpha",
-                );
-                expect(yield* registry.inspect("beta")).toEqual(beta);
-                expect((yield* maintenance.update({ names: ["pinned-alpha"] }))[0]?.status).toBe(
-                  "unchanged",
-                );
-                const pinned = yield* registry.reference("pinned-alpha");
-                expect(yield* fs.readFileString(path.join(pinned, "resource"))).toBe("one");
-                const deliveredBefore = (yield* registry.inspect("other-alpha")).snapshot.digest;
-                yield* fs.writeFileString(
-                  path.join(workingTree, "beta", "SKILL.md"),
-                  "invalid unselected sibling",
-                );
-                yield* git(["add", "."]);
-                yield* git(["commit", "-m", "change unselected sibling only"]);
-                yield* git(["push", "origin", "HEAD"]);
-                yield* maintenance.update({ names: ["other-alpha"] });
-                expect((yield* registry.inspect("other-alpha")).snapshot.digest).toEqual(
-                  deliveredBefore,
-                );
-                expect(yield* registry.inspect("beta")).toEqual(beta);
-                yield* fs.writeFileString(path.join(reference, "resource"), "managed edit");
-                const before = yield* store.read;
-                expect(
-                  (yield* Effect.flip(maintenance.update({ names: ["other-alpha"] })))._tag,
-                ).toBe("RegistryError");
-                expect((yield* Effect.flip(maintenance.unregister(["other-alpha"])))._tag).toBe(
-                  "RegistryError",
-                );
-                expect(yield* store.read).toEqual(before);
-                expect(
-                  (yield* maintenance.update({
-                    names: ["other-alpha"],
-                    discardLocalChanges: true,
-                  }))[0]?.status,
-                ).toBe("updated");
-                expect(yield* fs.readFileString(path.join(reference, "resource"))).toBe("two");
-                expect(yield* fs.readFileString(path.join(workingTree, "alpha", "resource"))).toBe(
-                  "two",
-                );
-                expect((yield* maintenance.unregister(["other-alpha"]))[0]?.status).toBe(
-                  "unregistered",
-                );
-                const privatePinned = yield* fs.readLink(pinned);
-                yield* fs.remove(pinned);
-                const removedMissing = yield* maintenance.unregister(["pinned-alpha"]);
-                expect(
-                  removedMissing[0]?.retained.some(
-                    (material) => material.path === path.dirname(privatePinned),
-                  ),
-                ).toBe(true);
-                expect(yield* fs.exists(privatePinned)).toBe(true);
-                expect((yield* registry.inspect("beta")).snapshot).toEqual(beta.snapshot);
-              }),
-            ),
-          ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
-          yield* fs.remove(paths.fixtureRoot, { recursive: true });
+          const reference = yield* registry.reference("other-alpha");
+          expect(yield* fs.readFileString(path.join(reference, "resource"))).toBe("two");
+          expect(yield* fs.readFileString(path.join(reference, "SKILL.md"))).toContain(
+            "name: other-alpha",
+          );
+          expect(yield* registry.inspect("beta")).toEqual(beta);
+          expect(yield* fs.readFileString(path.join(workingTree, "alpha", "resource"))).toBe("two");
         }),
+      ),
+    );
+
+    platformIt.effect("keeps a verified Git commit pin unchanged when its source advances", () =>
+      withGitRegistry(({ locator, workingTree, commitAndPush }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const registry = yield* Registry;
+          const maintenance = yield* RegistryMaintenance;
+          yield* registry.register({ source: locator, names: ["alpha"] });
+          const alpha = yield* registry.inspect("alpha");
+          if (alpha.snapshot.kind !== "git") return expect.fail("Expected Git snapshot");
+          yield* registry.register({
+            source: `${locator}#${alpha.snapshot.commit}`,
+            names: ["alpha"],
+            renames: { alpha: "pinned-alpha" },
+          });
+          yield* fs.writeFileString(path.join(workingTree, "alpha", "resource"), "two");
+          yield* commitAndPush("advance beyond pinned commit");
+          expect((yield* maintenance.update({ names: ["pinned-alpha"] }))[0]?.status).toBe(
+            "unchanged",
+          );
+          const pinned = yield* registry.reference("pinned-alpha");
+          expect(yield* fs.readFileString(path.join(pinned, "resource"))).toBe("one");
+        }),
+      ),
+    );
+
+    platformIt.effect(
+      "preserves delivered content when only an unselected Git sibling changes",
+      () =>
+        withGitRegistry(({ locator, workingTree, commitAndPush }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const registry = yield* Registry;
+            const maintenance = yield* RegistryMaintenance;
+            yield* registry.register({
+              source: locator,
+              names: ["alpha", "beta"],
+              renames: { alpha: "other-alpha" },
+            });
+            const beta = yield* registry.inspect("beta");
+            const deliveredBefore = (yield* registry.inspect("other-alpha")).snapshot.digest;
+            yield* fs.writeFileString(
+              path.join(workingTree, "beta", "SKILL.md"),
+              "invalid unselected sibling",
+            );
+            yield* commitAndPush("change unselected sibling only");
+            yield* maintenance.update({ names: ["other-alpha"] });
+            expect((yield* registry.inspect("other-alpha")).snapshot.digest).toEqual(
+              deliveredBefore,
+            );
+            expect(yield* registry.inspect("beta")).toEqual(beta);
+          }),
+        ),
+    );
+
+    platformIt.effect(
+      "protects managed Git edits until an explicitly selected update discards them",
+      () =>
+        withGitRegistry(({ locator, workingTree, commitAndPush }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            const registry = yield* Registry;
+            const maintenance = yield* RegistryMaintenance;
+            const store = yield* RegistryStore;
+            yield* registry.register({
+              source: locator,
+              names: ["alpha"],
+              renames: { alpha: "other-alpha" },
+            });
+            const reference = yield* registry.reference("other-alpha");
+            yield* fs.writeFileString(path.join(workingTree, "alpha", "resource"), "two");
+            yield* commitAndPush("advance original source");
+            yield* fs.writeFileString(path.join(reference, "resource"), "managed edit");
+            const before = yield* store.read;
+            expect((yield* Effect.flip(maintenance.update({ names: ["other-alpha"] })))._tag).toBe(
+              "RegistryError",
+            );
+            expect((yield* Effect.flip(maintenance.unregister(["other-alpha"])))._tag).toBe(
+              "RegistryError",
+            );
+            expect(yield* store.read).toEqual(before);
+            expect(
+              (yield* maintenance.update({ names: ["other-alpha"], discardLocalChanges: true }))[0]
+                ?.status,
+            ).toBe("updated");
+            expect(yield* fs.readFileString(path.join(reference, "resource"))).toBe("two");
+            expect(yield* fs.readFileString(path.join(workingTree, "alpha", "resource"))).toBe(
+              "two",
+            );
+            expect((yield* maintenance.unregister(["other-alpha"]))[0]?.status).toBe(
+              "unregistered",
+            );
+          }),
+        ),
+    );
+
+    platformIt.effect("retains private Git content when unregistering a missing publication", () =>
+      withGitRegistry(({ locator }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const registry = yield* Registry;
+          const maintenance = yield* RegistryMaintenance;
+          yield* registry.register({ source: locator, names: ["alpha", "beta"] });
+          const beta = yield* registry.inspect("beta");
+          const reference = yield* registry.reference("alpha");
+          const privateContent = yield* fs.readLink(reference);
+          yield* fs.remove(reference);
+          const removedMissing = yield* maintenance.unregister(["alpha"]);
+          expect(
+            removedMissing[0]?.retained.some(
+              (material) => material.path === path.dirname(privateContent),
+            ),
+          ).toBe(true);
+          expect(yield* fs.exists(privateContent)).toBe(true);
+          expect((yield* registry.inspect("beta")).snapshot).toEqual(beta.snapshot);
+        }),
+      ),
     );
 
     platformIt.effect("validates every selected source before recording observations", () =>

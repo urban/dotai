@@ -17,6 +17,50 @@ import {
   writeSkillFixture,
 } from "./dotai-test-kit";
 
+type FixturePaths = import("./dotai-test-kit").DotaiFixturePaths;
+type RefreshTestServices =
+  | Layer.Success<ReturnType<typeof makeDotaiTestLayer>>
+  | Layer.Success<typeof bunCoreLayer>;
+
+const withRefreshFixture = <A, E>(
+  names: ReadonlyArray<string>,
+  mode: "copy" | "link",
+  run: (paths: FixturePaths) => Effect.Effect<A, E, RefreshTestServices>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* makeDotaiFixturePaths("dotai-refresh-");
+      yield* Effect.addFinalizer(() =>
+        fs
+          .remove(paths.fixtureRoot, { recursive: true })
+          .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+      );
+      for (const name of names)
+        yield* writeSkillFixture(paths.sourceRoot, name, {
+          name,
+          description: name,
+          extraFiles: { "resource.txt": "one", ".hidden": "hidden" },
+        });
+      const runtime = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer))),
+        ),
+        (runtime) => runtime.disposeEffect,
+      );
+      return yield* Effect.promise((signal) =>
+        runtime.runPromise(
+          Effect.gen(function* () {
+            yield* (yield* Registry).register({ source: paths.sourceRoot, names });
+            yield* (yield* SkillActivations).add({ names, mode });
+            return yield* run(paths);
+          }),
+          { signal },
+        ),
+      );
+    }),
+  );
+
 const runWithServices = <A, E, R>(
   services: Layer.Layer<R, never>,
   program: Effect.Effect<A, E, R>,
@@ -29,70 +73,77 @@ const runWithServices = <A, E, R>(
 
 describe("registered activation maintenance", () => {
   layer(bunCoreLayer)("Bun platform", (it) => {
-    it.effect(
-      "refreshes only selected copies, preserves resources, leaves current metadata unchanged and recreates missing copies",
-      () =>
+    it.effect("refreshes only selected copies and preserves hidden resources", () =>
+      withRefreshFixture(["alpha", "beta"], "copy", (paths) =>
         Effect.gen(function* () {
-          const paths = yield* makeDotaiFixturePaths("dotai-refresh-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "linked"])
-            yield* writeSkillFixture(paths.sourceRoot, name, {
-              name,
-              description: name,
-              extraFiles: { "resource.txt": "one", ".hidden": "hidden" },
-            });
-          yield* runWithServices(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
-            Effect.gen(function* () {
-              const registry = yield* Registry;
-              const activations = yield* SkillActivations;
-              const maintenance = yield* SkillActivationMaintenance;
-              const store = yield* RegistryStore;
-              yield* registry.register({
-                source: paths.sourceRoot,
-                names: ["alpha", "beta", "linked"],
-              });
-              yield* activations.add({ names: ["alpha", "beta"], mode: "copy" });
-              yield* activations.add({ names: ["linked"], mode: "link" });
-              for (const name of ["alpha", "beta"])
-                yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
-              expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes).toEqual([
-                { name: "alpha", status: "refreshed" },
-              ]);
-              expect(
-                yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
-              ).toBe("two");
-              expect(
-                yield* fs.readFileString(path.join(paths.localSkillsRoot, "beta", "resource.txt")),
-              ).toBe("one");
-              expect(
-                yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", ".hidden")),
-              ).toBe("hidden");
-              const state = yield* store.read;
-              const manifest = yield* fs.readFileString(paths.lockfilePath);
-              expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
-                "unchanged",
-              );
-              expect(yield* store.read).toEqual(state);
-              expect(yield* fs.readFileString(paths.lockfilePath)).toBe(manifest);
-              expect((yield* Effect.flip(maintenance.refresh({ names: ["linked"] })))._tag).toBe(
-                "RegistryInputError",
-              );
-              expect((yield* Effect.flip(maintenance.refresh({ names: ["unknown"] })))._tag).toBe(
-                "RegistryInputError",
-              );
-              yield* fs.remove(path.join(paths.localSkillsRoot, "alpha"), { recursive: true });
-              expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
-                "refreshed",
-              );
-              expect(
-                yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
-              ).toBe("two");
-            }),
-          );
-          yield* fs.remove(paths.fixtureRoot, { recursive: true });
+          const maintenance = yield* SkillActivationMaintenance;
+          for (const name of ["alpha", "beta"])
+            yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
+          expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes).toEqual([
+            { name: "alpha", status: "refreshed" },
+          ]);
+          expect(
+            yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
+          ).toBe("two");
+          expect(
+            yield* fs.readFileString(path.join(paths.localSkillsRoot, "beta", "resource.txt")),
+          ).toBe("one");
+          expect(
+            yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", ".hidden")),
+          ).toBe("hidden");
         }),
+      ),
+    );
+
+    it.effect("leaves current copy metadata and central generation unchanged on refresh", () =>
+      withRefreshFixture(["alpha"], "copy", (paths) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const maintenance = yield* SkillActivationMaintenance;
+          const store = yield* RegistryStore;
+          const state = yield* store.read;
+          const manifest = yield* fs.readFileString(paths.lockfilePath);
+          expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
+            "unchanged",
+          );
+          expect(yield* store.read).toEqual(state);
+          expect(yield* fs.readFileString(paths.lockfilePath)).toBe(manifest);
+        }),
+      ),
+    );
+
+    it.effect("rejects linked and unknown names when refreshing copies", () =>
+      withRefreshFixture(["linked"], "link", () =>
+        Effect.gen(function* () {
+          const maintenance = yield* SkillActivationMaintenance;
+          expect((yield* Effect.flip(maintenance.refresh({ names: ["linked"] })))._tag).toBe(
+            "RegistryInputError",
+          );
+          expect((yield* Effect.flip(maintenance.refresh({ names: ["unknown"] })))._tag).toBe(
+            "RegistryInputError",
+          );
+        }),
+      ),
+    );
+
+    it.effect("recreates a missing owned copy from current registered content", () =>
+      withRefreshFixture(["alpha"], "copy", (paths) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const maintenance = yield* SkillActivationMaintenance;
+          yield* fs.writeFileString(path.join(paths.sourceRoot, "alpha", "resource.txt"), "two");
+          yield* fs.remove(path.join(paths.localSkillsRoot, "alpha"), { recursive: true });
+          expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
+            "refreshed",
+          );
+          expect(
+            yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
+          ).toBe("two");
+        }),
+      ),
     );
 
     it.effect("preflights drift and unmanaged paths for the complete selected batch", () =>
