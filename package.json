@@ -9,7 +9,6 @@
     ],
     "catalog": {
       "@effect/platform-bun": "4.0.0-rc.112",
-      "@effect/platform-node": "4.0.0-rc.112",
       "@effect/vitest": "4.0.0-rc.112",
       "@types/node": "26.3.0",
       "effect": "4.0.0-rc.112",
@@ -24,7 +23,6 @@
     "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test",
     "check:static-analysis": "bun run scripts/static-analysis-source.ts",
     "cli": "bun run packages/cli/src/cli.ts",
-    "cli:node": "node --import tsx packages/cli/src/cli-node.ts",
     "format": "oxfmt -c ./oxfmt.config.ts",
     "lint": "oxlint --fix --tsconfig tsconfig.json -c ./oxlint.config.ts .",
     "hooks:install": "lefthook install",
@@ -39,7 +37,7 @@
   "devDependencies": {
     "@changesets/cli": "3.0.1",
     "@effect/language-service": "0.87.2",
-    "@effect/platform-node": "catalog:",
+    "@effect/platform-bun": "catalog:",
     "@effect/tsgo": "0.39.0",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
@@ -53,7 +51,6 @@
     "oxfmt": "0.65.0",
     "oxlint": "1.80.0",
     "oxlint-tsgolint": "7.0.2001",
-    "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "catalog:",
     "vitest": "4.1.11"

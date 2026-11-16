@@ -33,7 +33,7 @@ Each toolbox is independent. Supporting scripts, references, and assets belong i
 
 ## CLI
 
-`dotai` uses Bun by default. In a repo checkout:
+`dotai` runs on Bun. In a repo checkout:
 
 ```sh
 bun install
@@ -45,22 +45,6 @@ You can also invoke the package entrypoint directly:
 ```sh
 bun run packages/cli/src/cli.ts --help
 ```
-
-To run the same application with Effect's Node services instead:
-
-```sh
-bun run cli:node -- --help
-# Or invoke Node directly:
-node --import tsx packages/cli/src/cli-node.ts --help
-```
-
-The Node entrypoint uses the workspace's `tsx` development dependency to load TypeScript and
-resolve extensionless imports. Bun remains the package manager and the runtime for the linked
-`dotai` binary. Both entrypoints share the application composition in `packages/cli/src/cli/Application.ts`;
-only their Effect platform services and process runner differ. The CLI process contract tests
-run against both entrypoints, including exit codes and cancellation. Managed filesystem operations
-still require macOS or Linux with the local `stat` and `ln` utilities; changing runtimes does not
-extend OS support.
 
 When installed as a package, the binary name is `dotai`.
 
@@ -300,5 +284,4 @@ bun run build
 Runtime notes:
 
 - the linked `dotai` CLI expects Bun at runtime
-- the optional `cli:node` command runs the CLI on Node with Effect's Node services
-- the static-analysis source check also supports `node --import tsx scripts/static-analysis-source.ts`
+- `node` remains part of the tooling contract for this repository, but the CLI entrypoint itself is Bun-based

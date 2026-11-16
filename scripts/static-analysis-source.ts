@@ -1,10 +1,10 @@
 /**
  * Scans authored TypeScript and JavaScript for forbidden diagnostic directives and coverage gaps.
  * This exists so inline bypasses fail before formatting, linting, typechecking, or tests can pass.
- * Use through `bun run check:static-analysis` or `node --import tsx scripts/static-analysis-source.ts`.
+ * Use through `bun run check:static-analysis` or execute this script directly with Bun.
  */
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, FileSystem, ManagedRuntime, Path, Runtime, Schema, Stdio, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import { findSourceViolations } from "./static-analysis-source-core";
@@ -66,9 +66,9 @@ const main = Effect.gen(function* () {
   }
 }).pipe(Effect.scoped);
 
-const runtime = ManagedRuntime.make(NodeServices.layer);
+const runtime = ManagedRuntime.make(BunServices.layer);
 
-NodeRuntime.runMain(
+BunRuntime.runMain(
   runtime.contextEffect.pipe(
     Effect.flatMap((context) => Effect.provideContext(main, context)),
     Effect.ensuring(runtime.disposeEffect),
