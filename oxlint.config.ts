@@ -5,7 +5,6 @@ export default defineConfig({
   extends: [correctness],
   env: { builtin: true },
   globals: {
-    Bun: "readonly",
     URL: "readonly",
     console: "readonly",
     process: "readonly",
