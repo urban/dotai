@@ -22,7 +22,8 @@
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "wrap-ansi": "10.0.2"
   },
   "engines": {
     "bun": ">=1.4.0"

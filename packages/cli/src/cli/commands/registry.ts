@@ -4,6 +4,7 @@ import { Registry } from "../../registry/Registry";
 import { CliInputError } from "../CliErrors";
 import { RegistryMaintenance } from "../../registry/RegistryMaintenance";
 import { InteractiveInput, makeProvidePromptEnvironment } from "../PromptEnvironment";
+import { renderRegistryDiscovery } from "../RegistryOutput";
 
 const discover = Command.make(
   "discover",
@@ -20,15 +21,15 @@ const discover = Command.make(
     const registry = yield* Registry;
     const skills = yield* registry.discover(input.source);
     const visible = skills.filter((skill) => input.all || !skill.manifest.metadata.internal);
+    const terminal = yield* Terminal.Terminal;
     yield* Console.log(
-      visible.length === 0
-        ? "No eligible skills found."
-        : visible
-            .map(
-              (skill) =>
-                `${skill.name}${skill.manifest.metadata.internal ? " [internal]" : ""} — ${skill.manifest.description}\n  ${skill.origin.kind === "local" ? "live local" : "managed Git"}: ${skill.origin.kind === "local" ? skill.origin.path : skill.origin.url}${skill.manifest.metadata.dependencies.length > 0 ? "\n  Unsupported metadata.dependencies; registration requires absent or empty dependencies." : ""}`,
-            )
-            .join("\n"),
+      renderRegistryDiscovery({
+        skills: visible.map((skill) => ({
+          name: skill.name,
+          description: skill.manifest.description,
+        })),
+        columns: yield* terminal.columns,
+      }),
     );
   }),
 ).pipe(Command.withDescription("Inspect a source without registering or activating skills"));

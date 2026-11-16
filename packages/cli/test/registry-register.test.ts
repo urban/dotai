@@ -1,5 +1,15 @@
 import { describe, expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Path,
+  PlatformError,
+  Terminal,
+} from "effect";
+import { TestConsole } from "effect/testing";
 import { makeMainLayer } from "../src/MainLayer";
 import { RuntimeDirectories } from "../src/runtime/RuntimeDirectories";
 import { Registry } from "../src/registry/Registry";
@@ -339,13 +349,44 @@ describe("shared registry registration", () => {
             name: "alpha",
             description: "Alpha",
           });
+          yield* writeSkillFixture(paths.sourceRoot, "beta", {
+            name: "beta",
+            description: "A full description that wraps across multiple terminal lines.",
+            dependencies: ["alpha"],
+          });
+          yield* writeSkillFixture(paths.sourceRoot, "hidden", {
+            name: "hidden",
+            description: "Internal helper",
+            internal: true,
+          });
           const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(
+              Layer.provideMerge(Layer.mergeAll(bunCommandLayer, TestConsole.layer)),
+            ),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
               Effect.gen(function* () {
-                yield* runDotaiCli(["registry", "discover", paths.sourceRoot]);
+                const terminal = yield* Terminal.Terminal;
+                yield* runDotaiCli(["registry", "discover", paths.sourceRoot]).pipe(
+                  Effect.provideService(Terminal.Terminal, {
+                    ...terminal,
+                    columns: Effect.succeed(32),
+                  }),
+                );
+                expect(yield* TestConsole.logLines).toEqual([
+                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps\n  across multiple terminal\n  lines.",
+                ]);
+                yield* runDotaiCli(["registry", "discover", paths.sourceRoot, "--all"]).pipe(
+                  Effect.provideService(Terminal.Terminal, {
+                    ...terminal,
+                    columns: Effect.succeed(100),
+                  }),
+                );
+                expect(yield* TestConsole.logLines).toEqual([
+                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps\n  across multiple terminal\n  lines.",
+                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps across multiple terminal lines.\n\nhidden\n  Internal helper",
+                ]);
                 yield* runDotaiCli([
                   "registry",
                   "register",
