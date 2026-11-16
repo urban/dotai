@@ -11,14 +11,20 @@ import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
-import { makeMainLayer } from "../src/MainLayer";
-import { ProjectContextSelection } from "../src/project-context/ProjectContextSelection";
-import { RuntimeDirectories } from "../src/runtime/RuntimeDirectories";
-import { InteractiveInput } from "../src/cli/PromptEnvironment";
-import { SkillSelection } from "../src/skills/SkillSelection";
+import { makeProgressLayer } from "../src/MainLayer";
+import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
+import { ProjectContextSelection } from "../src/prompts/ProjectContextSelection";
+import { CoreConfig } from "@urban/dotai-core/CoreConfig";
+import { InteractiveInput } from "../src/prompts/PromptEnvironment";
+import { SkillSelection } from "../src/prompts/SkillSelection";
 
-type MainLayerOptions<Requirements = never> =
-  import("../src/MainLayer").MainLayerOptions<Requirements>;
+type MainLayerOptions<Requirements = never> = {
+  readonly workIndicatorLayer?: Layer.Layer<
+    import("../src/runtime/WorkIndicator").WorkIndicator,
+    never,
+    Requirements
+  >;
+};
 
 export type DotaiFixturePaths = Effect.Success<ReturnType<typeof makeDotaiFixturePaths>>;
 
@@ -81,13 +87,20 @@ const makeDotaiTestLayerImpl = <WorkIndicatorRequirements = never>(
   paths: DotaiTestPaths,
   options?: MainLayerOptions<WorkIndicatorRequirements>,
 ) =>
-  makeMainLayer(
-    RuntimeDirectories.layerForPaths({
-      currentWorkingDirectory: paths.projectRoot,
-      homeDirectory: paths.homeRoot,
-    }),
-    options,
-  ).pipe(Layer.provide(bunCoreLayer));
+  makeCoreLayer(
+    options?.workIndicatorLayer === undefined
+      ? undefined
+      : { progressLayer: makeProgressLayer(options.workIndicatorLayer) },
+  ).pipe(
+    Layer.provide(
+      CoreConfig.layerForPaths({
+        currentWorkingDirectory: paths.projectRoot,
+        homeDirectory: paths.homeRoot,
+        platform: process.platform,
+      }),
+    ),
+    Layer.provide(bunCoreLayer),
+  );
 
 export const makeDotaiTestLayer: {
   <WorkIndicatorRequirements = never>(
@@ -107,11 +120,7 @@ const makeDotaiCommandTestLayerImpl = <WorkIndicatorRequirements = never>(
 ) => {
   const dotaiLayer = makeDotaiTestLayer(paths, options);
 
-  return Layer.mergeAll(
-    dotaiLayer,
-    ProjectContextSelection.layer,
-    SkillSelection.layer.pipe(Layer.provide(dotaiLayer), Layer.provide(bunCoreLayer)),
-  );
+  return Layer.mergeAll(dotaiLayer, ProjectContextSelection.layer, SkillSelection.layer);
 };
 
 export const makeDotaiCommandTestLayer: {

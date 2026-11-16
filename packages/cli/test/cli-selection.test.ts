@@ -1,7 +1,7 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime } from "effect";
-import { runDotaiCli } from "../src/cli/commands/root";
-import { Registry } from "../src/registry/Registry";
+import { runDotaiCli } from "../src/commands/root";
+import { Registry } from "@urban/dotai-core/Registry";
 import {
   bunCliTestLayer,
   bunCoreLayer,
@@ -63,7 +63,7 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
           runtime.runPromise(
             Effect.gen(function* () {
               const registry = yield* Registry;
-              expect(yield* registry.catalog()).toEqual([]);
+              expect(yield* registry.catalog).toEqual([]);
               yield* registry.register({
                 source: fixture.sourceRoot,
                 names: ["alpha", "beta", "hidden"],

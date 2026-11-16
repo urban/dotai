@@ -1,8 +1,8 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { expect, layer } from "@effect/vitest";
-import { runDotaiCli } from "../src/cli/commands/root";
-import { ProjectContextSync } from "../src/project-context/ProjectContextSync";
-import { Registry } from "../src/registry/Registry";
+import { runDotaiCli } from "../src/commands/root";
+import { ProjectContext as ProjectContextSync } from "@urban/dotai-core/ProjectContext";
+import { Registry } from "@urban/dotai-core/Registry";
 import {
   bunCliTestLayer,
   bunCoreLayer,
@@ -160,8 +160,7 @@ layer(bunCoreLayer)("dotai context add CLI", (platformIt) => {
                   source: fixture.sourceRoot,
                   names: ["alpha", "beta"],
                 });
-                yield* (yield* (yield* ProjectContextSync).preflight({
-                  invocationWorkingDirectory: fixture.projectRoot,
+                yield* (yield* (yield* ProjectContextSync).prepare({
                   mode: "add",
                   catalog: { kind: "registry" },
                 })).apply(["alpha", "beta"]);

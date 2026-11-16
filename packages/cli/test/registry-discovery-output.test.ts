@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { renderRegistryDiscovery } from "../src/cli/RegistryOutput";
+import { renderRegistryDiscovery } from "../src/output/RegistryOutput";
 
 const skills = [
   {

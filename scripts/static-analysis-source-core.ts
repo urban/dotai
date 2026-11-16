@@ -42,6 +42,8 @@ const forbiddenDirectives = [
 ];
 
 const isCoveredByTypeScript = (path: string) =>
+  (path.startsWith("packages/core/src/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/core/test/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/src/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/test/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/website/src/") && typedFilePattern.test(path)) ||

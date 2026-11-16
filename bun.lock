@@ -34,8 +34,16 @@
       },
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@urban/dotai-core": "workspace:*",
         "effect": "catalog:",
         "wrap-ansi": "10.0.2",
+      },
+    },
+    "packages/core": {
+      "name": "@urban/dotai-core",
+      "version": "0.0.0",
+      "dependencies": {
+        "effect": "catalog:",
       },
     },
     "packages/website": {
@@ -379,6 +387,8 @@
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
     "@urban/dotai": ["@urban/dotai@workspace:packages/cli"],
+
+    "@urban/dotai-core": ["@urban/dotai-core@workspace:packages/core"],
 
     "@urban/dotai-website": ["@urban/dotai-website@workspace:packages/website"],
 

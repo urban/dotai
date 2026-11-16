@@ -2,9 +2,10 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Cause, Effect, Layer, ManagedRuntime, Queue, Schema, Stdio, Terminal } from "effect";
 import { MainLayer } from "../../src/MainLayer";
-import { runDotaiCli } from "../../src/cli/commands/root";
-import { ProjectContextSelection } from "../../src/project-context/ProjectContextSelection";
-import { InteractiveInput } from "../../src/cli/PromptEnvironment";
+import { runDotaiCli } from "../../src/commands/root";
+import { SkillSelection } from "../../src/prompts/SkillSelection";
+import { ProjectContextSelection } from "../../src/prompts/ProjectContextSelection";
+import { InteractiveInput } from "../../src/prompts/PromptEnvironment";
 
 const terminal = Layer.effect(
   Terminal.Terminal,
@@ -24,6 +25,7 @@ const terminal = Layer.effect(
 const appLayer = Layer.mergeAll(
   MainLayer,
   ProjectContextSelection.layer,
+  SkillSelection.layer,
   Layer.succeed(InteractiveInput, true),
 ).pipe(Layer.provideMerge(terminal));
 

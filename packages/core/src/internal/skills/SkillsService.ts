@@ -1,0 +1,67 @@
+import { Effect, Layer } from "effect";
+import { SkillActivations } from "./SkillActivations";
+import { SkillActivationMaintenance } from "./SkillActivationMaintenance";
+import { RegistryError } from "../registry/RegistryError";
+import { Skills } from "../../Skills";
+type SkillTargetInput = import("../../Skills").SkillTargetInput;
+type AddSkillsInput = import("../../Skills").AddSkillsInput;
+type MaintainSkillsInput = import("../../Skills").MaintainSkillsInput;
+type ListSkillsResult = import("../../Skills").ListSkillsResult;
+type AddSkillsResult = import("../../Skills").AddSkillsResult;
+type MaintainSkillsResult = import("../../Skills").MaintainSkillsResult;
+export const skillsLayer = Layer.effect(
+  Skills,
+  Effect.gen(function* () {
+    const activations = yield* SkillActivations;
+    const maintenance = yield* SkillActivationMaintenance;
+    const list = (input: SkillTargetInput) =>
+      activations.list(input).pipe(
+        Effect.map((result): ListSkillsResult => ({
+          ...result,
+          target: { kind: result.target.kind, rootPath: result.target.rootPath },
+        })),
+        Effect.mapError((error) =>
+          error._tag === "RegistryInputError" || error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: error.message }),
+        ),
+      );
+    const add = (input: AddSkillsInput) =>
+      activations.add(input).pipe(
+        Effect.map((result): AddSkillsResult => ({
+          ...result,
+          target: { kind: result.target.kind, rootPath: result.target.rootPath },
+        })),
+        Effect.mapError((error) =>
+          error._tag === "RegistryInputError" || error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: error.message }),
+        ),
+      );
+    const refresh = (input: MaintainSkillsInput) =>
+      maintenance.refresh(input).pipe(
+        Effect.map((result): MaintainSkillsResult => ({
+          ...result,
+          target: { kind: result.target.kind, rootPath: result.target.rootPath },
+        })),
+        Effect.mapError((error) =>
+          error._tag === "RegistryInputError" || error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: error.message }),
+        ),
+      );
+    const remove = (input: MaintainSkillsInput) =>
+      maintenance.remove(input).pipe(
+        Effect.map((result): MaintainSkillsResult => ({
+          ...result,
+          target: { kind: result.target.kind, rootPath: result.target.rootPath },
+        })),
+        Effect.mapError((error) =>
+          error._tag === "RegistryInputError" || error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: error.message }),
+        ),
+      );
+    return Skills.of({ list, add, refresh, remove });
+  }),
+);

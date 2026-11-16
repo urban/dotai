@@ -1,0 +1,146 @@
+import { describe, expect, layer } from "@effect/vitest";
+import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
+import { digestToolbox, sameDigest, Toolbox } from "../src/internal/toolbox/Toolbox";
+import { CoreConfig } from "../src/CoreConfig";
+import { PathEvidence } from "../src/internal/filesystem/PathEvidence";
+import { bunCoreLayer } from "./dotai-test-kit";
+
+const toolboxLayer = Toolbox.layer.pipe(
+  Layer.provide(
+    PathEvidence.layer.pipe(
+      Layer.provide(
+        CoreConfig.layerForPaths({
+          currentWorkingDirectory: "/",
+          homeDirectory: "/",
+          platform: process.platform,
+        }),
+      ),
+    ),
+  ),
+  Layer.provideMerge(bunCoreLayer),
+);
+
+describe("complete toolbox fingerprints and capture", () => {
+  layer(toolboxLayer)("toolbox", (it) => {
+    it.effect(
+      "matches the specified raw-byte framing and includes hidden directories and literal links",
+      () =>
+        Effect.gen(function* () {
+          const digest = yield* digestToolbox([
+            { kind: "symlink", path: "z", target: "a" },
+            { kind: "file", path: "a", mode: 0o644, content: new Uint8Array([0, 10, 255, 65]) },
+            { kind: "directory", path: ".hidden" },
+          ]);
+          expect(digest).toEqual({
+            format: "dotai-toolbox-v1",
+            sha256: "c7b0f3670843f2ec26f457769e499ef673b41ee2866e99d125e1671b4301abdb",
+          });
+          const executable = yield* digestToolbox([
+            { kind: "symlink", path: "z", target: "a" },
+            { kind: "file", path: "a", mode: 0o755, content: new Uint8Array([0, 10, 255, 65]) },
+            { kind: "directory", path: ".hidden" },
+          ]);
+          expect(sameDigest(digest, executable)).toBe(false);
+          expect(
+            (yield* Effect.flip(digestToolbox([{ kind: "directory", path: "../escape" }])))._tag,
+          ).toBe("ToolboxError");
+          expect(
+            (yield* Effect.flip(
+              digestToolbox([
+                { kind: "directory", path: "same" },
+                { kind: "directory", path: "same" },
+              ]),
+            ))._tag,
+          ).toBe("ToolboxError");
+        }),
+    );
+
+    it.effect(
+      "captures complete toolboxes with internal relative links and rejects escapes, broken links and loops",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const toolbox = yield* Toolbox;
+          const directory = yield* fs.makeTempDirectory({ prefix: "dotai-toolbox-" });
+          const root = path.join(directory, "alpha");
+          yield* fs.makeDirectory(path.join(root, ".empty"), { recursive: true });
+          yield* fs.writeFile(path.join(root, "data.bin"), new Uint8Array([0, 255, 13, 10]));
+          yield* fs.chmod(path.join(root, "data.bin"), 0o755);
+          yield* fs.symlink("data.bin", path.join(root, "resource"));
+          const captured = yield* toolbox.capture(root, directory);
+          expect(sameDigest(yield* toolbox.digest(root), captured.digest)).toBe(true);
+          expect(yield* fs.readLink(path.join(captured.path, "resource"))).toBe("data.bin");
+          expect(yield* fs.exists(path.join(captured.path, ".empty"))).toBe(true);
+          yield* fs.writeFileString(path.join(directory, "outside"), "private");
+          yield* fs.symlink("../outside", path.join(root, "escape"));
+          expect((yield* Effect.flip(toolbox.capture(root, directory)))._tag).toBe("ToolboxError");
+          yield* fs.remove(path.join(root, "escape"));
+          yield* fs.symlink("missing", path.join(root, "broken"));
+          expect((yield* Effect.flip(toolbox.read(root)))._tag).toBe("ToolboxError");
+          yield* fs.remove(path.join(root, "broken"));
+          yield* fs.symlink("loop", path.join(root, "loop"));
+          expect((yield* Effect.flip(toolbox.read(root)))._tag).toBe("ToolboxError");
+          yield* fs.remove(directory, { recursive: true });
+        }),
+    );
+
+    it.effect("bounds stable capture at three observed source changes", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectory({ prefix: "dotai-toolbox-race-" });
+        const root = path.join(directory, "alpha");
+        yield* fs.makeDirectory(root);
+        const filename = path.join(root, "resource");
+        yield* fs.writeFileString(filename, "initial");
+        const canonical = yield* fs.realPath(filename);
+        let reads = 0;
+        const changing = FileSystem.FileSystem.of({
+          ...fs,
+          readFile: (location) =>
+            fs
+              .readFile(location)
+              .pipe(
+                Effect.tap(() =>
+                  location === canonical
+                    ? fs.writeFileString(filename, `change ${++reads}`)
+                    : Effect.void,
+                ),
+              ),
+        });
+        const layer = Toolbox.layer.pipe(
+          Layer.provide(
+            PathEvidence.layer.pipe(
+              Layer.provide(
+                CoreConfig.layerForPaths({
+                  currentWorkingDirectory: "/",
+                  homeDirectory: "/",
+                  platform: process.platform,
+                }),
+              ),
+            ),
+          ),
+          Layer.provideMerge(
+            Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, changing)),
+          ),
+        );
+        const runtime = ManagedRuntime.make(layer);
+        const failure = yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.gen(function* () {
+              const toolbox = yield* Toolbox;
+              return yield* Effect.flip(toolbox.capture(root, directory));
+            }),
+          ),
+        ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+        expect(failure._tag).toBe("ToolboxError");
+        expect(reads).toBe(6);
+        expect(
+          (yield* fs.readDirectory(directory)).filter((name) => name.startsWith(".dotai-capture-")),
+        ).toEqual([]);
+        yield* fs.remove(directory, { recursive: true });
+      }),
+    );
+  });
+});

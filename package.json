@@ -31,7 +31,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/website/tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
+    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/website/tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
     "website": "bun run --cwd packages/website dev"
   },
   "devDependencies": {

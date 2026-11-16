@@ -4,18 +4,14 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, Layer, ManagedRuntime, Stdio } from "effect";
 
-import "./cli/EffectCliParamRcCompatibility";
+import "./EffectCliParamRcCompatibility";
 
 import { MainLayer } from "./MainLayer";
-import { ProjectContextSelection } from "./project-context/ProjectContextSelection";
-import { SkillSelection } from "./skills/SkillSelection";
-import { runDotaiCli } from "./cli/commands/root";
+import { ProjectContextSelection } from "./prompts/ProjectContextSelection";
+import { SkillSelection } from "./prompts/SkillSelection";
+import { runDotaiCli } from "./commands/root";
 
-const appLayer = Layer.mergeAll(
-  MainLayer,
-  ProjectContextSelection.layer,
-  SkillSelection.layer.pipe(Layer.provide(MainLayer)),
-);
+const appLayer = Layer.mergeAll(MainLayer, ProjectContextSelection.layer, SkillSelection.layer);
 
 const main = Stdio.Stdio.use(({ args }) => Effect.flatMap(args, runDotaiCli)).pipe(Effect.scoped);
 

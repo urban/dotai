@@ -1,4 +1,4 @@
-import "./cli/EffectCliParamRcCompatibility";
+import "./EffectCliParamRcCompatibility";
 
-export { commandRoot as dotaiCommand, runDotaiCli } from "./cli/commands/root";
-export { cliVersion } from "./cli/Output";
+export { commandRoot as dotaiCommand, runDotaiCli } from "./commands/root";
+export { cliVersion } from "./output/Output";

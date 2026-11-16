@@ -1,0 +1,22 @@
+{
+  "name": "@urban/dotai-core",
+  "version": "0.0.0",
+  "description": "Reusable Effect services for dotai",
+  "files": [
+    "src/**/*.ts"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./Registry": "./src/Registry.ts",
+    "./Skills": "./src/Skills.ts",
+    "./ProjectContext": "./src/ProjectContext.ts",
+    "./Repos": "./src/Repos.ts",
+    "./CoreConfig": "./src/CoreConfig.ts",
+    "./CoreLayer": "./src/CoreLayer.ts",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}
