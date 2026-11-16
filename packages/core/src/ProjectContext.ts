@@ -1,19 +1,28 @@
-import { Context, Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 
-export {
-  ProjectContextApplicationError,
-  ProjectContextDesiredSetInvalidError,
-  ProjectContextPreflightError,
-} from "./internal/project-context/ProjectContextErrors";
-export { ProjectContextStatusInspectionError } from "./internal/project-context/ProjectContextStatus";
-type ProjectContextApplicationError =
-  import("./internal/project-context/ProjectContextErrors").ProjectContextApplicationError;
-type ProjectContextDesiredSetInvalidError =
-  import("./internal/project-context/ProjectContextErrors").ProjectContextDesiredSetInvalidError;
-type ProjectContextPreflightError =
-  import("./internal/project-context/ProjectContextErrors").ProjectContextPreflightError;
-type ProjectContextStatusInspectionError =
-  import("./internal/project-context/ProjectContextStatus").ProjectContextStatusInspectionError;
+export class ProjectContextPreflightError extends Schema.TaggedError<ProjectContextPreflightError>()(
+  "ProjectContextPreflightError",
+  { operation: Schema.String, path: Schema.String, reason: Schema.String },
+) {}
+export class ProjectContextDesiredSetInvalidError extends Schema.TaggedError<ProjectContextDesiredSetInvalidError>()(
+  "ProjectContextDesiredSetInvalidError",
+  { reason: Schema.String, skillName: Schema.optional(Schema.String) },
+) {}
+export class ProjectContextApplicationError extends Schema.TaggedError<ProjectContextApplicationError>()(
+  "ProjectContextApplicationError",
+  {
+    operation: Schema.String,
+    partialState: Schema.Boolean,
+    path: Schema.String,
+    reason: Schema.String,
+  },
+) {}
+
+export class ProjectContextStatusInspectionError extends Schema.TaggedError<ProjectContextStatusInspectionError>()(
+  "ProjectContextStatusInspectionError",
+  { operation: Schema.String, path: Schema.String, reason: Schema.String },
+) {}
+
 type Scope = import("effect/Scope").Scope;
 type SkillVersion = import("./Registry").SkillVersion;
 export type ContextCatalog =
@@ -72,9 +81,18 @@ export type PreparedContext = PreparedContextOperation &
     | { readonly mode: "remove"; readonly source: { readonly kind: "installed" } }
   );
 export type ContextToolboxStatus =
-  import("./internal/project-context/ProjectContextStatus").ProjectContextToolboxStatus;
+  | { readonly _tag: "Current"; readonly name: string }
+  | { readonly _tag: "Drifted"; readonly actualDigest: string; readonly name: string }
+  | { readonly _tag: "Invalid"; readonly name: string; readonly reason: string }
+  | { readonly _tag: "Missing"; readonly name: string };
 export type ContextGitAdvisory =
-  import("./internal/project-context/ProjectContextStatus").ProjectContextGitAdvisory;
+  | { readonly state: "unavailable" }
+  | {
+      readonly state: "repository";
+      readonly ignoredPaths: ReadonlyArray<string>;
+      readonly untrackedPaths: ReadonlyArray<string>;
+    };
+
 export type ContextSourceStatus = {
   readonly name: string;
   readonly catalog: "source" | "registry";

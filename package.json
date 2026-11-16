@@ -2,7 +2,7 @@
   "name": "@urban/dotai-mono",
   "version": "0.0.0",
   "private": true,
-  "description": "Monorepo for the dotai CLI and public website",
+  "description": "Monorepo for reusable dotai services, CLI, and website",
   "workspaces": {
     "packages": [
       "packages/*"
@@ -14,13 +14,14 @@
       "effect": "4.0.0-rc.112",
       "react": "19.2.8",
       "react-dom": "19.2.8",
-      "vite": "8.2.2"
+      "vite": "8.2.2",
+      "@effect/platform-node-shared": "4.0.0-rc.112"
     }
   },
   "type": "module",
   "scripts": {
     "build": "bun run --cwd packages/website build",
-    "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test",
+    "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test && bun run check:distribution",
     "check:static-analysis": "bun run scripts/static-analysis-source.ts",
     "cli": "bun run packages/cli/src/cli.ts",
     "format": "oxfmt -c ./oxfmt.config.ts",
@@ -32,7 +33,11 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/website/tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
-    "website": "bun run --cwd packages/website dev"
+    "website": "bun run --cwd packages/website dev",
+    "check:distribution": "bun run scripts/check-distribution.ts",
+    "release:version": "changeset version",
+    "release:publish": "bun run check && bun run release:pack && changeset publish --from-pack-dir dist/release",
+    "release:pack": "bun run scripts/check-distribution.ts --out-dir dist/release"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.1",
@@ -43,6 +48,7 @@
     "@types/node": "catalog:",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",
+    "@urban/dotai-core": "workspace:*",
     "@vitejs/plugin-react": "6.1.1",
     "@vitest/coverage-v8": "4.1.11",
     "effect": "catalog:",

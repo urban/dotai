@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Path } from "effect";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog";
@@ -8,11 +8,7 @@ type ProjectContextRegistry = import("./ProjectContextRegistry").ProjectContextR
 type ProjectContextTarget = import("./ProjectContextTarget").ProjectContextTarget;
 type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
 type Scope = import("effect/Scope").Scope;
-export type ProjectContextToolboxStatus =
-  | { readonly _tag: "Current"; readonly name: string }
-  | { readonly _tag: "Drifted"; readonly actualDigest: string; readonly name: string }
-  | { readonly _tag: "Invalid"; readonly name: string; readonly reason: string }
-  | { readonly _tag: "Missing"; readonly name: string };
+export type ProjectContextToolboxStatus = import("../../ProjectContext").ContextToolboxStatus;
 export type ProjectContextSourceStatus = {
   readonly name: string;
   readonly catalog: "source" | "registry";
@@ -25,13 +21,7 @@ export type ProjectContextSourceStatus = {
       readonly reason: string;
     }
 );
-export type ProjectContextGitAdvisory =
-  | { readonly state: "unavailable" }
-  | {
-      readonly state: "repository";
-      readonly ignoredPaths: ReadonlyArray<string>;
-      readonly untrackedPaths: ReadonlyArray<string>;
-    };
+export type ProjectContextGitAdvisory = import("../../ProjectContext").ContextGitAdvisory;
 export interface ProjectContextStatusReport {
   readonly registry:
     | { readonly _tag: "Empty" }
@@ -46,10 +36,7 @@ export interface ProjectContextStatusReport {
     | { readonly state: "changes" }
     | { readonly state: "unknown"; readonly reason: string };
 }
-export class ProjectContextStatusInspectionError extends Schema.TaggedError<ProjectContextStatusInspectionError>()(
-  "ProjectContextStatusInspectionError",
-  { operation: Schema.String, path: Schema.String, reason: Schema.String },
-) {}
+import { ProjectContextStatusInspectionError } from "../../ProjectContext";
 export class ProjectContextStatus extends Context.Service<
   ProjectContextStatus,
   {

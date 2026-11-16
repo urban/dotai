@@ -13,6 +13,7 @@
         "@types/node": "catalog:",
         "@types/react": "19.2.18",
         "@types/react-dom": "19.2.7",
+        "@urban/dotai-core": "workspace:*",
         "@vitejs/plugin-react": "6.1.1",
         "@vitest/coverage-v8": "4.1.11",
         "effect": "catalog:",
@@ -34,6 +35,7 @@
       },
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@effect/platform-node-shared": "catalog:",
         "@urban/dotai-core": "workspace:*",
         "effect": "catalog:",
         "wrap-ansi": "10.0.2",
@@ -64,6 +66,7 @@
   },
   "catalog": {
     "@effect/platform-bun": "4.0.0-rc.112",
+    "@effect/platform-node-shared": "4.0.0-rc.112",
     "@effect/vitest": "4.0.0-rc.112",
     "@types/node": "26.3.0",
     "effect": "4.0.0-rc.112",

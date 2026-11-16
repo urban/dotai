@@ -1,0 +1,156 @@
+# @urban/dotai-core
+
+Reusable Effect services for the Dotai registry, skill activation, project context,
+and reference repositories. Core owns source acquisition, Git operations,
+persistence, ownership checks, safe filesystem writes, and coordinated mutations.
+It does not discover the process environment, provision a platform, prompt, render
+terminal output, start a runtime, or select exit codes.
+
+## Install and runtime
+
+The package ships TypeScript source, following this repository's existing Bun
+package convention. Use Bun 1.4 or later, or a TypeScript-aware build/runtime that
+can consume these exports. Core has no Bun dependency. It requires Effect
+`4.0.0-rc.112`; use the same Effect installation in the calling adapter.
+
+A Bun adapter can install the matching platform packages:
+
+```sh
+bun add @urban/dotai-core effect@4.0.0-rc.112 @effect/platform-bun@4.0.0-rc.112 @effect/platform-node-shared@4.0.0-rc.112
+```
+
+Pin both platform packages at this prerelease. The Bun platform package's upstream
+range permits later `platform-node-shared` versions whose APIs differ. The CLI
+ships an explicit matching dependency; another adapter must make the equivalent
+platform choice itself. Core does not choose that adapter's platform.
+
+Managed storage currently supports macOS/Linux local disks with safe rename,
+symlinks and exclusive lock-directory creation. Git must be available for
+Git-backed operations. The safety and manual-recovery guarantees described in the
+repository README apply equally to service calls.
+
+## Compose and call
+
+The adapter supplies absolute invocation/home directories and the host platform;
+`CoreConfig` never reads them from the process. Both directories must already
+exist. This example uses the aggregate Bun platform layer; the actual required
+capabilities are `FileSystem`, `Path`, `Crypto` and `ChildProcessSpawner`.
+
+```ts
+import * as BunServices from "@effect/platform-bun/BunServices";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { CoreConfig, CoreLayer, Registry, Skills } from "@urban/dotai-core";
+
+const services = CoreLayer.pipe(
+  Layer.provide(
+    CoreConfig.layerForPaths({
+      currentWorkingDirectory: "/absolute/project",
+      homeDirectory: "/absolute/home",
+      platform: "darwin",
+    }),
+  ),
+  Layer.provide(BunServices.layer),
+);
+
+const program = Effect.gen(function* () {
+  const registry = yield* Registry;
+  const registered = yield* registry.catalog;
+  const skills = yield* Skills;
+  const active = yield* skills.list({});
+  return { registered, active };
+});
+
+const runtime = ManagedRuntime.make(services);
+try {
+  const result = await runtime.runPromise(Effect.scoped(program));
+  // The adapter presents result in its own UI or protocol.
+} finally {
+  await runtime.dispose();
+}
+```
+
+For a smaller platform without terminal or stdio services, merge `BunCrypto.layer`,
+`BunFileSystem.layer` and `BunPath.layer`, then provide them to
+`BunChildProcessSpawner.layer` with `Layer.provideMerge`. The isolated consumer
+verification uses exactly these four capabilities.
+
+Use a separately configured layer/runtime for each invocation environment.
+`makeCoreLayer({ progressLayer })` optionally accepts an `OperationProgress` layer
+that decorates repository updates. Decoration must preserve the effect's result,
+errors, interruption and requirements. `CoreLayer` uses no progress renderer.
+
+## Public modules
+
+Root exports and the named subpaths expose the same supported contracts:
+
+| Export                             | Operations and models                                                                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@urban/dotai-core/Registry`       | `discover`, `catalog`, `register`, `list`, `update`, `unregister`; source choices, registration inputs, versions, catalog entries, outcomes, `RegistryError` and `RegistryInputError` |
+| `@urban/dotai-core/Skills`         | `list`, `add`, `refresh`, `remove`; target inputs, activation entries, outcomes and retained-content results                                                                          |
+| `@urban/dotai-core/ProjectContext` | scoped `prepare` and `status`; choices, previews, receipts, source/health status and tagged preflight/application/selection/inspection errors                                         |
+| `@urban/dotai-core/Repos`          | `init`, `add`, `list`, `update`, `link`, `unlink`, `delete`; structured repository results and tagged repository errors                                                               |
+| `@urban/dotai-core/CoreConfig`     | `CoreConfig`, `CoreDirectories`, `MissingHomeDirectoryError`, optional `OperationProgress`                                                                                            |
+| `@urban/dotai-core/CoreLayer`      | `CoreLayer`, `makeCoreLayer`, `CoreServices`, `CorePlatform`                                                                                                                          |
+
+`catalog`, `list`, repository `init` and repository `update` are Effect values;
+operations with inputs are functions returning Effects. Import models through
+public modules, for example
+`type RegistrationInput = import("@urban/dotai-core").RegistrationInput`.
+There is no wildcard or private-source export. Storage schemas, manifests,
+ownership evidence, writer locks and mutation plans are implementation details.
+Do not use filesystem-relative imports to reach them.
+
+## Selection, scope, errors and cancellation
+
+Core returns available choices; the adapter collects names and calls an explicit
+operation. Core validates those names and rechecks mutable ownership and safety
+conditions when applying changes. Registration, ordinary activation and project
+context remain separate operations. Registry updates do not refresh project
+copies or context automatically.
+
+`ProjectContext.prepare` retains scoped source resources. Keep preparation,
+selection, `preview(names)` and `apply(names)` within one `Effect.scoped` call;
+do not store or reuse the prepared value after its scope closes. The adapter owns
+its confirmation policy. `apply` repeats safety checks and can fail after a
+preview if source or target state changes.
+
+Handle tagged errors with `Effect.catchTag` inside the program before crossing an
+imperative runtime boundary. `RegistryInputError` reports an invalid selection;
+`RegistryError` reports registry/activation operational or integrity failures.
+Project-context errors distinguish preflight, invalid desired names, application
+and status inspection; an application error's `partialState` signals that manual
+inspection is required. Repository errors distinguish invalid names, dirty or
+missing checkouts, Git failures and tracking failures. Platform capability
+failures remain typed `PlatformError`s where stated in the service signature.
+Do not turn defects or interruption into successful results.
+
+The adapter owns runtime shutdown and request cancellation. Supply the request's
+`AbortSignal` to `runtime.runPromise(effect, { signal })` and dispose the runtime
+at the adapter's lifecycle boundary. Scoped resources and existing mutation
+finalizers remain in Effect; cancellation does not promise undoing already
+completed independent mutations or crash recovery. No core import starts a CLI
+or calls `runMain`.
+
+A future MCP, HTTP or desktop adapter should depend on these public services,
+supply configuration/platform capabilities, map request cancellation, and render
+structured results/errors. It must not call CLI commands, recreate persistence
+rules, or inspect core's internal storage. An MCP server is not included.
+
+## Release verification
+
+CLI and core use the repository's single Changesets train and fixed version group.
+`bun pm pack` resolves catalog and workspace dependency specifiers to concrete
+versions. `bun run check:distribution` packs both packages, installs them into
+separate temporary core-consumer and CLI projects, typechecks and runs public
+service calls, checks private-export rejection, and invokes the installed `dotai`
+binary with isolated home/project directories. It never publishes. The local
+core tarball substitutes for its not-yet-published version during verification;
+manifest checks separately require the CLI's exact matching core version.
+
+`bun run release:pack` retains these verified tarballs and a Changesets v1 artifact
+plan in `dist/release/`, with SHA-256 integrity and core ordered before CLI.
+`release:publish` uses `changeset publish --from-pack-dir dist/release` so npm
+publishes the Bun-packed artifacts, rather than repacking unresolved workspace
+manifests. The smoke command verifies that Changesets hands these exact tarball
+paths to a local npm probe with Git tags disabled. No registry write is involved
+in verification.

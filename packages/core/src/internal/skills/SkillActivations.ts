@@ -22,32 +22,10 @@ type RegisteredSkill = import("../registry/Registry").RegisteredSkill;
 type PathIdentity = import("../filesystem/PathEvidence").PathIdentity;
 type ToolboxDigest = import("../toolbox/Toolbox").ToolboxDigest;
 
-export interface ActivationListEntry {
-  readonly name: string;
-  readonly mode: "link" | "copy" | "unmanaged";
-  readonly state:
-    | "current"
-    | "update available"
-    | "source unavailable"
-    | "identity conflict"
-    | "missing"
-    | "locally modified"
-    | "invalid"
-    | "unmanaged";
-  readonly description: string;
-  readonly sourceLabel: string;
-  readonly internal: boolean;
-  readonly detail: string;
-}
-export interface ActivationOutcome {
-  readonly name: string;
-  readonly mode: "link" | "copy";
-  readonly status: "added" | "unchanged";
-}
-export interface ActivationRetained {
-  readonly path: string;
-  readonly reason: string;
-}
+export type ActivationListEntry = import("../../Skills").ActivationListEntry;
+export type ActivationOutcome = import("../../Skills").ActivationOutcome;
+export type ActivationRetained = import("../../Skills").ActivationRetained;
+
 type PreparedActivation = {
   readonly name: string;
   readonly skill: RegisteredSkill;

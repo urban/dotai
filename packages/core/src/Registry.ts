@@ -1,10 +1,41 @@
-import { Context, Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 
-import { RegistryError } from "./internal/registry/RegistryError";
-export { RegistryError, RegistryInputError } from "./internal/registry/RegistryError";
-export type SkillSource = import("./internal/source/SkillVersion").SkillSource;
-export type SkillVersion = import("./internal/source/SkillVersion").SkillVersion;
-type RegistryInputError = import("./internal/registry/RegistryError").RegistryInputError;
+export class RegistryError extends Schema.TaggedError<RegistryError>()("RegistryError", {
+  reason: Schema.String,
+  path: Schema.optionalKey(Schema.String),
+}) {
+  override get message(): string {
+    return this.path === undefined ? this.reason : `${this.path}: ${this.reason}`;
+  }
+}
+export class RegistryInputError extends Schema.TaggedError<RegistryInputError>()(
+  "RegistryInputError",
+  {
+    reason: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+export type SkillSource =
+  | { readonly kind: "local"; readonly path: string; readonly skillName: string }
+  | { readonly kind: "git"; readonly url: string; readonly skillName: string };
+export type SkillVersion =
+  | {
+      readonly kind: "local";
+      readonly path: string;
+      readonly skillName: string;
+      readonly digest: { readonly sha256: string };
+    }
+  | {
+      readonly kind: "git";
+      readonly url: string;
+      readonly skillName: string;
+      readonly digest: { readonly sha256: string };
+      readonly commit: string;
+    };
 export interface CatalogSkill {
   readonly name: string;
   readonly backing: "local" | "git";

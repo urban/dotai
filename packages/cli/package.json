@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
+    "@effect/platform-node-shared": "catalog:",
     "@urban/dotai-core": "workspace:*",
     "effect": "catalog:",
     "wrap-ansi": "10.0.2"

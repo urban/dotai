@@ -2,8 +2,9 @@
 
 `dotai` registers reusable skills once, activates them selectively in projects, and maintains copied, Git-tracked project context.
 
-This repository is a Bun workspace with two packages:
+This repository is a Bun workspace with three packages:
 
+- [`packages/core`](./packages/core) contains `@urban/dotai-core`, the reusable Effect services.
 - [`packages/cli`](./packages/cli) contains the published `@urban/dotai` package and `dotai` executable.
 - [`packages/website`](./packages/website) contains the public marketing website.
 
@@ -262,12 +263,83 @@ links that require manual removal.
 - global reference repo link registry: `~/.dotai/repo-links.json`
 - global ordinary activation manifest: `~/.agents/.dotai-lock.json`
 
+## Reusable core and other adapters
+
+[`@urban/dotai-core`](./packages/core/README.md) exposes `Registry`, `Skills`,
+`ProjectContext` and `Repos` Effect services through explicit public exports.
+Core owns application rules, source/Git acquisition, persistence, ownership and
+filesystem safety. The CLI owns arguments, prompts, output, exit codes,
+environment discovery, Bun provisioning and runtime lifecycle.
+
+An adapter supplies `CoreConfig` (absolute invocation/home directories and host
+platform), provides `FileSystem`, `Path`, `Crypto` and `ChildProcessSpawner`, then
+composes `CoreLayer`. It runs operations within its own runtime, keeps context
+preparation/preview/application in one scope, and maps cancellation and typed
+errors at its own boundary. The [core package documentation](./packages/core/README.md)
+contains a complete composition example and the supported input/result/error models.
+Public imports do not start the CLI or provision a runtime.
+
+A future MCP adapter can call these same services. It should not call command
+handlers, import private source, or recreate storage/mutation rules. No MCP
+implementation is included.
+
+## Package distribution and releases
+
+CLI and core ship TypeScript source for Bun/TypeScript-aware consumers. Bun 1.4
+or later runs the installed CLI. Both packages use one Changesets release train
+and a fixed version group; CLI depends on the exact matching core version.
+`bun pm pack` resolves workspace/catalog dependencies in the release manifests.
+The CLI also pins `@effect/platform-node-shared` alongside `@effect/platform-bun`
+to keep the installed prerelease APIs compatible outside the workspace.
+
+Before preparing a release:
+
+```sh
+bun run check
+# Optional: retain the verified release artifacts without publishing.
+bun run release:pack
+```
+
+`check` includes distribution verification. The separate command is useful while
+working on packages: it packs both artifacts, installs a standalone core consumer
+and standalone CLI into temporary projects, typechecks and calls only public
+core APIs, rejects private exports, and exercises the installed CLI with isolated
+home/project directories. Dependencies come from Bun's local cache (`bun install`
+warms it); no package is published. Only the unpublished core version is
+substituted with its verified local tarball. The tests also verify Changesets
+receives those tarballs, using a local npm probe with Git tags disabled.
+
+When a release is authorized, use the existing Changesets workflow:
+
+```sh
+bun run release:version
+bun install
+bun run release:publish
+```
+
+Review and commit the version, changelog and lockfile changes before publication.
+`release:pack` retains the verified Bun tarballs and a Changesets v1
+`publish-plan.json` in `dist/release/`. The plan publishes core before CLI and
+includes each archive's SHA-256 integrity. `release:publish` runs all checks,
+recreates those artifacts, and calls `changeset publish --from-pack-dir
+dist/release`. This matters because Changesets' default npm packaging does not
+resolve Bun catalog/workspace references. The artifact route publishes the exact
+Bun-packed manifests checked by the isolated smoke workflows.
+
+Distribution verification exercises the actual Changesets artifact handoff with
+a local npm process probe and Git tags disabled; it performs no registry writes.
+The real authorized publish command retains normal Changesets publication and
+tagging. Core and CLI remain on the same release train.
+
 ## Development
 
 ```sh
 bun install
 bun run check
 ```
+
+The process/Git-heavy test suites use at most four workers to bound concurrent
+filesystem contention; every test retains the existing timeout.
 
 Run the marketing website locally:
 

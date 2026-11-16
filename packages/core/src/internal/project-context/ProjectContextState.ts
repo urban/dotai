@@ -2,10 +2,7 @@ import { Context, Effect, Equal, FileSystem, Layer, Option, Path } from "effect"
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
 import { sameDigest, Toolbox } from "../toolbox/Toolbox";
-import {
-  ProjectContextApplicationError,
-  ProjectContextPreflightError,
-} from "./ProjectContextErrors";
+import { ProjectContextApplicationError, ProjectContextPreflightError } from "../../ProjectContext";
 import {
   decodeProjectContextRegistry,
   encodeProjectContextRegistry,

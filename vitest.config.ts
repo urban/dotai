@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    maxWorkers: 4,
     coverage: { provider: "v8", reporter: ["text", "json", "html"], reportsDirectory: "coverage" },
     include: ["packages/**/*.test.ts", "packages/**/*.test.tsx"],
     setupFiles: ["vitest.setup.ts"],

@@ -7,14 +7,14 @@ import {
   ProjectContextApplicationError,
   ProjectContextDesiredSetInvalidError,
   ProjectContextPreflightError,
-} from "./ProjectContextErrors";
+} from "../../ProjectContext";
 import { contextEntryNeedsUpdate, planProjectContext } from "./ProjectContextPlan";
 import { ProjectContextState } from "./ProjectContextState";
 export {
   ProjectContextApplicationError,
   ProjectContextDesiredSetInvalidError,
   ProjectContextPreflightError,
-} from "./ProjectContextErrors";
+} from "../../ProjectContext";
 type ProjectContextCatalogInput = import("./ProjectContextCatalog").ProjectContextCatalogInput;
 type ProjectContextCatalogSkill = import("./ProjectContextCatalog").ProjectContextCatalogSkill;
 type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;

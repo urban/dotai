@@ -1,23 +1,9 @@
 type SkillSnapshot = import("./SkillSnapshot").SkillSnapshot;
 type SkillOrigin = import("./SkillSnapshot").SkillOrigin;
 
-export type SkillSource =
-  | { readonly kind: "local"; readonly path: string; readonly skillName: string }
-  | { readonly kind: "git"; readonly url: string; readonly skillName: string };
-export type SkillVersion =
-  | {
-      readonly kind: "local";
-      readonly path: string;
-      readonly skillName: string;
-      readonly digest: { readonly sha256: string };
-    }
-  | {
-      readonly kind: "git";
-      readonly url: string;
-      readonly skillName: string;
-      readonly digest: { readonly sha256: string };
-      readonly commit: string;
-    };
+type SkillSource = import("../../Registry").SkillSource;
+type SkillVersion = import("../../Registry").SkillVersion;
+
 export const describeSource = (origin: SkillOrigin): SkillSource =>
   origin.kind === "local"
     ? { kind: "local", path: origin.path, skillName: origin.skillName }

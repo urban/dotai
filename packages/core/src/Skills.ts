@@ -1,11 +1,34 @@
 import { Context, Effect } from "effect";
 
-import { RegistryError } from "./internal/registry/RegistryError";
-export { RegistryError, RegistryInputError } from "./internal/registry/RegistryError";
-type RegistryInputError = import("./internal/registry/RegistryError").RegistryInputError;
-export type ActivationListEntry = import("./internal/skills/SkillActivations").ActivationListEntry;
-export type ActivationOutcome = import("./internal/skills/SkillActivations").ActivationOutcome;
-export type ActivationRetained = import("./internal/skills/SkillActivations").ActivationRetained;
+type RegistryError = import("./Registry").RegistryError;
+type RegistryInputError = import("./Registry").RegistryInputError;
+
+export interface ActivationListEntry {
+  readonly name: string;
+  readonly mode: "link" | "copy" | "unmanaged";
+  readonly state:
+    | "current"
+    | "update available"
+    | "source unavailable"
+    | "identity conflict"
+    | "missing"
+    | "locally modified"
+    | "invalid"
+    | "unmanaged";
+  readonly description: string;
+  readonly sourceLabel: string;
+  readonly internal: boolean;
+  readonly detail: string;
+}
+export interface ActivationOutcome {
+  readonly name: string;
+  readonly mode: "link" | "copy";
+  readonly status: "added" | "unchanged";
+}
+export interface ActivationRetained {
+  readonly path: string;
+  readonly reason: string;
+}
 export interface SkillTargetInput {
   readonly global?: boolean;
   readonly target?: string;
