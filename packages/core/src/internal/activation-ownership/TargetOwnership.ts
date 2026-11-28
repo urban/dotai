@@ -70,6 +70,13 @@ export class TargetOwnership extends Context.Service<
       name: string,
       activation: Activation,
     ) => Effect.Effect<OwnedPath, TargetOwnershipError>;
+    readonly resolveKnown: (input: {
+      readonly targetId: string;
+      readonly targetPath: string;
+    }) => Effect.Effect<
+      { readonly target: TargetLocation; readonly manifest: TargetManifest },
+      TargetOwnershipError
+    >;
     readonly verifyKnownLink: (
       input: KnownLink,
     ) => Effect.Effect<"active" | "removed", TargetOwnershipError>;
@@ -176,7 +183,7 @@ export class TargetOwnership extends Context.Service<
                 }),
           ),
         );
-      const verifyKnownLink = (input: KnownLink) =>
+      const resolveKnown = (input: { readonly targetId: string; readonly targetPath: string }) =>
         Effect.gen(function* () {
           if ((yield* fs.realPath(input.targetPath)) !== input.targetPath)
             return yield* TargetOwnershipError.make({
@@ -184,21 +191,34 @@ export class TargetOwnership extends Context.Service<
               reason:
                 "Known target canonical location changed; reconcile its identity before proceeding.",
             });
-          const matching: Array<{ readonly manifest: TargetManifest; readonly skills: string }> =
-            [];
+          const matching: Array<{
+            readonly manifest: TargetManifest;
+            readonly target: TargetLocation;
+          }> = [];
           for (const kind of ["local", "global"] satisfies ReadonlyArray<"local" | "global">) {
             const target = locations(input.targetPath, kind);
             const manifest = yield* read(target);
             if (Option.isSome(manifest) && manifest.value.targetId === input.targetId)
-              matching.push({ manifest: manifest.value, skills: target.skillsPath });
+              matching.push({ manifest: manifest.value, target });
           }
           const owned = matching[0];
           if (matching.length !== 1 || owned === undefined)
             return yield* TargetOwnershipError.make({
               path: input.targetPath,
-              reason: "Known target identity is missing or ambiguous; its link usage is uncertain.",
+              reason: "Known target identity is missing or ambiguous; its usage is uncertain.",
             });
-          const destination = path.join(owned.skills, input.name);
+          return owned;
+        }).pipe(
+          Effect.mapError((error) =>
+            error._tag === "TargetOwnershipError"
+              ? error
+              : TargetOwnershipError.make({ path: input.targetPath, reason: String(error) }),
+          ),
+        );
+      const verifyKnownLink = (input: KnownLink) =>
+        Effect.gen(function* () {
+          const owned = yield* resolveKnown(input);
+          const destination = path.join(owned.target.skillsPath, input.name);
           const entry = Option.getOrUndefined(Records.get(owned.manifest.skills, input.name));
           const actual = yield* evidence.optional(destination);
           if (entry === undefined) {
@@ -244,7 +264,7 @@ export class TargetOwnership extends Context.Service<
                 }),
           ),
         );
-      return TargetOwnership.of({ locations, read, inspect, verifyKnownLink });
+      return TargetOwnership.of({ locations, read, inspect, resolveKnown, verifyKnownLink });
     }),
   );
 }

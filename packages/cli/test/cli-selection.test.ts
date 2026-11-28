@@ -1,7 +1,8 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, ManagedRuntime } from "effect";
+import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { runDotaiCli } from "../src/commands/root";
 import { Registry } from "@urban/dotai-core/Registry";
+import { Skills } from "@urban/dotai-core/Skills";
 import {
   bunCliTestLayer,
   bunCoreLayer,
@@ -35,6 +36,62 @@ const runSelection = (fixture: Fixture, args: ReadonlyArray<string>) =>
     return output.join("");
   });
 layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
+  platformIt.effect(
+    "shows the all-targets removal picker unchecked with every matching target",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeDotaiFixturePaths("cli-remove-picker-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const other = path.join(fixture.fixtureRoot, "other-project");
+          yield* fs.makeDirectory(other);
+          for (const name of ["alpha", "hidden"])
+            yield* writeSkillFixture(fixture.sourceRoot, name, {
+              name,
+              description: `${name} description`,
+              internal: name === "hidden",
+            });
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              ManagedRuntime.make(
+                makeDotaiTestLayer(fixture).pipe(Layer.provideMerge(bunCoreLayer)),
+              ),
+            ),
+            (runtime) => Effect.promise(() => runtime.dispose()),
+          );
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                yield* (yield* Registry).register({
+                  source: fixture.sourceRoot,
+                  names: ["alpha", "hidden"],
+                });
+                const skills = yield* Skills;
+                yield* skills.add({ names: ["alpha", "hidden"], mode: "link" });
+                yield* skills.add({ names: ["alpha"], mode: "copy", target: other });
+              }),
+            ),
+          );
+          const output = yield* runSelection(fixture, ["skills", "remove", "--all-targets"]);
+          expect(output).toContain("Select skills to remove from all known targets:");
+          expect(output).toContain(fixture.projectRoot);
+          expect(output).toContain(other);
+          expect(output).not.toContain("hidden");
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                const targets = yield* (yield* Skills).listAllTargets;
+                expect(
+                  targets.flatMap((target) => target.entries.map((entry) => entry.name)).sort(),
+                ).toEqual(["alpha", "alpha", "hidden"]);
+              }),
+            ),
+          );
+          yield* fs.remove(fixture.fixtureRoot, { recursive: true });
+        }),
+      ),
+  );
   platformIt.effect(
     "starts register and add unchecked, shows lexical choices with full descriptions/source/mode, and preserves empty selections",
     () =>

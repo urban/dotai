@@ -70,6 +70,10 @@ export class Skills extends Context.Service<
     readonly list: (
       input: SkillTargetInput,
     ) => Effect.Effect<ListSkillsResult, RegistryError | RegistryInputError>;
+    readonly listAllTargets: Effect.Effect<
+      ReadonlyArray<ListSkillsResult>,
+      RegistryError | RegistryInputError
+    >;
     readonly add: (
       input: AddSkillsInput,
     ) => Effect.Effect<AddSkillsResult, RegistryError | RegistryInputError>;
@@ -79,5 +83,8 @@ export class Skills extends Context.Service<
     readonly remove: (
       input: MaintainSkillsInput,
     ) => Effect.Effect<MaintainSkillsResult, RegistryError | RegistryInputError>;
+    readonly removeAllTargets: (
+      names: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<MaintainSkillsResult>, RegistryError | RegistryInputError>;
   }
 >()("@urban/dotai-core/Skills") {}

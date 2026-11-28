@@ -93,5 +93,121 @@ describe("registered activation maintenance", () => {
         yield* fs.remove(paths.fixtureRoot, { recursive: true });
       }),
     );
+    it.effect(
+      "removes selected skills across project and global targets while preserving unregister safeguards",
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* makeDotaiFixturePaths("dotai-remove-all-targets-cli-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const other = path.join(paths.fixtureRoot, "other-project");
+          yield* fs.makeDirectory(other);
+          for (const name of ["alpha", "beta", "hidden"])
+            yield* writeSkillFixture(paths.sourceRoot, name, {
+              name,
+              description: name,
+              internal: name === "hidden",
+            });
+          yield* runWithServices(
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            Effect.gen(function* () {
+              const registry = yield* Registry;
+              const skills = yield* SkillActivations;
+              yield* registry.register({
+                source: paths.sourceRoot,
+                names: ["alpha", "beta", "hidden"],
+              });
+              yield* skills.add({ names: ["alpha", "beta", "hidden"], mode: "link" });
+              yield* skills.add({ names: ["alpha", "hidden"], mode: "copy", target: other });
+              yield* skills.add({ names: ["alpha"], mode: "link", global: true });
+              expect(
+                (yield* Effect.flip(runDotaiCli(["registry", "unregister", "alpha"]))).exitCode,
+              ).toBe(1);
+              for (const args of [
+                ["skills", "remove", "alpha", "--all-targets", "--target", other],
+                ["skills", "remove", "alpha", "--all-targets", "--global"],
+                ["skills", "remove", "alpha", "--all-targets", "--all"],
+                ["skills", "remove", "--all-targets", "--non-interactive"],
+                ["skills", "refresh", "alpha", "--all-targets"],
+              ])
+                expect((yield* Effect.flip(runDotaiCli(args))).exitCode).toBe(2);
+              yield* runDotaiCli([
+                "skills",
+                "remove",
+                "alpha",
+                "hidden",
+                "--all-targets",
+                "--non-interactive",
+              ]);
+              expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual(["beta"]);
+              expect((yield* skills.list({ target: other })).entries).toEqual([]);
+              expect((yield* skills.list({ global: true })).entries).toEqual([]);
+              expect((yield* registry.catalog).map((entry) => entry.name)).toEqual([
+                "alpha",
+                "beta",
+                "hidden",
+              ]);
+              yield* runDotaiCli(["registry", "unregister", "alpha"]);
+              expect(
+                (yield* Effect.flip(runDotaiCli(["registry", "unregister", "beta"]))).exitCode,
+              ).toBe(1);
+            }),
+          );
+          yield* fs.remove(paths.fixtureRoot, { recursive: true });
+        }),
+    );
+    it.effect(
+      "selects visible skills across all targets with --all and leaves internal skills until named",
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* makeDotaiFixturePaths("dotai-remove-all-visible-cli-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const other = path.join(paths.fixtureRoot, "other-project");
+          yield* fs.makeDirectory(other);
+          for (const name of ["alpha", "beta", "hidden"])
+            yield* writeSkillFixture(paths.sourceRoot, name, {
+              name,
+              description: name,
+              internal: name === "hidden",
+            });
+          yield* runWithServices(
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            Effect.gen(function* () {
+              const skills = yield* SkillActivations;
+              yield* (yield* Registry).register({
+                source: paths.sourceRoot,
+                names: ["alpha", "beta", "hidden"],
+              });
+              yield* skills.add({ names: ["alpha", "hidden"], mode: "link" });
+              yield* skills.add({ names: ["beta", "hidden"], mode: "copy", target: other });
+              yield* runDotaiCli([
+                "skills",
+                "remove",
+                "--all-targets",
+                "--all",
+                "--non-interactive",
+              ]);
+              expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual([
+                "hidden",
+              ]);
+              expect(
+                (yield* skills.list({ target: other })).entries.map((entry) => entry.name),
+              ).toEqual(["hidden"]);
+              yield* runDotaiCli(["skills", "remove", "hidden", "--all-targets"]);
+              yield* runDotaiCli([
+                "skills",
+                "remove",
+                "--all-targets",
+                "--all",
+                "--non-interactive",
+              ]);
+              expect((yield* skills.list({})).entries).toEqual([]);
+              expect((yield* skills.list({ target: other })).entries).toEqual([]);
+            }),
+          );
+          yield* fs.remove(paths.fixtureRoot, { recursive: true });
+        }),
+    );
   });
 });

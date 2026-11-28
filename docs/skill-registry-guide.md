@@ -374,6 +374,24 @@ These boundaries explain portability:
 
 ## Finish a trial without deleting your library
 
+To finish a trial across every recorded project and the global target, use:
+
+```bash
+dotai skills remove code-review --all-targets
+```
+
+This removes owned links and unchanged copies while keeping the registration,
+original source, and tracked context. Multiple names are accepted. Omit names for
+an unchecked picker, or use `--all-targets --all` to remove visible skills across
+known targets. Internal skills require explicit names. `--all-targets` cannot be
+combined with `--target` or `--global`.
+
+Every affected target must pass ownership and drift checks before removal starts.
+An unreachable target, edited copy, or replaced path blocks the batch; a later
+write failure reports completed targets and stops before processing later ones.
+Only recorded consumers are covered. Unregistering remains a separate command
+and still refuses active or uncertain ordinary links.
+
 Remove the storefront activation when you no longer want that project to use it:
 
 ```bash

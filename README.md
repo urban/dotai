@@ -95,6 +95,22 @@ dotai skills remove alpha
 dotai registry unregister alpha
 ```
 
+Remove selected skills from every recorded project and global target while keeping
+their registrations:
+
+```bash
+dotai skills remove alpha beta --all-targets
+dotai skills remove --all-targets --all --non-interactive
+```
+
+Without names or `--all`, `--all-targets` opens an unchecked skill picker.
+`--all` excludes internal skills; name those explicitly. `--all-targets` conflicts
+with `--target` and `--global`. Dotai checks every affected target before removal;
+edited copies, replaced paths, and unreachable targets block the batch. A later
+write failure reports completed targets and leaves later targets unprocessed.
+Source files and tracked context stay intact. Unregistering still refuses active
+or uncertain ordinary links; remove those activations successfully before retrying.
+
 `registry update` fetches selected managed Git registrations or validates and records an observation of a live local source. It never refreshes target copies or context. Local edits already reach linked projects; an observation is not a pin. Named/default Git refs retain their ref policy; verified commit pins remain pinned.
 
 `skills add` defaults to `--link`. Links use stable, absolute registry references and are machine-specific. Editing through a link edits shared source content; agents may need to reload instructions. `--copy` captures the complete toolbox as an independent snapshot. Copies remain unchanged until `skills refresh`, which uses matching current registry content without fetching. To change an activation's mode, remove it and add it again with the desired mode.

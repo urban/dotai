@@ -74,10 +74,22 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
   const toolbox = yield* Toolbox;
   const writes = yield* SafeWrites;
 
-  const run = (action: "refresh" | "remove", input: ActivationMaintenanceInput) =>
+  const run = (
+    action: "refresh" | "remove",
+    input: ActivationMaintenanceInput,
+    preparation?: { readonly manifest: TargetManifest; readonly validateOnly: boolean },
+  ) =>
     Effect.gen(function* () {
       const target = yield* targets.resolve(input);
       const initialManifest = yield* ownership.read(target);
+      if (
+        preparation !== undefined &&
+        !Equal.equals(initialManifest, Option.some(preparation.manifest))
+      )
+        return yield* TargetOwnershipError.make({
+          path: target.manifestPath,
+          reason: "Target ownership changed since bulk removal was planned; retry before removal.",
+        });
       const initialState = yield* store.read;
       const moved = yield* targets.checkIdentity(target, initialManifest, initialState);
       const locations = yield* store.locations;
@@ -303,6 +315,8 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                   }
                 }
               }
+              if (preparation?.validateOnly === true)
+                return { target, reconciled: false, outcomes: completed, retained };
               let state = current;
               let authority = initialState;
               let manifest: TargetManifest | undefined = Option.getOrUndefined(currentManifest);
@@ -514,6 +528,13 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
   return {
     refresh: (input: ActivationMaintenanceInput) => run("refresh", input),
     remove: (input: ActivationMaintenanceInput) => run("remove", input),
+    prepareRemove: Effect.fnUntraced(function* (
+      input: ActivationMaintenanceInput,
+      manifest: TargetManifest,
+    ) {
+      yield* run("remove", input, { manifest, validateOnly: true });
+      return { execute: run("remove", input, { manifest, validateOnly: false }) };
+    }),
   };
 });
 

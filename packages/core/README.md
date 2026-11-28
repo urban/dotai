@@ -86,13 +86,14 @@ Root exports and the named subpaths expose the same supported contracts:
 | Export                             | Operations and models                                                                                                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@urban/dotai-core/Registry`       | `discover`, `catalog`, `register`, `list`, `update`, `unregister`; source choices, registration inputs, versions, catalog entries, outcomes, `RegistryError` and `RegistryInputError` |
-| `@urban/dotai-core/Skills`         | `list`, `add`, `refresh`, `remove`; target inputs, activation entries, outcomes and retained-content results                                                                          |
+| `@urban/dotai-core/Skills`         | `list`, `listAllTargets`, `add`, `refresh`, `remove`, `removeAllTargets`; target inputs, activation entries, outcomes and retained-content results                                    |
 | `@urban/dotai-core/ProjectContext` | scoped `prepare` and `status`; choices, previews, receipts, source/health status and tagged preflight/application/selection/inspection errors                                         |
 | `@urban/dotai-core/Repos`          | `init`, `add`, `list`, `update`, `link`, `unlink`, `delete`; structured repository results and tagged repository errors                                                               |
 | `@urban/dotai-core/CoreConfig`     | `CoreConfig`, `CoreDirectories`, `MissingHomeDirectoryError`, optional `OperationProgress`                                                                                            |
 | `@urban/dotai-core/CoreLayer`      | `CoreLayer`, `makeCoreLayer`, `CoreServices`, `CorePlatform`                                                                                                                          |
 
-`catalog`, `list`, repository `init` and repository `update` are Effect values;
+`catalog`, `listAllTargets`, registry `list`, repository `init`, repository `list`
+and repository `update` are Effect values;
 operations with inputs are functions returning Effects. Import models through
 public modules, for example
 `type RegistrationInput = import("@urban/dotai-core").RegistrationInput`.

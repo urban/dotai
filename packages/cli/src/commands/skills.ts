@@ -167,6 +167,16 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
     action,
     {
       ...targetOptions,
+      ...(action === "remove"
+        ? {
+            allTargets: Flag.boolean("all-targets").pipe(
+              Flag.withDefault(false),
+              Flag.withDescription(
+                "Remove selected names from every recorded project and global target; conflicts with --target and --global",
+              ),
+            ),
+          }
+        : {}),
       names: Argument.string("name").pipe(
         Argument.variadic(),
         Argument.withDescription(
@@ -186,6 +196,11 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
     },
     Effect.fnUntraced(function* (input) {
       const { global } = yield* skillsRootCommand;
+      const allTargets = "allTargets" in input && input.allTargets === true;
+      if (allTargets && (global || Option.isSome(input.target)))
+        return yield* CliInputError.make({
+          reason: "--all-targets cannot be combined with --target or --global.",
+        });
       if (global && Option.isSome(input.target))
         return yield* CliInputError.make({
           reason: "--target and --global are mutually exclusive.",
@@ -200,13 +215,21 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
       };
       let names: ReadonlyArray<string> = input.names;
       if (input.all || names.length === 0) {
-        const listed = yield* (yield* Skills).list(target);
-        const choices = listed.entries.filter(
-          (entry) =>
-            !entry.internal &&
-            entry.mode !== "unmanaged" &&
-            (action === "remove" || entry.mode === "copy"),
-        );
+        const skills = yield* Skills;
+        const listed = allTargets ? yield* skills.listAllTargets : [yield* skills.list(target)];
+        const choices = listed
+          .flatMap((result) => result.entries)
+          .filter(
+            (entry) =>
+              !entry.internal &&
+              entry.mode !== "unmanaged" &&
+              (action === "remove" || entry.mode === "copy"),
+          )
+          .filter(
+            (entry, index, entries) =>
+              entries.findIndex((other) => other.name === entry.name) === index,
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
         if (choices.length === 0) {
           yield* Console.log(`No eligible target skills to ${action}.`);
           return;
@@ -218,10 +241,23 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
               reason: `Choose owned target names or use --all; selection input is unavailable. Example: dotai skills ${action} NAME --non-interactive`,
             });
           names = yield* (yield* SkillSelection).choose({
-            message: `Select target skills to ${action}:`,
+            message: allTargets
+              ? "Select skills to remove from all known targets:"
+              : `Select target skills to ${action}:`,
             choices: choices.map((entry) => ({
               title: `${entry.name} (${entry.mode}: ${entry.state})`,
-              description: `${entry.description}\n${entry.sourceLabel}\n${entry.detail}`,
+              description: `${entry.description}\n${entry.sourceLabel}\n${entry.detail}${
+                allTargets
+                  ? `\nTargets: ${listed
+                      .filter((result) =>
+                        result.entries.some(
+                          (skill) => skill.name === entry.name && skill.mode !== "unmanaged",
+                        ),
+                      )
+                      .map((result) => `${result.target.rootPath} (${result.target.kind})`)
+                      .join(", ")}`
+                  : ""
+              }`,
               value: entry.name,
               selected: false,
             })),
@@ -229,6 +265,20 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
         }
       }
       const maintenance = yield* Skills;
+      if (allTargets) {
+        if (names.length === 0) return yield* Console.log("No skills selected; nothing changed.");
+        const results = yield* maintenance.removeAllTargets(names);
+        if (results.length === 0)
+          return yield* Console.log("No matching skills in known targets; nothing changed.");
+        for (const result of results) {
+          yield* Console.log(
+            `Target: ${result.target.rootPath} (${result.target.kind})\n${result.outcomes.map((entry) => `${entry.name}: ${entry.status}`).join("\n")}`,
+          );
+          for (const entry of result.retained)
+            yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
+        }
+        return;
+      }
       const result = yield* action === "refresh"
         ? maintenance.refresh({ ...target, names })
         : maintenance.remove({ ...target, names });
@@ -251,7 +301,7 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
     Command.withDescription(
       action === "refresh"
         ? "Advance selected owned copies from matching registered content without fetching. Refuses links, edited copies, and identity changes; a missing owned copy may be recreated after checks. Registry updates never refresh copies automatically."
-        : "Detach only selected owned links/copies, preserving registrations, other targets, and context. Links are unlinked without deleting source bytes; edited copies and unexpected paths are protected. Clean copies remain removable offline. Detach every visible and internal activation before deleting a worktree.",
+        : "Detach selected owned links/copies in one target, or use --all-targets for every recorded project and global target. Registrations, source bytes, and context are preserved. All affected targets are checked first; edited copies, unexpected paths, and unreadable targets block removal. --all selects visible skills; internal names must be explicit. Clean copies remain removable offline. Detach every visible and internal activation before deleting a worktree.",
     ),
   );
 
