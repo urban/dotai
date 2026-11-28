@@ -8,6 +8,7 @@ import { RegistrySource, validateIndependentManifest } from "./RegistrySource";
 import { RegistryError, RegistryInputError, manualRecovery } from "./RegistryError";
 import {
   originOf,
+  matchesRegistrationOrigin,
   RegistrationSchema,
   sameOrigin,
   SkillNameSchema,
@@ -60,6 +61,11 @@ const makeRegistry = Effect.gen(function* () {
   const ownedReference = Effect.fnUntraced(function* (name: string, registration: Registration) {
     const paths = yield* store.locations;
     const reference = path.join(paths.entries, name);
+    if ((yield* fs.realPath(paths.entries)) !== paths.entries)
+      return yield* RegistryError.make({
+        path: paths.entries,
+        reason: "Registry storage must not traverse a symlink.",
+      });
     const evidence = yield* optionalPathIdentity(reference);
     if (Option.isNone(evidence) || !evidence.value.isSymbolicLink())
       return yield* RegistryError.make({
@@ -145,6 +151,16 @@ const makeRegistry = Effect.gen(function* () {
     const current = yield* verifyReference(name, registration);
     const digest = yield* toolbox.digest(current.reference);
     return registeredView(name, registration, current.manifest, digest);
+  });
+  const matchesSource = Effect.fnUntraced(function* (
+    name: string,
+    recorded: import("./RegistryState").SkillOrigin,
+  ) {
+    const state = yield* store.read;
+    const registration = Option.isSome(state)
+      ? Option.getOrUndefined(Records.get(state.value.entries, name))
+      : undefined;
+    return registration !== undefined && matchesRegistrationOrigin(registration, recorded);
   });
   const status = Effect.fnUntraced(function* () {
     const state = yield* store.read;
@@ -256,7 +272,7 @@ const makeRegistry = Effect.gen(function* () {
           yield* validateIndependentManifest(skill.root, skill.manifest);
           const sameIdentity = Option.isSome(initial)
             ? Object.entries(initial.value.entries).find(([, entry]) =>
-                sameOrigin(entry, skill.origin),
+                matchesRegistrationOrigin(entry, skill.origin),
               )
             : undefined;
           const name =
@@ -321,6 +337,7 @@ const makeRegistry = Effect.gen(function* () {
                 ...origin,
                 registrationId,
                 observedDigest: digest,
+                previousOrigins: [],
               }),
               destination: path.join(paths.entries, entry.name),
               staged: undefined,
@@ -432,6 +449,7 @@ const makeRegistry = Effect.gen(function* () {
     );
   return {
     discover,
+    matchesSource,
     register,
     catalog,
     status,

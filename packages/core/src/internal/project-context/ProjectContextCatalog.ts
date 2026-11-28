@@ -64,6 +64,10 @@ export class ProjectContextCatalogInvalidError extends Schema.TaggedError<Projec
 export class ProjectContextCatalog extends Context.Service<
   ProjectContextCatalog,
   {
+    readonly matchesSource: (
+      recorded: ProjectSkillRegistryEntry,
+      available: ProjectSkillRegistryEntry,
+    ) => Effect.Effect<boolean, ProjectContextCatalogInvalidError>;
     readonly load: (
       input: ProjectContextCatalogInput,
     ) => Effect.Effect<ProjectContextCatalogResult, ProjectContextCatalogInvalidError, Scope>;
@@ -81,6 +85,20 @@ export class ProjectContextCatalog extends Context.Service<
       const toolbox = yield* Toolbox;
       const workspace = yield* SourceWorkspace;
       const registry = yield* Registry;
+      const matchesSource = (
+        recorded: ProjectSkillRegistryEntry,
+        available: ProjectSkillRegistryEntry,
+      ) =>
+        recorded.catalog === "registry" && available.catalog === "registry"
+          ? registry.matchesSource(recorded.name, recorded.snapshot).pipe(
+              Effect.mapError((error) =>
+                ProjectContextCatalogInvalidError.make({
+                  path: recorded.name,
+                  reason: String(error),
+                }),
+              ),
+            )
+          : Effect.succeed(sameOrigin(recorded.snapshot, available.snapshot));
       const load = Effect.fnUntraced(function* (
         input: ProjectContextCatalogInput,
       ): Effect.fn.Return<ProjectContextCatalogResult, ProjectContextCatalogInvalidError, Scope> {
@@ -404,22 +422,33 @@ export class ProjectContextCatalog extends Context.Service<
               state: "retired",
               name: entry.name,
               reason:
-                "Recorded skill is absent from its catalog; installed snapshot and route remain owned.",
-            });
-          } else if (!sameOrigin(entry.snapshot, available.entry.snapshot)) {
-            observations.push({
-              state: "identity-conflict",
-              name: entry.name,
-              reason:
-                "The catalog name now belongs to a different original source; explicitly reconcile provenance before updating.",
+                entry.catalog === "registry"
+                  ? "The originating registration is unavailable; explicit reassociation is required before updating. The installed snapshot and route remain owned."
+                  : "Recorded skill is absent from its catalog; installed snapshot and route remain owned.",
             });
           } else {
-            observations.push({ state: "available", name: entry.name, entry: available.entry });
+            const continuity = yield* matchesSource(entry, available.entry).pipe(Effect.result);
+            if (continuity._tag === "Failure") {
+              observations.push({
+                state: "unavailable",
+                name: entry.name,
+                reason: continuity.failure.reason,
+              });
+            } else if (!continuity.success) {
+              observations.push({
+                state: "identity-conflict",
+                name: entry.name,
+                reason:
+                  "Source continuity could not be established; the catalog name may belong to a different original source, and explicit reassociation is required before updating. The installed snapshot is preserved.",
+              });
+            } else {
+              observations.push({ state: "available", name: entry.name, entry: available.entry });
+            }
           }
         }
         return observations;
       });
-      return ProjectContextCatalog.of({ load, observe });
+      return ProjectContextCatalog.of({ load, observe, matchesSource });
     }),
   );
 }

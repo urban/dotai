@@ -1,5 +1,4 @@
 import { dual } from "effect/Function";
-import { sameOrigin } from "../source/SkillSnapshot";
 import { sameDigest } from "../toolbox/Toolbox";
 type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
 export type ProjectContextPlanStep =
@@ -28,11 +27,11 @@ export const contextEntryNeedsUpdate: {
 
 export const planProjectContext = (input: {
   readonly mode: "add" | "sync" | "remove";
-  readonly currentSkills: ReadonlyArray<ProjectSkillRegistryEntry>;
+  readonly eligibleSkills: ReadonlyArray<ProjectSkillRegistryEntry>;
   readonly selectedSkillNames: ReadonlyArray<string>;
   readonly registry: { readonly skills: ReadonlyArray<ProjectSkillRegistryEntry> };
 }): ProjectContextPlan => {
-  const current = new Map(input.currentSkills.map((entry) => [entry.name, entry]));
+  const current = new Map(input.eligibleSkills.map((entry) => [entry.name, entry]));
   const owned = new Map(input.registry.skills.map((entry) => [entry.name, entry]));
   const steps = input.selectedSkillNames
     .toSorted()
@@ -46,9 +45,7 @@ export const planProjectContext = (input: {
         return previous === undefined
           ? [{ _tag: "Add", skill: available }]
           : [{ _tag: "Noop", skill: previous }];
-      return previous !== undefined &&
-        sameOrigin(previous.snapshot, available.snapshot) &&
-        contextEntryNeedsUpdate(previous, available)
+      return previous !== undefined && contextEntryNeedsUpdate(previous, available)
         ? [{ _tag: "Replace", previous, skill: available }]
         : [{ _tag: "Noop", skill: previous ?? available }];
     });

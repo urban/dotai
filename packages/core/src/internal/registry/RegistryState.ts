@@ -9,6 +9,7 @@ import {
   CanonicalPathSchema,
   SnapshotSchema,
   originOf,
+  sameOrigin,
 } from "../source/SkillSnapshot";
 export { VerifiedCommitSchema } from "../source/Source";
 export {
@@ -27,23 +28,29 @@ export {
 export type SkillOrigin = import("../source/SkillSnapshot").SkillOrigin;
 export type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
 const UuidSchema = Schema.String.check(Schema.isUUID());
+const LocalRegistrationV1Schema = Schema.Struct({
+  ...LocalOriginSchema.fields,
+  registrationId: UuidSchema,
+  observedDigest: ToolboxDigestSchema,
+});
+const GitRegistrationSchema = Schema.Struct({
+  ...GitOriginSchema.fields,
+  registrationId: UuidSchema,
+  commit: VerifiedCommitSchema,
+  sourceDigest: ToolboxDigestSchema,
+  digest: ToolboxDigestSchema,
+});
+const LegacyRegistrationSchema = Schema.Union([LocalRegistrationV1Schema, GitRegistrationSchema]);
 export const RegistrationSchema = Schema.Union([
   Schema.Struct({
-    ...LocalOriginSchema.fields,
-    registrationId: UuidSchema,
-    observedDigest: ToolboxDigestSchema,
+    ...LocalRegistrationV1Schema.fields,
+    previousOrigins: Schema.Array(LocalOriginSchema),
   }),
-  Schema.Struct({
-    ...GitOriginSchema.fields,
-    registrationId: UuidSchema,
-    commit: VerifiedCommitSchema,
-    sourceDigest: ToolboxDigestSchema,
-    digest: ToolboxDigestSchema,
-  }),
+  GitRegistrationSchema,
 ]);
 export type Registration = typeof RegistrationSchema.Type;
 export const CentralStateSchema = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   registryId: UuidSchema,
   generation: UuidSchema,
   entries: Schema.Record(SkillNameSchema, RegistrationSchema),
@@ -58,7 +65,28 @@ export const CentralStateSchema = Schema.Struct({
     }),
   ),
 });
+export const StoredCentralStateSchema = Schema.Union([
+  CentralStateSchema,
+  Schema.Struct({
+    ...CentralStateSchema.fields,
+    version: Schema.Literal(1),
+    entries: Schema.Record(SkillNameSchema, LegacyRegistrationSchema),
+  }),
+]);
 export type CentralState = typeof CentralStateSchema.Type;
+
+// Only this registry owner interprets relocation continuity. Snapshots keep their
+// original capture provenance; neither names nor content imply continuity.
+export const registrationOrigins = (registration: Registration): ReadonlyArray<SkillOrigin> =>
+  registration.kind === "local"
+    ? [originOf(registration), ...registration.previousOrigins]
+    : [originOf(registration)];
+export const matchesRegistrationOrigin: {
+  (origin: SkillOrigin): (registration: Registration) => boolean;
+  (registration: Registration, origin: SkillOrigin): boolean;
+} = dual(2, (registration: Registration, origin: SkillOrigin): boolean =>
+  registrationOrigins(registration).some((candidate) => sameOrigin(candidate, origin)),
+);
 
 export const snapshotOf: {
   (digest: typeof ToolboxDigestSchema.Type): (registration: Registration) => SkillSnapshot;

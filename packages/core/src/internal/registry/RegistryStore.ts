@@ -15,7 +15,12 @@ import {
 import { CoreConfig } from "../../CoreConfig";
 import { SafeWrites } from "../filesystem/SafeWrites";
 
-import { CentralStateSchema, sameOrigin } from "./RegistryState";
+import {
+  CentralStateSchema,
+  StoredCentralStateSchema,
+  registrationOrigins,
+  sameOrigin,
+} from "./RegistryState";
 import { manualRecovery, RegistryError } from "./RegistryError";
 
 type CentralState = import("./RegistryState").CentralState;
@@ -48,12 +53,24 @@ export const validateCentralState = Effect.fnUntraced(function* (state: CentralS
       names.some(
         ([otherName, other]) =>
           otherName !== name &&
-          (other.registrationId === entry.registrationId || sameOrigin(other, entry)),
+          (other.registrationId === entry.registrationId ||
+            registrationOrigins(other).some((origin) =>
+              registrationOrigins(entry).some((candidate) => sameOrigin(origin, candidate)),
+            )),
       )
     )
       return yield* RegistryError.make({
         reason: `Duplicate registration identity or ID for ${name}.`,
       });
+    const origins = registrationOrigins(entry);
+    if (
+      origins.some(
+        (origin, index) =>
+          origin.skillName !== entry.skillName ||
+          origins.slice(0, index).some((previous) => sameOrigin(previous, origin)),
+      )
+    )
+      return yield* RegistryError.make({ reason: `Invalid relocation history for ${name}.` });
     if (entry.kind === "git" && URL.canParse(entry.url)) {
       const url = new URL(entry.url);
       if (url.password.length > 0 || (url.username.length > 0 && url.protocol !== "ssh:"))
@@ -146,7 +163,7 @@ export class RegistryStore extends Context.Service<
             path: paths.state,
             reason: "Central state must be a regular file, never a link or directory.",
           });
-        const state = yield* Schema.decodeEffect(Schema.fromJsonString(CentralStateSchema), {
+        const state = yield* Schema.decodeEffect(Schema.fromJsonString(StoredCentralStateSchema), {
           onExcessProperty: "error",
         })(yield* fs.readFileString(paths.state)).pipe(
           Effect.mapError((error) =>
@@ -156,7 +173,20 @@ export class RegistryStore extends Context.Service<
             }),
           ),
         );
-        return Option.some(yield* validateCentralState(state));
+        const current = CentralStateSchema.make({
+          ...state,
+          version: 2,
+          entries:
+            state.version === 2
+              ? state.entries
+              : Object.fromEntries(
+                  Object.entries(state.entries).map(([name, entry]) => [
+                    name,
+                    entry.kind === "local" ? { ...entry, previousOrigins: [] } : entry,
+                  ]),
+                ),
+        });
+        return Option.some(yield* validateCentralState(current));
       });
       const save = Effect.fnUntraced(function* (state: CentralState) {
         const paths = yield* locations;
@@ -289,7 +319,7 @@ export class RegistryStore extends Context.Service<
                   "Missing central authority alongside existing registry content. Preserve content and reconcile manually.",
               });
             const current = CentralStateSchema.make({
-              version: 1,
+              version: 2,
               registryId: yield* crypto.randomUUIDv4,
               generation: yield* crypto.randomUUIDv4,
               entries: {},

@@ -202,6 +202,18 @@ dotai registry update code-review
 
 It is not required to make your source edits visible through links. It does not write the source or advance project snapshots.
 
+If you move a registered local toolbox, explicitly point its existing registration at the new directory containing `SKILL.md`:
+
+```bash
+dotai registry update code-review --path /new/source/code-review
+```
+
+The directory and declared skill name must both be `code-review`. Dotai validates the complete toolbox, resolves the canonical path, and records its observed digest. Different content is allowed. The former source may already be missing. Dotai changes its registry reference and recorded source through guarded publication; it never moves, edits, or deletes either toolbox.
+
+The registration keeps its name and identity, so existing project/global links continue through the same stable registry entry. Copies and context remain untouched until you run `skills refresh code-review` or review and confirm a selected `context sync --registry` update. Earlier source locations remain associated with this registration across repeated moves. Captured provenance stays historical; an identical-content move does not create a context update or rewrite project metadata.
+
+`--path` requires exactly one explicit registered local name. It cannot use `--all`, a picker, multiple names, `--discard-local-changes`, or a managed Git registration. Unexpected registry replacements or inconsistent ownership stop relocation. Direct `--source` context keeps its recorded source. Removing a registration discards its relocation continuity; reusing its name for another source does not reconnect old snapshots. Context remains readable on another machine without the originating registry, but uncertain continuity requires explicit reassociation before updates; Dotai does not guess from names or content.
+
 The registry can also acquire skills from Git sources. For example, with an illustrative repository that contains `release-check`:
 
 ```bash
@@ -216,6 +228,7 @@ A Git registration holds managed content fetched from the recorded source. Its u
 | --------------------------------------------- | ----------------------------------------------------------------------- |
 | Improve your live local skill                 | Edit its original development toolbox                                   |
 | Validate and record its current local content | `dotai registry update NAME`                                            |
+| Relocate a registered local toolbox           | `dotai registry update NAME --path /new/source/NAME`                    |
 | Fetch changes for a managed Git registration  | `dotai registry update NAME`                                            |
 | Advance an ordinary copied skill              | `dotai skills refresh NAME` in the project                              |
 | Advance routed project context                | `dotai context sync --registry` in the project, then review and confirm |
@@ -304,24 +317,21 @@ Here is an illustrative completed-state example for the local skill and storefro
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "registryId": "registry-uuid",
   "generation": "generation-uuid",
   "entries": {
     "code-review": {
+      "kind": "local",
+      "path": "/Users/example/work/my-skills",
+      "skillPath": "skills/code-review",
+      "skillName": "code-review",
       "registrationId": "local-registration-uuid",
-      "backing": {
-        "kind": "live-local",
-        "source": {
-          "kind": "local",
-          "path": "/Users/example/work/my-skills",
-          "skillPath": "skills/code-review",
-          "skillName": "code-review"
-        },
-        "observed": {
-          "sourceDigest": "sha256:last-validated-local-content"
-        }
-      }
+      "observedDigest": {
+        "format": "dotai-toolbox-v1",
+        "sha256": "<64 lowercase hexadecimal characters>"
+      },
+      "previousOrigins": []
     }
   },
   "targets": {
@@ -339,6 +349,8 @@ Here is an illustrative completed-state example for the local skill and storefro
 ```
 
 Read this as: “`code-review` is backed by this original local toolbox; the storefront target uses a link to that registration.” A copied activation records `mode: "copy"` instead.
+
+Central state v2 adds registration-scoped previous source identities. Valid v1 state is read without rewriting it, and the next state-changing operation writes v2 while preserving registry/registration IDs and target usage. Ordinary activation and context manifests remain v2 and require no project migration. Unknown versions, malformed history, duplicate identity claims, and inconsistent ownership are rejected.
 
 A digest is a fingerprint of content. For a live registration, the observed digest describes the last validated content, not a pinned version of the files an agent currently reaches. The source can change independently.
 

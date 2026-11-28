@@ -1,6 +1,7 @@
 import { skillOriginFromStage } from "../source/SkillSnapshot";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { CoreConfig } from "../../CoreConfig";
 import { SourceWorkspace } from "../source/SourceWorkspace";
 import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
 import { Toolbox } from "../toolbox/Toolbox";
@@ -53,6 +54,16 @@ export const validateIndependentManifest = Effect.fnUntraced(function* (
 export class RegistrySource extends Context.Service<
   RegistrySource,
   {
+    readonly localToolbox: (
+      location: string,
+      name: string,
+    ) => Effect.Effect<
+      SourceSkill & { readonly origin: Extract<SkillOrigin, { readonly kind: "local" }> },
+      | PlatformError
+      | RegistryError
+      | ToolboxError
+      | import("../../CoreConfig").MissingHomeDirectoryError
+    >;
     readonly discover: (
       locator: string,
     ) => Effect.Effect<
@@ -88,6 +99,7 @@ export class RegistrySource extends Context.Service<
           );
       const path = yield* Path.Path;
       const workspace = yield* SourceWorkspace;
+      const config = yield* CoreConfig;
       const toolbox = yield* Toolbox;
       const readManifest = Effect.fnUntraced(function* (root: string, expectedName: string) {
         const manifest = yield* decodeAgentSkillManifest(
@@ -253,7 +265,31 @@ export class RegistrySource extends Context.Service<
         yield* toolbox.read(root);
         return { name: origin.skillName, root, origin, manifest, commit: staged.commit };
       });
-      return RegistrySource.of({ discover, readManifest, acquire });
+      const localToolbox = Effect.fnUntraced(function* (location: string, name: string) {
+        if (location.trim().length === 0)
+          return yield* RegistryError.make({
+            reason: "--path must identify a local toolbox directory.",
+          });
+        const directories = yield* config.getDirectories;
+        const root = yield* fs.realPath(
+          path.resolve(directories.currentWorkingDirectory, location),
+        );
+        if (!(yield* pathIdentity(root)).isDirectory() || path.basename(root) !== name)
+          return yield* RegistryError.make({
+            path: root,
+            reason: `Toolbox directory name must agree with ${name}.`,
+          });
+        const manifest = yield* readManifest(root, name);
+        yield* toolbox.read(root);
+        return {
+          name,
+          root,
+          manifest,
+          origin: { kind: "local", path: root, skillPath: ".", skillName: name },
+          commit: undefined,
+        } satisfies SourceSkill;
+      });
+      return RegistrySource.of({ discover, readManifest, acquire, localToolbox });
     }),
   );
 }

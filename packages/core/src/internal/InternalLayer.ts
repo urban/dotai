@@ -97,6 +97,7 @@ const makeServiceLayer = <WorkIndicatorRequirements = never>(
       Layer.mergeAll(
         mechanismLayer,
         SourceWorkspace.layer.pipe(Layer.provide(runtimeDirectoriesLayer)),
+        runtimeDirectoriesLayer,
       ),
     ),
   );

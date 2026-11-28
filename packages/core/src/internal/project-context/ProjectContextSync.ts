@@ -1,7 +1,6 @@
 import { Context, Effect, FileSystem, Layer } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
-import { sameOrigin } from "../source/SkillSnapshot";
 import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog";
 import {
   ProjectContextApplicationError,
@@ -127,11 +126,21 @@ export class ProjectContextSync extends Context.Service<
             continue;
           }
           if (owned === undefined) continue;
-          if (!sameOrigin(owned.snapshot, available.entry.snapshot)) {
+          if (
+            !(yield* catalog.matchesSource(owned, available.entry).pipe(
+              Effect.mapError((error) =>
+                ProjectContextPreflightError.make({
+                  operation: "check source continuity",
+                  path: error.path,
+                  reason: error.reason,
+                }),
+              ),
+            ))
+          ) {
             diagnostics.push({
               name: owned.name,
               reason:
-                "Catalog name belongs to a different original source; synchronization cannot retarget ownership.",
+                "Source continuity could not be established; the catalog name may belong to a different original source, and explicit reassociation is required before updating. The installed snapshot is preserved.",
             });
             continue;
           }
@@ -148,7 +157,9 @@ export class ProjectContextSync extends Context.Service<
               diagnostics.push({
                 name: owned.name,
                 reason:
-                  "Recorded source is retired or unavailable in this catalog; installed context is preserved.",
+                  owned.catalog === "registry"
+                    ? "Source continuity could not be established; explicit reassociation is required before updating. The installed context is preserved."
+                    : "Recorded source is retired or unavailable in this catalog; installed context is preserved.",
               });
         const removable =
           options.mode === "remove"
@@ -171,7 +182,7 @@ export class ProjectContextSync extends Context.Service<
               });
             return planProjectContext({
               mode: options.mode,
-              currentSkills: candidates.map((skill) => skill.entry),
+              eligibleSkills: candidates.map((skill) => skill.entry),
               selectedSkillNames: names,
               registry: before.registry,
             });

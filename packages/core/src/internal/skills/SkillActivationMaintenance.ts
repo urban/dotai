@@ -168,7 +168,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             continue;
           }
           const skill = yield* registry.inspect(name);
-          if (!sameOrigin(activation.snapshot, skill.snapshot))
+          if (!(yield* registry.matchesSource(name, activation.snapshot)))
             return yield* TargetOwnershipError.make({
               path: destination,
               reason:
@@ -192,7 +192,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             stagingParent = { path: directory, identity: yield* evidence.inspect(directory) };
           }
           const captured = yield* registry.capture(name, stagingParent.path);
-          if (!sameOrigin(activation.snapshot, captured.skill.snapshot))
+          if (!(yield* registry.matchesSource(name, activation.snapshot)))
             return yield* TargetOwnershipError.make({
               path: destination,
               reason: "Source identity changed during capture; no refresh publication performed.",

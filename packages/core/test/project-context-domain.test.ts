@@ -93,7 +93,7 @@ layer(Layer.mergeAll(BunPath.layer))("project context domain", (platformIt) => {
     expect(
       planProjectContext({
         mode: "add",
-        currentSkills: [alpha, beta],
+        eligibleSkills: [alpha, beta],
         selectedSkillNames: ["beta"],
         registry: registry([alpha]),
       }).steps.map((step) => [step._tag, step.skill.name]),
@@ -101,7 +101,7 @@ layer(Layer.mergeAll(BunPath.layer))("project context domain", (platformIt) => {
     expect(
       planProjectContext({
         mode: "sync",
-        currentSkills: [skill("alpha", "2".repeat(64)), beta],
+        eligibleSkills: [skill("alpha", "2".repeat(64)), beta],
         selectedSkillNames: ["alpha"],
         registry: registry([alpha, beta]),
       }).steps.map((step) => [step._tag, step.skill.name]),
@@ -109,7 +109,7 @@ layer(Layer.mergeAll(BunPath.layer))("project context domain", (platformIt) => {
     expect(
       planProjectContext({
         mode: "sync",
-        currentSkills: [beta],
+        eligibleSkills: [beta],
         selectedSkillNames: [],
         registry: registry([alpha, beta]),
       }).steps,

@@ -1,5 +1,5 @@
 import { SkillSelection } from "../prompts/SkillSelection";
-import { Console, Effect, Terminal } from "effect";
+import { Console, Effect, Option, Terminal } from "effect";
 import { Argument, Command, Flag } from "effect/unstable/cli";
 import { Registry } from "@urban/dotai-core/Registry";
 import { CliInputError } from "./CliErrors";
@@ -228,6 +228,12 @@ const update = Command.make(
   "update",
   {
     ...selectionOptions,
+    path: Flag.string("path").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Relocate one explicitly named local registration to the toolbox directory containing SKILL.md",
+      ),
+    ),
     discardLocalChanges: Flag.boolean("discard-local-changes").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
@@ -236,6 +242,14 @@ const update = Command.make(
     ),
   },
   Effect.fnUntraced(function* (input) {
+    if (
+      Option.isSome(input.path) &&
+      (input.all || input.names.length !== 1 || input.discardLocalChanges)
+    )
+      return yield* CliInputError.make({
+        reason:
+          "--path requires exactly one explicit registered name; it cannot use --all, a picker, multiple names, or --discard-local-changes.",
+      });
     if (input.discardLocalChanges && (input.all || input.names.length === 0))
       return yield* CliInputError.make({
         reason:
@@ -245,6 +259,7 @@ const update = Command.make(
     const outcomes = yield* (yield* Registry).update({
       names,
       discardLocalChanges: input.discardLocalChanges,
+      ...(Option.isSome(input.path) ? { path: input.path.value } : {}),
     });
     yield* Console.log(
       outcomes.length === 0
@@ -258,10 +273,16 @@ const update = Command.make(
     );
   }),
 ).pipe(
-  Command.withShortDescription("Advance selected managed Git content or observe live sources"),
+  Command.withShortDescription("Update registrations or explicitly relocate a local toolbox"),
   Command.withDescription(
-    "Fetch selected managed Git registrations or validate/observe live local sources. Linked projects see published content; target copies and context snapshots stay unchanged. Local edits already reach links without this command.",
+    "Fetch selected managed Git registrations or validate/observe live local sources. Use NAME --path TOOLBOX to relocate one local registration, preserving links and snapshot continuity even if the former source is missing. --path requires one explicit name and conflicts with --all and --discard-local-changes. Copies and context snapshots advance only through refresh or selected sync.",
   ),
+  Command.withExamples([
+    {
+      command: "dotai registry update code-review --path /new/source/code-review",
+      description: "Relocate an existing local registration to its actual toolbox directory",
+    },
+  ]),
 );
 const unregister = Command.make(
   "unregister",

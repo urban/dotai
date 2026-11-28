@@ -59,6 +59,7 @@ export interface RegistrationInput {
 export interface RegistryUpdateInput {
   readonly names: ReadonlyArray<string>;
   readonly discardLocalChanges?: boolean;
+  readonly path?: string;
 }
 export type RegistrationOutcome = {
   readonly name: string;

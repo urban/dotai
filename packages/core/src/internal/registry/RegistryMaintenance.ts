@@ -7,8 +7,8 @@ import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 import { Registry } from "./Registry";
 import { RegistryError, RegistryInputError, manualRecovery } from "./RegistryError";
 import { RegistrySource } from "./RegistrySource";
-import { RegistrationSchema, SkillNameSchema } from "./RegistryState";
-import { RegistryStore } from "./RegistryStore";
+import { RegistrationSchema, SkillNameSchema, sameOrigin } from "./RegistryState";
+import { RegistryStore, validateCentralState } from "./RegistryStore";
 
 type Registration = import("./RegistryState").Registration;
 type CentralState = import("./RegistryState").CentralState;
@@ -116,7 +116,115 @@ const makeRegistryMaintenance = Effect.gen(function* () {
     return [...entries, ...unmanaged];
   });
 
+  const relocate = Effect.fnUntraced(function* (input: RegistryUpdateInput) {
+    const name = input.names[0];
+    if (
+      input.names.length !== 1 ||
+      name === undefined ||
+      input.path === undefined ||
+      input.discardLocalChanges === true
+    )
+      return yield* RegistryInputError.make({
+        reason:
+          "--path requires exactly one explicit registered name and cannot use --discard-local-changes.",
+      });
+    const initial = yield* store.read;
+    const previous = Option.isSome(initial)
+      ? Option.getOrUndefined(Records.get(initial.value.entries, name))
+      : undefined;
+    if (previous === undefined)
+      return yield* RegistryInputError.make({ reason: `Unknown registered skill ${name}.` });
+    if (previous.kind !== "local")
+      return yield* RegistryInputError.make({
+        reason: "--path can relocate only live local registrations, never managed Git content.",
+      });
+    const paths = yield* store.locations;
+    // Ownership only: the former toolbox is allowed to be absent.
+    const owned = yield* registry.ownedReference(name, previous);
+    const destination = yield* source.localToolbox(input.path, name);
+    const digest = yield* toolbox.digest(destination.root);
+    const identity = yield* evidence.inspect(destination.root);
+    const registration = RegistrationSchema.make({
+      ...destination.origin,
+      registrationId: previous.registrationId,
+      observedDigest: digest,
+      previousOrigins: [
+        ...previous.previousOrigins,
+        {
+          kind: previous.kind,
+          path: previous.path,
+          skillPath: previous.skillPath,
+          skillName: previous.skillName,
+        },
+      ].filter(
+        (origin, index, origins) =>
+          !sameOrigin(origin, destination.origin) &&
+          !origins.slice(0, index).some((earlier) => sameOrigin(earlier, origin)),
+      ),
+    });
+    let phase = "revalidation before publication";
+    return yield* store
+      .withWriter(
+        Option.map(initial, (state) => state.generation),
+        (current) =>
+          Effect.gen(function* () {
+            const validated = yield* source.localToolbox(destination.root, name);
+            const latest = yield* evidence.inspect(validated.root);
+            if (
+              validated.root !== destination.root ||
+              latest.dev !== identity.dev ||
+              latest.ino !== identity.ino ||
+              !sameDigest(yield* toolbox.digest(validated.root), digest)
+            )
+              return yield* RegistryError.make({
+                path: destination.root,
+                reason: "Destination changed during relocation preparation; retry.",
+              });
+            const actual = yield* registry.ownedReference(name, previous);
+            if (
+              actual.identity.dev !== owned.identity.dev ||
+              actual.identity.ino !== owned.identity.ino ||
+              actual.destination !== owned.destination
+            )
+              return yield* RegistryError.make({
+                path: owned.reference,
+                reason: "Registry reference changed during relocation preparation; retry.",
+              });
+            const next = yield* validateCentralState({
+              ...current,
+              entries: { ...current.entries, [name]: registration },
+            });
+            const counts = usageCounts(current, name);
+            if (Equal.equals(previous, registration))
+              return [
+                { name, status: "unchanged", ...counts, retained: [] } satisfies RegistryOutcome,
+              ];
+            phase = "publishing registry reference";
+            yield* writes.publishLink(owned.reference, destination.root);
+            phase = "saving relocation authority";
+            yield* store.save(next);
+            phase = "verifying relocation";
+            yield* registry.verifyReference(name, registration);
+            if (!sameDigest(yield* toolbox.digest(owned.reference), digest))
+              return yield* RegistryError.make({
+                path: owned.reference,
+                reason: "Destination changed after publication.",
+              });
+            return [{ name, status: "updated", ...counts, retained: [] } satisfies RegistryOutcome];
+          }),
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          RegistryError.make({
+            path: paths.state,
+            reason: `${String(error)} Completed: none. Failed: ${name} (${phase}). Former source: ${owned.destination}; validated destination: ${destination.root}. Publication and authority may differ; neither source was modified. Inspect the registry link and this registration's source/history before retrying. ${manualRecovery([paths.state, owned.reference, owned.destination, destination.root])}`,
+          }),
+        ),
+      );
+  });
+
   const update = (input: RegistryUpdateInput) => {
+    if (input.path !== undefined) return relocate(input);
     const stagingParents = new Map<string, PathIdentity>();
     const captures = new Map<
       string,

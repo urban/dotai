@@ -192,7 +192,17 @@ const makeSkillActivations = Effect.gen(function* () {
               detail: `Installed activation retained. Current registered content is unavailable or invalid: ${available.reason}`,
             };
           const skill = available.skill;
-          if (activation.kind === "copy" && !sameOrigin(activation.snapshot, skill.snapshot))
+          if (
+            activation.kind === "copy" &&
+            !(yield* registry.matchesSource(name, activation.snapshot).pipe(
+              Effect.mapError((error) =>
+                TargetOwnershipError.make({
+                  path: path.join(target.skillsPath, name),
+                  reason: String(error),
+                }),
+              ),
+            ))
+          )
             return {
               name,
               mode: "copy",
@@ -313,7 +323,7 @@ const makeSkillActivations = Effect.gen(function* () {
             (existing.kind === "copy" &&
               (actual.kind !== "copy" ||
                 !sameDigest(actual.digest, existing.snapshot.digest) ||
-                !sameOrigin(existing.snapshot, skill.snapshot)))
+                !(yield* registry.matchesSource(name, existing.snapshot))))
           )
             return yield* TargetOwnershipError.make({
               path: destination,

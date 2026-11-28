@@ -269,6 +269,10 @@ describe("registry maintenance", () => {
             names: ["alpha", "beta"],
             renames: { alpha: "other-alpha" },
           });
+          expect(
+            (yield* Effect.flip(maintenance.update({ names: ["other-alpha"], path: workingTree })))
+              ._tag,
+          ).toBe("RegistryInputError");
           const beta = yield* registry.inspect("beta");
           for (const name of ["alpha", "beta"])
             yield* fs.writeFileString(path.join(workingTree, name, "resource"), "two");

@@ -117,13 +117,23 @@ Urban approved these five central-state envelope fields:
 
 | Field | Contract |
 | --- | --- |
-| `version` | Numeric literal `1`. |
+| `version` | Numeric literal `2`; valid v1 central records remain readable and upgrade on the next mutation. |
 | `registryId` | UUID created once when the registry is initialized. |
 | `generation` | UUID replaced on each successful state-changing save; no-op commands preserve it. |
 | `entries` | Required object keyed by registered skill name. Each record includes a `registrationId` and discriminated backing data. |
 | `targets` | Required object keyed by target UUID. Each record includes the canonical target path and its `skills` usage. |
 
 Both maps are required even when empty. Missing required or unsupported fields fail validation rather than become empty state. This new central format does not convert old ordinary skill lockfiles. The approved envelope and the specified flattened registration/usage defaults below form the implementation contract; the exact fingerprint representation is specified above.
+
+### Explicit local relocation amendment — November 28, 2026
+
+The approved relocation contract extends the earlier source-identity and central-format decisions. `registry update NAME --path TOOLBOX` explicitly binds one existing local registration to a validated canonical toolbox, even when its former source is missing or the content differs. The directory and manifest name must match NAME. Reject selection expansion, multiple names, managed Git and discard flags. Neither source is mutated.
+
+The registry verifies the stable reference's literal target and filesystem identity against recorded authority without dereferencing the former source. Under the existing writer lock and generation guard it revalidates destination identity, name, contents and containment, validates next authority, publishes the reference, saves central state, and verifies the result. IDs, entry location and target usage persist. Individual replacements do not make the operation atomic; partial publication reports affected state, reference, former/destination paths, failed phase and scoped recovery. Inconsistent references block further consumption rather than being adopted.
+
+Central v2 requires `previousOrigins` on each local registration. Each relocation retains the former complete origin and all earlier origins, excluding the current origin and duplicates. Claims must agree with the skill name and cannot overlap another registration's claims. Central v1 is strictly decoded and upgraded in memory with empty history, preserving IDs, entries and usage; read/no-op never rewrites it. Subsequent mutations write v2. Unknown/malformed records fail closed. This narrow central upgrade supersedes the earlier central-v1-only format; it does not convert old ordinary/context manifests or digest formats.
+
+The registry owns continuity matching through a small internal operation consumed by skills and context. Project snapshots keep the source path where capture occurred. Relocation writes no project content or metadata. Later explicit copy refresh and selected registry context sync can capture from the current origin, preserving all existing ownership, stable-capture and local-edit checks. Identical content and relevant metadata cause no context update or metadata churn. Direct-source context never uses registry relocation history. Removing a registration drops its history; a name or digest alone never reconnects snapshots to an unrelated registration. Exact same-origin re-registration remains supported. Portable context without provable continuity stays readable and requires explicit reassociation before update; no new reassociation command is introduced.
 
 ## Rationale and tradeoffs
 
@@ -138,7 +148,7 @@ The design still protects user edits and unmanaged paths and must not confuse a 
 | Safe writes/manual recovery | Destination-local staging, individual safe renames, retained previous content, target manifest then combined central state, verify before owned cleanup; manual scoped recovery. | Implement shared mechanisms and exercise caught failures and interruption boundaries without adding a journal or automatic recovery engine. |
 | Writer coordination | One per-user batch lock; preparation before lock; at most five seconds contention; recheck generation/ownership/destinations; own-token release only; stale locks manual. | Implement the private lock-directory default and accurate per-skill outcomes. |
 | Toolbox fingerprint | Exact `dotai-toolbox-v1` canonical stream and persisted SHA-256 representation above, with one shared owner. | Reuse Effect crypto; verify binary/newline/path/mode/link/directory cases through the shared public contract. |
-| Schema/source identity | Central v1 envelope, flattened local/Git registration and snapshots, target/context v2, strict validation, no old-format compatibility. | Implement the declared owner validators and codecs from the appendix, preserving observed/cache/copy baselines and portable provenance. |
+| Schema/source identity | Central v2 envelope with strict v1 read/upgrade, flattened local/Git registration and snapshots, target/context v2, strict validation, no old ordinary/context-format compatibility. | Implement the declared owner validators and codecs from the appendix, preserving observed/cache/copy baselines and portable provenance. |
 | Links/capture/filesystems | Contained relative links, verified owned unlink, matching source-before/staged/source-after captures with at most three attempts; macOS/Linux local filesystems providing required primitives. | Implement boundary/identity checks through filesystem adapters; fail clearly on unsupported capabilities and observed races. |
 
 No human policy decisions remain open from this walkthrough. Urban authorized closing the gate after the final documentation review and validation; Task Manager records its completion. Implementation module names, signatures, validator bodies, and tests follow from this contract.
@@ -158,7 +168,7 @@ These requirements describe the eventual implementation, not current behavior:
 9. Preserve only internal relative links resolving within the same skill; reject broken/looping/escaping links, revalidate source/root identity and containment, and unlink only verified owned links. Source-before/staged/source-after inventories and fingerprints agree within at most three attempts or capture fails before target writes; no instantaneous snapshot guarantee is made.
 10. macOS/Linux local filesystem support requires destination-local staging, same-filesystem rename/replacement, symlinks, and exclusive private lock creation; unsupported capabilities fail clearly without cross-device rename fallback. Power-loss recovery is best effort/manual; disk failure has no guarantee.
 11. Central state, activation, and context manifests are explicitly versioned and reuse shared source-identity definitions. Link/copy activation records are distinct discriminated variants with required fields; context v2 writes retain preview/confirmation without old-format conversion.
-12. The central envelope uses numeric `version: 1`, a registry UUID created once, a generation UUID replaced on successful state-changing saves, and required `entries`/`targets` objects even when empty. No-ops preserve generation. Missing/unsupported fields fail validation rather than imply empty state; old ordinary lockfiles are not converted.
+12. The central envelope uses numeric `version: 2`, a registry UUID created once, a generation UUID replaced on successful state-changing saves, and required `entries`/`targets` objects even when empty. No-ops preserve generation. Missing/unsupported fields fail validation rather than imply empty state; old ordinary lockfiles are not converted.
 13. Acquire one per-user writer lock once for the selected batch after preparation, with at most five seconds total contention wait. Recheck generation/ownership/destinations before any live publication; keep the lock through independent per-skill publication/save/verification and stop on first failure. Release on finish/handled failure. Never automatically break stale locks; external source changes remain outside the lock.
 
 ## Decision history and supersession
@@ -179,7 +189,7 @@ All decisions below were made November 12, 2026. Later scope simplification gove
 | Allow contained internal relative links and the intentional live-source root reference; reject broken/looping/escaping links. | Approved and current; capture/containment contract now specified above. |
 | Keep v1 context readable and convert during confirmed writes, retaining legacy baselines/digest bridge. | Superseded by the v2-only clean break; no old-format reader, converter, or digest bridge remains. |
 | Explicitly version central/activation/context schemas, share source identity, and distinguish link/copy variants. | Retained. Existing-context conversion is superseded; field-level defaults are specified below. |
-| Central envelope: numeric version 1, registry UUID created once, generation UUID on successful changing saves, required entries keyed by skill name and targets keyed by target UUID. No-op generation unchanged; missing/unsupported fields fail; no old ordinary-lockfile conversion. | Approved envelope; flattened registration/usage defaults specified below and fingerprint representation settled. |
+| Central envelope: numeric version 2 (valid central v1 read/upgrade supported), registry UUID created once, generation UUID on successful changing saves, required entries keyed by skill name and targets keyed by target UUID. No-op generation unchanged; missing/unsupported fields fail; no old ordinary-lockfile conversion. | Approved envelope; flattened registration/usage defaults specified below and fingerprint representation settled. |
 | Replace full automatic crash recovery with the simpler safe-write/manual-recovery contract for this local personal tool. | Approved and current; governs durability requirements in this record and the linked PRD. |
 | Report caught failures with scoped manual inspection/repair guidance, retained content, and potentially inconsistent ownership/paths; preserve edits and unrelated updates. Abrupt kills may be silent and partial states may remain undetected. | Approved within the simpler contract; no new repair/recovery command is approved. |
 | Support only context v2; reject v1/unknown/corrupt state with manual recreation guidance. Remove all compatibility readers/converters/legacy digest bridges. | Latest context policy approval; direct-source acquisition and current-format edit/provenance protection remain. |
@@ -243,6 +253,7 @@ const RegistrationSchema = Schema.Union([
     ...LocalOriginSchema.fields,
     registrationId: UuidSchema,
     observedDigest: ToolboxDigestSchema,
+    previousOrigins: Schema.Array(LocalOriginSchema),
   }),
   Schema.Struct({
     ...GitOriginSchema.fields,
@@ -272,7 +283,7 @@ const UsageSchema = Schema.Struct({
 });
 
 const CentralStateSchema = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   registryId: UuidSchema,
   generation: UuidSchema,
   entries: Schema.Record(SkillNameSchema, RegistrationSchema),
