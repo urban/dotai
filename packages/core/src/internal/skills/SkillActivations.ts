@@ -108,7 +108,10 @@ const makeSkillActivations = Effect.gen(function* () {
               state: "missing",
               description: "",
               internal: false,
-              detail: "Owned path is missing; it was not adopted or recreated.",
+              detail:
+                activation.kind === "link"
+                  ? "The target link is missing, but the skill is still recorded as installed. Removal is blocked until this mismatch is repaired; listing does not recreate the link."
+                  : "The installed copy is missing. Refresh to recreate it from an available source, or remove to clear this target's activation record.",
             };
           const metadata =
             activation.kind === "copy"
@@ -176,10 +179,26 @@ const makeSkillActivations = Effect.gen(function* () {
                 error,
               ):
                 | { readonly kind: "available"; readonly skill: RegisteredSkill }
-                | { readonly kind: "unavailable"; readonly reason: string } => ({
-                kind: "unavailable",
-                reason: String(error),
-              }),
+                | { readonly kind: "unavailable"; readonly reason: string } => {
+                if (error._tag === "RegistryInputError")
+                  return { kind: "unavailable", reason: "This skill is no longer registered." };
+                if (error._tag === "PlatformError") {
+                  if (error.reason._tag === "NotFound")
+                    return {
+                      kind: "unavailable",
+                      reason: "The registered source files could not be found.",
+                    };
+                  if (error.reason._tag === "PermissionDenied")
+                    return {
+                      kind: "unavailable",
+                      reason: "Permission to read the registered source was denied.",
+                    };
+                }
+                return {
+                  kind: "unavailable",
+                  reason: "The registered source could not be read or validated.",
+                };
+              },
             }),
           );
           if (available.kind === "unavailable")
@@ -189,7 +208,11 @@ const makeSkillActivations = Effect.gen(function* () {
               state: "source unavailable",
               description: metadata?.description ?? "",
               internal: metadata?.metadata.internal ?? false,
-              detail: `Installed activation retained. Current registered content is unavailable or invalid: ${available.reason}`,
+              detail: `${available.reason} ${
+                activation.kind === "link"
+                  ? "The link is still present, but its source cannot be used. Restore the source to use this skill. Removing it detaches this target without deleting the source or unregistering the skill."
+                  : "The installed copy is still usable, but cannot be refreshed until the source is available. Removing it deletes only this target's copy."
+              }`,
             };
           const skill = available.skill;
           if (
