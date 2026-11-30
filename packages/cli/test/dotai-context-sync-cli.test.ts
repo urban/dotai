@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { expect, layer } from "@effect/vitest";
+import { stripVTControlCharacters } from "node:util";
 import { runDotaiCli } from "../src/commands/root";
 import { ProjectContext as ProjectContextSync } from "@urban/dotai-core/ProjectContext";
 import { Registry } from "@urban/dotai-core/Registry";
@@ -185,9 +186,12 @@ layer(bunCoreLayer)("dotai context add CLI", (platformIt) => {
             promptInput.yes(),
           ],
         );
-        expect(updated.terminal).toContain("current sha256:");
-        expect(updated.terminal).toContain("available sha256:");
-        expect(updated.terminal).toContain(fixture.sourceRoot);
+        const details = stripVTControlCharacters(updated.terminal).replace(/\n {4}/g, " ");
+        expect(details).toContain("current sha256:");
+        expect(details).toContain("available sha256:");
+        expect(stripVTControlCharacters(updated.terminal).replace(/\n {4}/g, "")).toContain(
+          fixture.sourceRoot,
+        );
         expect(updated.terminal).toContain("alpha complete description");
         expect(updated.output).toContain("Skills to update:\n- alpha");
         expect(yield* fs.readFileString(path.join(installed, "alpha", "resource"))).toBe(

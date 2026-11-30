@@ -51,6 +51,16 @@ export interface SourceSkillChoice {
   readonly internal: boolean;
   readonly origin: SkillSource;
 }
+export type RegistrationAvailability =
+  | { readonly state: "ready" }
+  | { readonly state: "blocked"; readonly reason: string };
+export interface RegistrationChoicesInput {
+  readonly source: string;
+  readonly renames?: Readonly<Record<string, string>>;
+}
+export type RegistrationChoice = SourceSkillChoice & {
+  readonly availability: RegistrationAvailability;
+};
 export interface RegistrationInput {
   readonly source: string;
   readonly names: ReadonlyArray<string>;
@@ -97,6 +107,10 @@ export class Registry extends Context.Service<
     readonly discover: (
       source: string,
     ) => Effect.Effect<ReadonlyArray<SourceSkillChoice>, RegistryError>;
+    /** Read-only eligibility preview; register revalidates the selected skills. */
+    readonly registrationChoices: (
+      input: RegistrationChoicesInput,
+    ) => Effect.Effect<ReadonlyArray<RegistrationChoice>, RegistryError>;
     readonly catalog: Effect.Effect<ReadonlyArray<CatalogSkill>, RegistryError>;
     readonly register: (
       input: RegistrationInput,

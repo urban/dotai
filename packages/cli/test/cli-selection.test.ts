@@ -1,8 +1,10 @@
 import { expect, layer } from "@effect/vitest";
+import { stripVTControlCharacters, styleText } from "node:util";
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { runDotaiCli } from "../src/commands/root";
 import { Registry } from "@urban/dotai-core/Registry";
 import { Skills } from "@urban/dotai-core/Skills";
+import { SkillSelection } from "../src/prompts/SkillSelection";
 import {
   bunCliTestLayer,
   bunCoreLayer,
@@ -14,19 +16,18 @@ import {
   writeSkillFixture,
 } from "./dotai-test-kit";
 type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
-const runSelection = (fixture: Fixture, args: ReadonlyArray<string>) =>
+type UserInput = import("effect/Terminal").UserInput;
+const runSelection = (
+  fixture: Fixture,
+  args: ReadonlyArray<string>,
+  inputs: ReadonlyArray<UserInput> = [promptInput.down(), promptInput.down(), promptInput.enter()],
+) =>
   Effect.gen(function* () {
     const output: Array<string> = [];
     const runtime = ManagedRuntime.make(
       makeDotaiCommandTestLayer(fixture).pipe(
         Layer.provideMerge(
-          Layer.mergeAll(
-            bunCliTestLayer,
-            makePromptTerminalLayer(
-              [promptInput.down(), promptInput.down(), promptInput.enter()],
-              output,
-            ),
-          ),
+          Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer(inputs, output)),
         ),
       ),
     );
@@ -36,6 +37,281 @@ const runSelection = (fixture: Fixture, args: ReadonlyArray<string>) =>
     return output.join("");
   });
 layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
+  platformIt.effect(
+    "shows registration conflicts before submission and excludes them from bulk selection",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeDotaiFixturePaths("cli-registration-conflict-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* Effect.addFinalizer(() =>
+            fs
+              .remove(fixture.fixtureRoot, { recursive: true })
+              .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+          );
+          const other = path.join(fixture.fixtureRoot, "other");
+          yield* writeSkillFixture(other, "alpha", {
+            name: "alpha",
+            description: "Original alpha",
+          });
+          for (const name of ["alpha", "beta"])
+            yield* writeSkillFixture(fixture.sourceRoot, name, {
+              name,
+              description: `${name} description`,
+            });
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() => ManagedRuntime.make(makeDotaiTestLayer(fixture))),
+            (runtime) => runtime.disposeEffect,
+          );
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                yield* (yield* Registry).register({ source: other, names: ["alpha"] });
+              }),
+            ),
+          );
+          for (const inputs of [
+            [promptInput.down(), promptInput.down(), promptInput.space(), promptInput.enter()],
+            [promptInput.space(), promptInput.down(), promptInput.down(), promptInput.enter()],
+            [promptInput.down(), promptInput.space(), promptInput.down(), promptInput.enter()],
+          ]) {
+            const output = yield* runSelection(
+              fixture,
+              ["registry", "register", fixture.sourceRoot],
+              inputs,
+            );
+            const text = stripVTControlCharacters(output);
+            expect(output).toContain("alpha (live local) (\u001b[31mblocked\u001b[39m)");
+            expect(output).toContain(
+              "\u001b[31mRegistered name alpha belongs to a different source.",
+            );
+            expect(text).toMatch(/alpha \(live local\) \(blocked\) *\n {4}alpha description/);
+            expect(text).not.toContain("☒ alpha");
+          }
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                const entries = yield* (yield* Registry).list;
+                expect(
+                  entries.map((entry) =>
+                    entry.state === "available" ? entry.skill.name : entry.name,
+                  ),
+                ).toEqual(["alpha", "beta"]);
+                const alpha = entries.find(
+                  (entry) => entry.state === "available" && entry.skill.name === "alpha",
+                );
+                expect(alpha?.state === "available" ? alpha.skill.description : undefined).toBe(
+                  "Original alpha",
+                );
+              }),
+            ),
+          );
+        }),
+      ),
+  );
+  platformIt.effect(
+    "uses the same error status and detail layout for registry maintenance and project context",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeDotaiFixturePaths("cli-picker-consistency-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* Effect.addFinalizer(() =>
+            fs
+              .remove(fixture.fixtureRoot, { recursive: true })
+              .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+          );
+          for (const name of ["alpha", "beta"])
+            yield* writeSkillFixture(fixture.sourceRoot, name, {
+              name,
+              description: `${name} description`,
+            });
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() => ManagedRuntime.make(makeDotaiTestLayer(fixture))),
+            (runtime) => runtime.disposeEffect,
+          );
+          yield* Effect.promise(() =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                yield* (yield* Registry).register({
+                  source: fixture.sourceRoot,
+                  names: ["alpha", "beta"],
+                });
+              }),
+            ),
+          );
+          yield* fs.remove(path.join(fixture.sourceRoot, "alpha"), { recursive: true });
+          for (const action of ["update", "unregister"]) {
+            const output = yield* runSelection(fixture, ["registry", action]);
+            expect(output).toContain("(\u001b[31munavailable\u001b[39m)");
+            expect(stripVTControlCharacters(output)).toMatch(/alpha[^\n]*\n {4}/);
+            expect(output).toContain("\u001b[31m");
+          }
+          const context = yield* runSelection(
+            fixture,
+            ["context", "add", "--registry"],
+            [
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.space(),
+              promptInput.enter(),
+            ],
+          );
+          expect(context).toContain("alpha (\u001b[31mblocked\u001b[39m)");
+          expect(stripVTControlCharacters(context)).toMatch(/alpha \(blocked\) *\n {4}/);
+          expect(stripVTControlCharacters(context)).not.toContain("☒ alpha");
+          expect(yield* fs.exists(path.join(fixture.projectRoot, ".agents", "context"))).toBe(
+            false,
+          );
+        }),
+      ),
+  );
+  platformIt.effect(
+    "keeps blocked choices inspectable while excluding them from every selection action",
+    () =>
+      Effect.gen(function* () {
+        for (const { inputs, expected } of [
+          {
+            inputs: [
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.space(),
+              promptInput.enter(),
+            ],
+            expected: [],
+          },
+          {
+            inputs: [
+              promptInput.space(),
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.enter(),
+            ],
+            expected: ["healthy"],
+          },
+          {
+            inputs: [
+              promptInput.down(),
+              promptInput.space(),
+              promptInput.down(),
+              promptInput.enter(),
+            ],
+            expected: ["healthy"],
+          },
+          {
+            inputs: [
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.down(),
+              promptInput.space(),
+              promptInput.enter(),
+            ],
+            expected: ["healthy"],
+          },
+        ]) {
+          const output: Array<string> = [];
+          const runtime = ManagedRuntime.make(
+            SkillSelection.layer.pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(bunCoreLayer, makePromptTerminalLayer(inputs, output)),
+              ),
+            ),
+          );
+          const selected = yield* Effect.promise((signal) =>
+            runtime.runPromise(
+              Effect.gen(function* () {
+                return yield* (yield* SkillSelection).choose({
+                  message: "Choose skills:",
+                  descriptionLayout: "below",
+                  choices: [
+                    {
+                      title: "broken (unavailable)",
+                      description: "Source could not be found.",
+                      value: "broken",
+                      selected: true,
+                      disabled: true,
+                    },
+                    {
+                      title: "healthy",
+                      description: "Healthy skill",
+                      value: "healthy",
+                      selected: false,
+                    },
+                  ],
+                });
+              }),
+              { signal },
+            ),
+          ).pipe(Effect.ensuring(runtime.disposeEffect));
+          expect(selected).not.toContain("broken");
+          expect(selected).toEqual(expected);
+          const text = stripVTControlCharacters(output.join(""));
+          expect(text).toContain("Source could not be found.");
+          expect(text).not.toContain("☒ broken");
+        }
+      }),
+  );
+  platformIt.effect("keeps warning colors from changing line wrapping and cursor movement", () => {
+    const title = "broken (unavailable)";
+    const description =
+      "The source files could not be found. Restore the source to use this skill, or remove it from this target.";
+    const render = (colored: boolean) => {
+      const output: Array<string> = [];
+      const runtime = ManagedRuntime.make(
+        SkillSelection.layer.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              bunCoreLayer,
+              makePromptTerminalLayer(
+                [promptInput.down(), promptInput.down(), promptInput.down(), promptInput.enter()],
+                output,
+              ),
+            ),
+          ),
+        ),
+      );
+      const program = Effect.gen(function* () {
+        yield* (yield* SkillSelection).choose({
+          message: "Choose skills:",
+          descriptionLayout: "below",
+          choices: [
+            {
+              title: colored ? styleText("red", title, { validateStream: false }) : title,
+              description: colored
+                ? styleText("red", description, { validateStream: false })
+                : description,
+              value: "broken",
+              selected: false,
+              disabled: true,
+            },
+            { title: "next", description: "", value: "next", selected: false },
+          ],
+        });
+        return output.join("");
+      });
+      return Effect.promise((signal) => runtime.runPromise(program, { signal })).pipe(
+        Effect.ensuring(runtime.disposeEffect),
+      );
+    };
+    return Effect.gen(function* () {
+      const plain = yield* render(false);
+      const colored = yield* render(true);
+      expect(colored).toContain("\u001b[31m");
+      const withoutColors = (text: string) =>
+        text
+          .split("\u001b[")
+          .map((part, index) => {
+            if (index === 0) return part;
+            const style = part.match(/^[\d;]*m/)?.[0];
+            return style === undefined ? `\u001b[${part}` : part.slice(style.length);
+          })
+          .join("");
+      expect(withoutColors(colored)).toBe(withoutColors(plain));
+    });
+  });
   platformIt.effect(
     "explains unavailable sources and missing links without exposing internal errors in removal choices",
     () =>
@@ -49,7 +325,7 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
               .remove(fixture.fixtureRoot, { recursive: true })
               .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
           );
-          for (const name of ["broken", "copied", "invalid", "missing"])
+          for (const name of ["broken", "copied", "healthy", "invalid", "missing"])
             yield* writeSkillFixture(fixture.sourceRoot, name, {
               name,
               description: `${name} description`,
@@ -67,10 +343,13 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
               Effect.gen(function* () {
                 yield* (yield* Registry).register({
                   source: fixture.sourceRoot,
-                  names: ["broken", "copied", "invalid", "missing"],
+                  names: ["broken", "copied", "healthy", "invalid", "missing"],
                 });
                 const skills = yield* Skills;
-                yield* skills.add({ names: ["broken", "invalid", "missing"], mode: "link" });
+                yield* skills.add({
+                  names: ["broken", "healthy", "invalid", "missing"],
+                  mode: "link",
+                });
                 yield* skills.add({ names: ["copied"], mode: "copy" });
                 for (const name of ["broken", "copied"])
                   yield* fs.remove(path.join(fixture.sourceRoot, name), { recursive: true });
@@ -81,9 +360,10 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
                 yield* fs.remove(path.join(fixture.localSkillsRoot, "missing"));
                 const entries = (yield* skills.list({})).entries;
                 expect(entries.map(({ name, state }) => ({ name, state }))).toEqual([
-                  { name: "broken", state: "source unavailable" },
-                  { name: "copied", state: "source unavailable" },
-                  { name: "invalid", state: "source unavailable" },
+                  { name: "broken", state: "unavailable" },
+                  { name: "copied", state: "unavailable" },
+                  { name: "healthy", state: "current" },
+                  { name: "invalid", state: "unavailable" },
                   { name: "missing", state: "missing" },
                 ]);
                 expect(entries.find((entry) => entry.name === "broken")?.detail).toContain(
@@ -107,25 +387,83 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
               }),
             ),
           );
-          const output = yield* runSelection(fixture, ["skills", "remove"]);
-          expect(output).toContain("broken (link: source unavailable)");
-          expect(output).toContain("missing (link: missing)");
-          expect(output).toContain("Removing it detaches this target without deleting the source");
-          expect(output).not.toMatch(/PlatformError|RegistryError|FileSystem\./);
+          const output = yield* runSelection(
+            fixture,
+            ["skills", "remove"],
+            [...Array.from({ length: 6 }, () => promptInput.down()), promptInput.enter()],
+          );
+          const text = stripVTControlCharacters(output);
+          expect(text).toContain("broken (unavailable)");
+          expect(text).toContain("missing (missing)");
+          expect(output).toContain("broken (\u001b[31munavailable\u001b[39m)");
+          expect(output).toContain("missing (\u001b[31mmissing\u001b[39m)");
+          expect(text).toContain("healthy description");
+          expect(text).not.toContain("healthy (");
+          expect(text).not.toMatch(
+            /live local|managed Git|link:|copy:|Live registered content|Independent snapshot/,
+          );
+          expect(text).not.toContain(fixture.sourceRoot);
+          expect(text).not.toContain("The link is still present");
+          expect(text).not.toContain("Removal is blocked");
+          expect(text).not.toContain("listing does not recreate");
+          expect(text).not.toMatch(/PlatformError|RegistryError|FileSystem\./);
+          expect(text).toMatch(
+            /broken \(unavailable\) *\n {4}The registered source files could not be found\./,
+          );
+          expect(text).toMatch(
+            /missing \(missing\) *\n {4}The target link is missing, but the skill is still recorded as installed\./,
+          );
+          expect(text).not.toMatch(/\) - The/);
+          expect(output).toContain("\u001b[31mThe registered source files could not be found.");
+          expect(text.replace(/\n {4}/g, " ")).toContain(
+            "Removing it detaches this target without deleting the source or unregistering the skill.",
+          );
+          expect(output).toContain(
+            "\u001b[31mThe target link is missing, but the skill is still recorded as installed.\u001b[39m",
+          );
+          const selectingMissing = stripVTControlCharacters(
+            yield* runSelection(
+              fixture,
+              ["skills", "remove"],
+              [
+                ...Array.from({ length: 6 }, () => promptInput.down()),
+                promptInput.space(),
+                promptInput.space(),
+                promptInput.enter(),
+              ],
+            ),
+          );
+          expect(selectingMissing).toContain("☒ missing (missing)");
+          const adding = stripVTControlCharacters(
+            yield* runSelection(
+              fixture,
+              ["skills", "add"],
+              [promptInput.down(), promptInput.down(), promptInput.space(), promptInput.enter()],
+            ),
+          );
+          expect(adding).toContain("broken (unavailable)");
+          expect(adding).not.toContain("☒ broken");
+          expect(adding).toContain("before adding it");
+          expect(adding).not.toMatch(/PlatformError|FileSystem\./);
+          const removing = stripVTControlCharacters(
+            yield* runSelection(
+              fixture,
+              ["skills", "remove"],
+              [promptInput.down(), promptInput.down(), promptInput.space(), promptInput.enter()],
+            ),
+          );
+          expect(removing).toContain("☒ broken (unavailable)");
           yield* Effect.promise(() =>
             runtime.runPromise(
               Effect.gen(function* () {
                 const skills = yield* Skills;
-                expect((yield* Effect.flip(skills.remove({ names: ["missing"] })))._tag).toBe(
-                  "RegistryError",
-                );
-                expect((yield* skills.remove({ names: ["broken"] })).outcomes).toEqual([
-                  { name: "broken", status: "removed" },
+                expect((yield* skills.remove({ names: ["missing"] })).outcomes).toEqual([
+                  { name: "missing", status: "removed" },
                 ]);
                 expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual([
                   "copied",
+                  "healthy",
                   "invalid",
-                  "missing",
                 ]);
                 expect(
                   (yield* (yield* Registry).list).some(
@@ -186,16 +524,41 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
           );
           const output = yield* runSelection(fixture, ["skills", "remove", "--all-targets"]);
           expect(output).toContain("Select skills to remove from all known targets:");
-          expect(output).toContain(fixture.projectRoot);
-          expect(output).toContain(other);
+          const unwrapped = stripVTControlCharacters(output).replace(/\n {4}/g, "");
+          expect(unwrapped).toContain(fixture.projectRoot);
+          expect(unwrapped).toContain(other);
           expect(output).not.toContain("hidden");
+          yield* fs.remove(path.join(fixture.localSkillsRoot, "alpha"));
+          const selectableOutput = stripVTControlCharacters(
+            yield* runSelection(
+              fixture,
+              ["skills", "remove", "--all-targets"],
+              [
+                promptInput.space(),
+                promptInput.down(),
+                promptInput.down(),
+                promptInput.space(),
+                promptInput.enter(),
+              ],
+            ),
+          );
+          expect(selectableOutput).toContain("alpha (missing)");
+          expect(selectableOutput).toContain("The target link is missing");
+          expect(selectableOutput).toContain("☒ alpha");
+          yield* runSelection(fixture, [
+            "skills",
+            "remove",
+            "--all-targets",
+            "--all",
+            "--non-interactive",
+          ]);
           yield* Effect.promise(() =>
             runtime.runPromise(
               Effect.gen(function* () {
                 const targets = yield* (yield* Skills).listAllTargets;
                 expect(
                   targets.flatMap((target) => target.entries.map((entry) => entry.name)).sort(),
-                ).toEqual(["alpha", "alpha", "hidden"]);
+                ).toEqual(["hidden"]);
               }),
             ),
           );
@@ -222,7 +585,9 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
         ]);
         expect(registering.indexOf("alpha")).toBeLessThan(registering.indexOf("beta"));
         expect(registering).toContain("alpha complete description, including the final words");
-        expect(registering).toContain(fixture.sourceRoot);
+        expect(stripVTControlCharacters(registering).replace(/\n {4}/g, "")).toContain(
+          fixture.sourceRoot,
+        );
         expect(registering).not.toContain("hidden");
         const runtime = ManagedRuntime.make(
           makeDotaiTestLayer(fixture).pipe(Layer.provideMerge(bunCoreLayer)),
@@ -243,7 +608,9 @@ layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
         expect(adding).toContain("copy; live local");
         expect(adding.indexOf("alpha")).toBeLessThan(adding.indexOf("beta"));
         expect(adding).toContain("alpha complete description, including the final words");
-        expect(adding).toContain(fixture.sourceRoot);
+        expect(stripVTControlCharacters(adding).replace(/\n {4}/g, "")).toContain(
+          fixture.sourceRoot,
+        );
         expect(adding).not.toContain("hidden");
         expect(yield* fs.exists(fixture.lockfilePath)).toBe(false);
         yield* fs.remove(fixture.fixtureRoot, { recursive: true });

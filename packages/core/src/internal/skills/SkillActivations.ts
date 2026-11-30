@@ -110,7 +110,7 @@ const makeSkillActivations = Effect.gen(function* () {
               internal: false,
               detail:
                 activation.kind === "link"
-                  ? "The target link is missing, but the skill is still recorded as installed. Removal is blocked until this mismatch is repaired; listing does not recreate the link."
+                  ? "The target link is missing, but the skill is still recorded as installed."
                   : "The installed copy is missing. Refresh to recreate it from an available source, or remove to clear this target's activation record.",
             };
           const metadata =
@@ -205,12 +205,12 @@ const makeSkillActivations = Effect.gen(function* () {
             return {
               name,
               mode: activation.kind,
-              state: "source unavailable",
+              state: "unavailable",
               description: metadata?.description ?? "",
               internal: metadata?.metadata.internal ?? false,
               detail: `${available.reason} ${
                 activation.kind === "link"
-                  ? "The link is still present, but its source cannot be used. Restore the source to use this skill. Removing it detaches this target without deleting the source or unregistering the skill."
+                  ? "Restore the source to use this skill. Removing it detaches this target without deleting the source or unregistering the skill."
                   : "The installed copy is still usable, but cannot be refreshed until the source is available. Removing it deletes only this target's copy."
               }`,
             };
@@ -241,7 +241,7 @@ const makeSkillActivations = Effect.gen(function* () {
             state:
               activation.kind === "copy" &&
               !sameDigest(activation.snapshot.digest, skill.snapshot.digest)
-                ? "update available"
+                ? "available"
                 : "current",
             description: metadata?.description ?? skill.description,
             internal: metadata?.metadata.internal ?? skill.internal,

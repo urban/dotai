@@ -74,7 +74,7 @@ describe("registered target activation", () => {
                   })),
                 ).toEqual([
                   { name: "alpha", mode: "link", state: "current" },
-                  { name: "beta", mode: "copy", state: "update available" },
+                  { name: "beta", mode: "copy", state: "available" },
                 ]);
                 yield* skills.add({ names: ["beta"], mode: "copy" });
                 expect(
@@ -263,7 +263,7 @@ describe("registered target activation", () => {
                 yield* (yield* RegistryMaintenance).unregister(["alpha"]);
                 const entry = (yield* skills.list({})).entries[0];
                 expect(entry?.description).toBe("Portable alpha");
-                expect(entry?.state).toBe("source unavailable");
+                expect(entry?.state).toBe("unavailable");
               }),
             ),
           ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
@@ -278,7 +278,7 @@ describe("registered target activation", () => {
             offline.runPromise(
               Effect.gen(function* () {
                 const listed = yield* (yield* SkillActivations).list({});
-                expect(listed.entries[0]?.state).toBe("source unavailable");
+                expect(listed.entries[0]?.state).toBe("unavailable");
                 expect(listed.entries[0]?.description).toBe("Portable alpha");
                 expect(
                   yield* fs.readFileString(

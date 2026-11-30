@@ -24,6 +24,63 @@ const runWithServices = <A, E, R>(
 
 describe("registered activation maintenance", () => {
   layer(bunCoreLayer)("Bun platform", (it) => {
+    it.effect("explains a replaced link without exposing storage or platform errors", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const paths = yield* makeDotaiFixturePaths("dotai-remove-conflict-cli-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* Effect.addFinalizer(() =>
+            fs
+              .remove(paths.fixtureRoot, { recursive: true })
+              .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+          );
+          yield* writeSkillFixture(paths.sourceRoot, "alpha", {
+            name: "alpha",
+            description: "alpha",
+          });
+          yield* runWithServices(
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            Effect.gen(function* () {
+              yield* (yield* Registry).register({ source: paths.sourceRoot, names: ["alpha"] });
+              yield* (yield* SkillActivations).add({ names: ["alpha"], mode: "link" });
+              const destination = path.join(paths.localSkillsRoot, "alpha");
+              yield* fs.remove(destination);
+              yield* fs.makeDirectory(destination);
+              yield* fs.writeFileString(path.join(destination, "personal.txt"), "keep this");
+              const output: Array<string> = [];
+              const previous = console.error;
+              console.error = (...values: ReadonlyArray<unknown>) => {
+                output.push(values.map(String).join(" "));
+              };
+              try {
+                expect(
+                  (yield* Effect.flip(
+                    runDotaiCli([
+                      "skills",
+                      "remove",
+                      "alpha",
+                      "--all-targets",
+                      "--non-interactive",
+                    ]),
+                  )).exitCode,
+                ).toBe(1);
+              } finally {
+                console.error = previous;
+              }
+              expect(output.join("\n")).toContain("replaced");
+              expect(output.join("\n")).toContain("No skills were removed");
+              expect(output.join("\n")).not.toMatch(
+                /TargetOwnershipError|PlatformError|FileSystem\.|dotai-lock\.json|skills-state\.json/,
+              );
+              expect(yield* fs.readFileString(path.join(destination, "personal.txt"))).toBe(
+                "keep this",
+              );
+            }),
+          );
+        }),
+      ),
+    );
     it.effect("refreshes visible copies selected by --all", () =>
       Effect.gen(function* () {
         const paths = yield* makeDotaiFixturePaths("dotai-maintenance-cli-");

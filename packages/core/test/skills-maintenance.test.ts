@@ -605,8 +605,8 @@ describe("registered activation maintenance", () => {
               const failure = yield* Effect.flip(
                 (yield* SkillActivationMaintenance).remove({ names: ["alpha", "beta", "gamma"] }),
               );
-              expect(failure._tag).toBe("RegistryError");
-              if (failure._tag === "RegistryError") {
+              expect(failure._tag).toBe("SkillRemovalError");
+              if (failure._tag === "SkillRemovalError") {
                 expect(failure.reason).toContain("alpha (removed)");
                 expect(failure.reason).toContain("Failed: beta");
               }

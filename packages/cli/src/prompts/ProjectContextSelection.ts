@@ -6,11 +6,12 @@ import { Prompt } from "effect/unstable/cli";
 
 import { renderProjectContextVersion } from "../output/ProjectContextOutput";
 import { makeProvidePromptEnvironment } from "./PromptEnvironment";
+import { SkillSelection } from "./SkillSelection";
 
 type PreparedProjectContextSync = import("@urban/dotai-core/ProjectContext").PreparedContext;
 
-const selectionTitle = (skill: PreparedProjectContextSync["currentSkills"][number]): string => {
-  const labels = [skill.category, ...(skill.draft ? ["draft"] : []), skill.sourceLabel];
+const selectionChoice = (skill: PreparedProjectContextSync["currentSkills"][number]) => {
+  const labels = [skill.category, ...(skill.draft ? ["draft"] : [])];
 
   const versions =
     skill.comparison.kind === "update"
@@ -20,7 +21,12 @@ const selectionTitle = (skill: PreparedProjectContextSync["currentSkills"][numbe
         renderProjectContextVersion(skill.snapshot)
       : (skill.comparison.kind === "remove" ? "installed " : "available ") +
         renderProjectContextVersion(skill.snapshot);
-  return skill.name + " [" + labels.join(", ") + "]\n" + versions;
+  return {
+    title: skill.name + " [" + labels.join(", ") + "]",
+    description: [skill.description, skill.sourceLabel, versions].join("\n"),
+    selected: false,
+    value: skill.name,
+  };
 };
 
 export class ProjectContextSelection extends Context.Service<
@@ -41,25 +47,32 @@ export class ProjectContextSelection extends Context.Service<
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const terminal = yield* Terminal.Terminal;
+      const selection = yield* SkillSelection;
       const providePromptEnvironment = makeProvidePromptEnvironment({ fileSystem, path, terminal });
 
       const chooseDesiredSkills = (
         prepared: PreparedProjectContextSync,
       ): Effect.Effect<ReadonlyArray<string>, Terminal.QuitError> => {
-        const choices = prepared.currentSkills.map((skill) => ({
-          description: skill.description,
-          selected: false,
-          title: selectionTitle(skill),
-          value: skill.name,
-        }));
-
-        return providePromptEnvironment(
-          Prompt.multiSelect({
-            choices,
-            message: `Select project skills to ${prepared.mode}. Unselected entries remain unchanged.`,
-            min: 0,
-          }).pipe(Prompt.run),
-        );
+        const choices = [
+          ...prepared.currentSkills.map(selectionChoice),
+          ...prepared.diagnostics
+            .filter(
+              (diagnostic) =>
+                !prepared.currentSkills.some((skill) => skill.name === diagnostic.name),
+            )
+            .map((diagnostic) => ({
+              title: diagnostic.name,
+              description: "",
+              selected: false,
+              disabled: true,
+              issue: { label: "blocked", detail: diagnostic.reason },
+              value: diagnostic.name,
+            })),
+        ];
+        return selection.choose({
+          choices,
+          message: `Select project skills to ${prepared.mode}. Unselected entries remain unchanged.`,
+        });
       };
 
       const confirmSynchronization = (input: {
@@ -78,5 +91,5 @@ export class ProjectContextSelection extends Context.Service<
 
       return ProjectContextSelection.of({ chooseDesiredSkills, confirmSynchronization });
     }),
-  );
+  ).pipe(Layer.provide(SkillSelection.layer));
 }

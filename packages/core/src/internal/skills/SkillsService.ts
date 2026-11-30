@@ -59,7 +59,7 @@ export const skillsLayer = Layer.effect(
           target: { kind: result.target.kind, rootPath: result.target.rootPath },
         })),
         Effect.mapError((error) =>
-          error._tag === "RegistryInputError" || error._tag === "RegistryError"
+          error._tag === "RegistryInputError"
             ? error
             : RegistryError.make({ reason: error.message }),
         ),
@@ -78,15 +78,18 @@ export const skillsLayer = Layer.effect(
       ),
     );
     const removeAllTargets = (names: ReadonlyArray<string>) =>
-      allTargets
-        .remove(names)
-        .pipe(
-          Effect.mapError((error) =>
-            error._tag === "RegistryInputError" || error._tag === "RegistryError"
-              ? error
-              : RegistryError.make({ reason: error.message }),
-          ),
-        );
+      allTargets.remove(names).pipe(
+        Effect.mapError((error) =>
+          error._tag === "RegistryInputError"
+            ? error
+            : RegistryError.make({
+                reason:
+                  error._tag === "SkillRemovalError"
+                    ? error.message
+                    : "Could not verify all selected target projects. Check that they are accessible and their skill installation records are consistent before retrying. No skills were removed.",
+              }),
+        ),
+      );
     return Skills.of({ list, listAllTargets, add, refresh, remove, removeAllTargets });
   }),
 );

@@ -8,8 +8,8 @@ export interface ActivationListEntry {
   readonly mode: "link" | "copy" | "unmanaged";
   readonly state:
     | "current"
-    | "update available"
-    | "source unavailable"
+    | "available"
+    | "unavailable"
     | "identity conflict"
     | "missing"
     | "locally modified"

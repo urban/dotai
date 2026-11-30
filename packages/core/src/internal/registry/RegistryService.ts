@@ -36,6 +36,21 @@ export const registryLayer = Layer.effect(
             error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
           ),
         ),
+      registrationChoices: (input) =>
+        registry.registrationChoices(input).pipe(
+          Effect.map((choices) =>
+            choices.map(({ skill, availability }) => ({
+              name: skill.name,
+              description: skill.manifest.description,
+              internal: skill.manifest.metadata.internal,
+              origin: describeSource(skill.origin),
+              availability,
+            })),
+          ),
+          Effect.mapError((error) =>
+            error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
+          ),
+        ),
       catalog: registry.catalog().pipe(
         Effect.map((skills) => skills.map(describeSkill)),
         Effect.mapError((error) =>

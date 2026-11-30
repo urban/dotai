@@ -86,10 +86,16 @@ const register = Command.make(
       renames[original] = name;
     }
     let names: ReadonlyArray<string> = input.names;
-    if (input.all || names.length === 0) {
-      const choices = (yield* registry.discover(input.source)).filter((skill) => !skill.internal);
-      if (input.all || choices.length === 0) names = choices.map((skill) => skill.name);
-      else {
+    if (input.all) {
+      names = (yield* registry.discover(input.source))
+        .filter((skill) => !skill.internal)
+        .map((skill) => skill.name);
+    } else if (names.length === 0) {
+      const choices = (yield* registry.registrationChoices({
+        source: input.source,
+        renames,
+      })).filter((skill) => !skill.internal);
+      if (choices.length > 0) {
         if (input.nonInteractive || !(yield* InteractiveInput))
           return yield* CliInputError.make({
             reason: "Select explicit source names or use --all; selection input is unavailable.",
@@ -101,6 +107,12 @@ const register = Command.make(
             description: `${skill.description}\n${skill.origin.kind === "local" ? skill.origin.path : skill.origin.url}`,
             value: skill.name,
             selected: false,
+            disabled: skill.availability.state === "blocked",
+            ...(skill.availability.state === "blocked"
+              ? {
+                  issue: { label: "blocked", detail: skill.availability.reason },
+                }
+              : {}),
           })),
         });
       }
@@ -190,8 +202,9 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
           selected: false,
         }
       : {
-          title: `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"}; unavailable or invalid)`,
-          description: `${entry.reason}\n${entry.origin.kind === "local" ? entry.origin.path : entry.origin.url}`,
+          title: `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"})`,
+          description: entry.origin.kind === "local" ? entry.origin.path : entry.origin.url,
+          issue: { label: "unavailable", detail: entry.reason },
           value: entry.name,
           selected: false,
         },

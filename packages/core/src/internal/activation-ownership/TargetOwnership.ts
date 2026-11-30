@@ -6,7 +6,11 @@ import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 
 export class TargetOwnershipError extends Schema.TaggedError<TargetOwnershipError>()(
   "TargetOwnershipError",
-  { path: Schema.String, reason: Schema.String },
+  {
+    path: Schema.String,
+    reason: Schema.String,
+    issue: Schema.optionalKey(Schema.Literals(["replaced", "edited", "changed"])),
+  },
 ) {
   override get message(): string {
     return `${this.path}: ${this.reason}`;
@@ -160,6 +164,7 @@ export class TargetOwnership extends Context.Service<
               return yield* TargetOwnershipError.make({
                 path: location,
                 reason: "Owned link was replaced by a different path kind.",
+                issue: "replaced",
               });
             return {
               kind: "link",
@@ -171,6 +176,7 @@ export class TargetOwnership extends Context.Service<
             return yield* TargetOwnershipError.make({
               path: location,
               reason: "Owned copy was replaced or traverses a link.",
+              issue: "replaced",
             });
           return { kind: "copy", identity: actual.value, digest: yield* toolbox.digest(location) };
         }).pipe(

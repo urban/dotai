@@ -1,10 +1,11 @@
 import { Effect, Option, Schema } from "effect";
 import { TargetOwnership } from "../activation-ownership/TargetOwnership";
-import { RegistryError, RegistryInputError } from "../registry/RegistryError";
+import { RegistryInputError } from "../registry/RegistryError";
 import { SkillNameSchema } from "../registry/RegistryState";
 import { RegistryStore } from "../registry/RegistryStore";
 import { SkillActivations } from "./SkillActivations";
 import { SkillActivationMaintenance } from "./SkillActivationMaintenance";
+import { SkillRemovalError } from "./SkillRemovalError";
 
 type TargetLocation = import("../activation-ownership/TargetOwnership").TargetLocation;
 type SkillTargetInput = import("../../Skills").SkillTargetInput;
@@ -65,9 +66,8 @@ export const makeSkillTargetRemoval = Effect.gen(function* () {
     for (const entry of prepared) {
       const result = yield* entry.execute.pipe(
         Effect.mapError((error) =>
-          RegistryError.make({
-            path: entry.target.rootPath,
-            reason: `${error.message} Completed targets: ${completed.map((result) => result.target.rootPath).join(", ") || "none"}. Later targets were not processed; registrations were preserved.`,
+          SkillRemovalError.make({
+            reason: `Removal stopped in ${entry.target.rootPath}. ${error.message} Completed targets: ${completed.map((result) => result.target.rootPath).join(", ") || "none"}. Later targets were not processed; registrations were preserved.`,
           }),
         ),
       );

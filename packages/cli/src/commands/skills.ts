@@ -6,6 +6,10 @@ import { CliInputError } from "./CliErrors";
 import { Skills } from "@urban/dotai-core/Skills";
 import { InteractiveInput } from "../prompts/PromptEnvironment";
 
+type ActivationState = import("@urban/dotai-core/Skills").ActivationListEntry["state"];
+const isHealthyActivation = (state: ActivationState) =>
+  state === "current" || state === "available";
+
 export const skillsRootCommand = Command.make("skills").pipe(
   Command.withShortDescription("Activate registered skills as target links or copies"),
   Command.withDescription(
@@ -102,8 +106,11 @@ const addCommand = Command.make(
       });
     let names: ReadonlyArray<string> = input.names;
     if (input.all || names.length === 0) {
-      const choices = (yield* (yield* Registry).catalog).filter((skill) => !skill.internal);
-      if (input.all || choices.length === 0) names = choices.map((skill) => skill.name);
+      const choices = (yield* (yield* Registry).list)
+        .filter((entry) => entry.state !== "unmanaged")
+        .filter((entry) => entry.state === "unavailable" || !entry.skill.internal);
+      if (input.all || choices.length === 0)
+        names = choices.flatMap((entry) => (entry.state === "available" ? [entry.skill.name] : []));
       else {
         if (input.nonInteractive || !(yield* InteractiveInput))
           return yield* CliInputError.make({
@@ -112,12 +119,28 @@ const addCommand = Command.make(
           });
         names = yield* (yield* SkillSelection).choose({
           message: "Select registered skills to add:",
-          choices: choices.map((skill) => ({
-            title: `${skill.name}${skill.name === skill.snapshot.skillName ? "" : ` (source name: ${skill.snapshot.skillName})`} (${input.copy ? "copy" : "link"}; ${skill.backing === "local" ? "live local" : "managed Git"})`,
-            description: `${skill.description}\n${skill.snapshot.kind === "local" ? skill.snapshot.path : skill.snapshot.url}`,
-            value: skill.name,
-            selected: false,
-          })),
+          choices: choices.map((entry) => {
+            if (entry.state === "unavailable")
+              return {
+                title: entry.name,
+                description: "",
+                issue: {
+                  label: "unavailable",
+                  detail:
+                    "The registered source is unavailable or invalid. Restore or repair its source before adding it.",
+                },
+                value: entry.name,
+                selected: false,
+                disabled: true,
+              };
+            const skill = entry.skill;
+            return {
+              title: `${skill.name}${skill.name === skill.snapshot.skillName ? "" : ` (source name: ${skill.snapshot.skillName})`} (${input.copy ? "copy" : "link"}; ${skill.backing === "local" ? "live local" : "managed Git"})`,
+              description: `${skill.description}\n${skill.snapshot.kind === "local" ? skill.snapshot.path : skill.snapshot.url}`,
+              value: skill.name,
+              selected: false,
+            };
+          }),
         });
       }
     }
@@ -225,10 +248,15 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
               entry.mode !== "unmanaged" &&
               (action === "remove" || entry.mode === "copy"),
           )
-          .filter(
-            (entry, index, entries) =>
-              entries.findIndex((other) => other.name === entry.name) === index,
-          )
+          .filter((entry, index, entries) => {
+            const problem = entries.findIndex(
+              (other) => other.name === entry.name && !isHealthyActivation(other.state),
+            );
+            return (
+              index ===
+              (problem === -1 ? entries.findIndex((other) => other.name === entry.name) : problem)
+            );
+          })
           .sort((a, b) => a.name.localeCompare(b.name));
         if (choices.length === 0) {
           yield* Console.log(`No eligible target skills to ${action}.`);
@@ -245,10 +273,17 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
               ? "Select skills to remove from all known targets:"
               : `Select target skills to ${action}:`,
             choices: choices.map((entry) => ({
-              title: `${entry.name} (${entry.mode}: ${entry.state})`,
-              description: `${entry.description}\n${entry.sourceLabel}\n${entry.detail}${
+              title: entry.state === "available" ? `${entry.name} (available)` : entry.name,
+              ...(isHealthyActivation(entry.state)
+                ? {}
+                : {
+                    issue: { label: entry.state, detail: entry.detail },
+                  }),
+              description: [
+                entry.description,
+                entry.state === "available" ? entry.detail : "",
                 allTargets
-                  ? `\nTargets: ${listed
+                  ? `Targets: ${listed
                       .filter((result) =>
                         result.entries.some(
                           (skill) => skill.name === entry.name && skill.mode !== "unmanaged",
@@ -256,8 +291,10 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
                       )
                       .map((result) => `${result.target.rootPath} (${result.target.kind})`)
                       .join(", ")}`
-                  : ""
-              }`,
+                  : "",
+              ]
+                .filter((line) => line.length > 0)
+                .join("\n"),
               value: entry.name,
               selected: false,
             })),

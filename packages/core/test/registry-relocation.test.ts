@@ -144,7 +144,7 @@ describe("explicit local registry relocation", () => {
               expect(
                 (yield* activations.list({})).entries.find((entry) => entry.name === "alpha")
                   ?.state,
-              ).toBe("update available");
+              ).toBe("available");
               expect((yield* copies.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
                 "refreshed",
               );

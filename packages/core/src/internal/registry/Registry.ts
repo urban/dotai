@@ -16,6 +16,9 @@ import {
 } from "./RegistryState";
 
 type Registration = import("./RegistryState").Registration;
+type CentralState = import("./RegistryState").CentralState;
+type RegistrationChoicesInput = import("../../Registry").RegistrationChoicesInput;
+type RegistrationAvailability = import("../../Registry").RegistrationAvailability;
 type SkillSnapshot = import("./RegistryState").SkillSnapshot;
 type SourceSkill = import("./RegistrySource").SourceSkill;
 type AgentSkillManifest = import("../source/AgentSkillManifest").AgentSkillManifest;
@@ -246,6 +249,89 @@ const makeRegistry = Effect.gen(function* () {
     );
     yield* source.readManifest(root, name);
   });
+  const resolveRegistration = Effect.fnUntraced(function* (
+    skill: SourceSkill,
+    initial: Option.Option<CentralState>,
+    renames: Readonly<Record<string, string>>,
+  ) {
+    const original = skill.name;
+    yield* validateIndependentManifest(skill.root, skill.manifest);
+    const sameIdentity = Option.isSome(initial)
+      ? Object.entries(initial.value.entries).find(([, entry]) =>
+          matchesRegistrationOrigin(entry, skill.origin),
+        )
+      : undefined;
+    const name =
+      Option.getOrUndefined(Records.get(renames, original)) ?? sameIdentity?.[0] ?? original;
+    yield* Schema.decodeEffect(SkillNameSchema)(name).pipe(
+      Effect.mapError(() =>
+        RegistryInputError.make({
+          reason: `Invalid registered name ${name}. Use at most 64 lowercase letters, digits and single hyphens.`,
+        }),
+      ),
+    );
+    if (skill.origin.kind === "local" && Object.hasOwn(renames, original))
+      return yield* RegistryInputError.make({
+        reason:
+          "--rename is only supported for managed Git skills. Deliberately rename the live development source outside Dotai.",
+      });
+    if (sameIdentity !== undefined && sameIdentity[0] !== name)
+      return yield* RegistryError.make({
+        reason: `${original} is already registered as ${sameIdentity[0]}; a source identity has one name.`,
+      });
+    const existing = Option.isSome(initial)
+      ? Option.getOrUndefined(Records.get(initial.value.entries, name))
+      : undefined;
+    if (existing !== undefined && !sameOrigin(existing, skill.origin))
+      return yield* RegistryError.make({
+        reason: `Registered name ${name} belongs to a different source. Choose an explicit managed Git rename or a distinct upstream name.`,
+      });
+    return { skill, name, existing };
+  });
+  const registrationChoices = (input: RegistrationChoicesInput) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const initial = yield* store.read;
+        const discovered = yield* source.discover(input.source);
+        return yield* Effect.forEach(discovered, (skill) =>
+          resolveRegistration(skill, initial, input.renames ?? {}).pipe(
+            Effect.tap(
+              Effect.fnUntraced(function* (entry) {
+                if (entry.existing !== undefined)
+                  yield* verifyReference(entry.name, entry.existing);
+                else {
+                  const paths = yield* store.locations;
+                  if (
+                    Option.isSome(yield* optionalPathIdentity(path.join(paths.entries, entry.name)))
+                  )
+                    return yield* RegistryError.make({
+                      reason: "Unmanaged destination collision; registration cannot overwrite it.",
+                    });
+                }
+              }),
+            ),
+            Effect.match({
+              onSuccess: () => ({
+                skill,
+                availability: {
+                  state: "ready",
+                } satisfies RegistrationAvailability,
+              }),
+              onFailure: (error) => ({
+                skill,
+                availability: {
+                  state: "blocked",
+                  reason:
+                    error._tag === "RegistryError" || error._tag === "RegistryInputError"
+                      ? error.reason
+                      : "The existing registration could not be verified. Repair its source or ownership before registering it again.",
+                } satisfies RegistrationAvailability,
+              }),
+            }),
+          ),
+        );
+      }),
+    );
   const register = (input: RegistrationInput) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -269,42 +355,12 @@ const makeRegistry = Effect.gen(function* () {
             return yield* RegistryInputError.make({
               reason: `Unknown source skill ${original}. Run dotai registry discover SOURCE.`,
             });
-          yield* validateIndependentManifest(skill.root, skill.manifest);
-          const sameIdentity = Option.isSome(initial)
-            ? Object.entries(initial.value.entries).find(([, entry]) =>
-                matchesRegistrationOrigin(entry, skill.origin),
-              )
-            : undefined;
-          const name =
-            Option.getOrUndefined(Records.get(renames, original)) ?? sameIdentity?.[0] ?? original;
-          yield* Schema.decodeEffect(SkillNameSchema)(name).pipe(
-            Effect.mapError(() =>
-              RegistryInputError.make({
-                reason: `Invalid registered name ${name}. Use at most 64 lowercase letters, digits and single hyphens.`,
-              }),
-            ),
-          );
-          if (skill.origin.kind === "local" && Object.hasOwn(renames, original))
+          const entry = yield* resolveRegistration(skill, initial, renames);
+          if (selected.some((selected) => selected.name === entry.name))
             return yield* RegistryInputError.make({
-              reason:
-                "--rename is only supported for managed Git skills. Deliberately rename the live development source outside Dotai.",
+              reason: `Multiple selected source skills map to ${entry.name}.`,
             });
-          if (selected.some((entry) => entry.name === name))
-            return yield* RegistryInputError.make({
-              reason: `Multiple selected source skills map to ${name}.`,
-            });
-          if (sameIdentity !== undefined && sameIdentity[0] !== name)
-            return yield* RegistryError.make({
-              reason: `${original} is already registered as ${sameIdentity[0]}; a source identity has one name.`,
-            });
-          const existing = Option.isSome(initial)
-            ? Option.getOrUndefined(Records.get(initial.value.entries, name))
-            : undefined;
-          if (existing !== undefined && !sameOrigin(existing, skill.origin))
-            return yield* RegistryError.make({
-              reason: `Registered name ${name} belongs to a different source. Choose an explicit managed Git rename or a distinct upstream name.`,
-            });
-          selected.push({ skill, name, existing });
+          selected.push(entry);
         }
         if (selected.length === 0) return [];
         const paths = yield* store.locations;
@@ -449,6 +505,7 @@ const makeRegistry = Effect.gen(function* () {
     );
   return {
     discover,
+    registrationChoices,
     matchesSource,
     register,
     catalog,
