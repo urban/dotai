@@ -25,7 +25,10 @@ const runWithWrites = <A, E>(
   );
 
   return Effect.scoped(
-    Layer.build(layer).pipe(Effect.flatMap((context) => Effect.provideContext(effect, context))),
+    layer.pipe(
+      Layer.build,
+      Effect.flatMap((context) => Effect.provideContext(effect, context)),
+    ),
   );
 };
 

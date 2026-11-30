@@ -15,7 +15,8 @@ const withContext = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ) =>
   Effect.scoped(
-    Layer.build(makeDotaiTestLayer(fixture)).pipe(
+    makeDotaiTestLayer(fixture).pipe(
+      Layer.build,
       Effect.flatMap((context) => Effect.provideContext(effect, context)),
     ),
   );
@@ -163,10 +164,9 @@ layer(bunCoreLayer)("context v2 local status", (platformIt) => {
                 status: () =>
                   Effect.fail(RegistryError.make({ reason: "Unsupported central authority" })),
               });
-              const context = yield* Layer.build(
-                Layer.fresh(ProjectContextStatus.layer).pipe(
-                  Layer.provide(Layer.succeed(Registry, invalid)),
-                ),
+              const context = yield* Layer.fresh(ProjectContextStatus.layer).pipe(
+                Layer.provide(Layer.succeed(Registry, invalid)),
+                Layer.build,
               );
               const report = yield* Effect.provideContext(
                 Effect.gen(function* () {

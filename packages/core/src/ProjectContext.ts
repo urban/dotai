@@ -1,27 +1,38 @@
 import { Context, Effect, Schema } from "effect";
 
-export class ProjectContextPreflightError extends Schema.TaggedError<ProjectContextPreflightError>()(
-  "ProjectContextPreflightError",
-  { operation: Schema.String, path: Schema.String, reason: Schema.String },
-) {}
-export class ProjectContextDesiredSetInvalidError extends Schema.TaggedError<ProjectContextDesiredSetInvalidError>()(
-  "ProjectContextDesiredSetInvalidError",
-  { reason: Schema.String, skillName: Schema.optional(Schema.String) },
-) {}
-export class ProjectContextApplicationError extends Schema.TaggedError<ProjectContextApplicationError>()(
-  "ProjectContextApplicationError",
-  {
-    operation: Schema.String,
-    partialState: Schema.Boolean,
-    path: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class ProjectContextPreflightError extends Schema.TaggedError<
+  ProjectContextPreflightError,
+  { readonly brand: unique symbol }
+>()("ProjectContextPreflightError", {
+  operation: Schema.String,
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
+export class ProjectContextDesiredSetInvalidError extends Schema.TaggedError<
+  ProjectContextDesiredSetInvalidError,
+  { readonly brand: unique symbol }
+>()("ProjectContextDesiredSetInvalidError", {
+  reason: Schema.String,
+  skillName: Schema.optional(Schema.String),
+}) {}
+export class ProjectContextApplicationError extends Schema.TaggedError<
+  ProjectContextApplicationError,
+  { readonly brand: unique symbol }
+>()("ProjectContextApplicationError", {
+  operation: Schema.String,
+  partialState: Schema.Boolean,
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
 
-export class ProjectContextStatusInspectionError extends Schema.TaggedError<ProjectContextStatusInspectionError>()(
-  "ProjectContextStatusInspectionError",
-  { operation: Schema.String, path: Schema.String, reason: Schema.String },
-) {}
+export class ProjectContextStatusInspectionError extends Schema.TaggedError<
+  ProjectContextStatusInspectionError,
+  { readonly brand: unique symbol }
+>()("ProjectContextStatusInspectionError", {
+  operation: Schema.String,
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
 
 type Scope = import("effect/Scope").Scope;
 type SkillVersion = import("./Registry").SkillVersion;

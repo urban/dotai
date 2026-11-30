@@ -36,21 +36,21 @@ const sortedLinks = (
       .map(([repoName, paths]) => [repoName, [...paths].sort()]),
   );
 
-export class RepoLinkRegistryParseError extends Schema.TaggedError<RepoLinkRegistryParseError>()(
-  "RepoLinkRegistryParseError",
-  {
-    path: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class RepoLinkRegistryParseError extends Schema.TaggedError<
+  RepoLinkRegistryParseError,
+  { readonly brand: unique symbol }
+>()("RepoLinkRegistryParseError", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
 
-export class RepoLinkRegistryWriteError extends Schema.TaggedError<RepoLinkRegistryWriteError>()(
-  "RepoLinkRegistryWriteError",
-  {
-    path: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class RepoLinkRegistryWriteError extends Schema.TaggedError<
+  RepoLinkRegistryWriteError,
+  { readonly brand: unique symbol }
+>()("RepoLinkRegistryWriteError", {
+  path: Schema.String,
+  reason: Schema.String,
+}) {}
 
 export class RepoLinkRegistry extends Context.Service<
   RepoLinkRegistry,

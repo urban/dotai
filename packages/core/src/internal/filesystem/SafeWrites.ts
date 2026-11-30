@@ -5,7 +5,10 @@ import { PathEvidence } from "./PathEvidence";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 type PathIdentity = import("./PathEvidence").PathIdentity;
-export class SafeWriteError extends Schema.TaggedError<SafeWriteError>()("SafeWriteError", {
+export class SafeWriteError extends Schema.TaggedError<
+  SafeWriteError,
+  { readonly brand: unique symbol }
+>()("SafeWriteError", {
   destination: Schema.String,
   retained: Schema.String,
   reason: Schema.String,

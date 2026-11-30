@@ -21,9 +21,11 @@ import {
 type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
 const withContext = <A, E, R>(fixture: Fixture, effect: Effect.Effect<A, E, R>) =>
   Effect.scoped(
-    Layer.build(
-      ProjectContextState.layer.pipe(Layer.provideMerge(makeDotaiTestLayer(fixture))),
-    ).pipe(Effect.flatMap((context) => Effect.provideContext(effect, context))),
+    ProjectContextState.layer.pipe(
+      Layer.provideMerge(makeDotaiTestLayer(fixture)),
+      Layer.build,
+      Effect.flatMap((context) => Effect.provideContext(effect, context)),
+    ),
   );
 const manifest = (name: string) => ({ name, description: name + " full description" });
 
@@ -400,7 +402,8 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
           ),
         );
         const failure = yield* Effect.scoped(
-          Layer.build(injected).pipe(
+          injected.pipe(
+            Layer.build,
             Effect.flatMap((context) =>
               Effect.provideContext(
                 Effect.gen(function* () {
@@ -478,10 +481,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
                   return yield* workspace.stage(source);
                 }),
               });
-              const statusContext = yield* Layer.build(
-                Layer.fresh(ProjectContextStatus.layer).pipe(
-                  Layer.provide(Layer.succeed(SourceWorkspace, observed)),
-                ),
+              const statusContext = yield* Layer.fresh(ProjectContextStatus.layer).pipe(
+                Layer.provide(Layer.succeed(SourceWorkspace, observed)),
+                Layer.build,
               );
               const report = yield* Effect.provideContext(
                 Effect.gen(function* () {

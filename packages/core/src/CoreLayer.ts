@@ -30,7 +30,7 @@ export const makeCoreLayer = <R = never>(options?: {
             registryLayer,
             skillsLayer,
             projectContextLayer,
-            Layer.succeedContext(Context.pick(Repos)(context)),
+            Layer.succeedContext(context.pipe(Context.pick(Repos))),
           ).pipe(Layer.provide(Layer.succeedContext(context))),
         ),
       );

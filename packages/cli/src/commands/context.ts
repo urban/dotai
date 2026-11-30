@@ -17,10 +17,10 @@ import {
   renderProjectContextStatusError,
 } from "../output/ProjectContextOutput";
 
-class ProjectContextCliReportedError extends Schema.TaggedError<ProjectContextCliReportedError>()(
-  "ProjectContextCliReportedError",
-  {},
-) {
+class ProjectContextCliReportedError extends Schema.TaggedError<
+  ProjectContextCliReportedError,
+  { readonly brand: unique symbol }
+>()("ProjectContextCliReportedError", {}) {
   override readonly [Runtime.errorExitCode] = 1;
   override readonly [Runtime.errorReported] = false;
 }
@@ -64,9 +64,10 @@ const runContextWorkflow = (
   ).pipe(
     Effect.catchTag("QuitError", () => Console.log(renderProjectContextCancelled())),
     Effect.catch((error) =>
-      Console.error(renderProjectContextError(error)).pipe(
-        Effect.andThen(Effect.fail(ProjectContextCliReportedError.make())),
-      ),
+      Effect.gen(function* () {
+        yield* error.pipe(renderProjectContextError, Console.error);
+        return yield* ProjectContextCliReportedError.make();
+      }),
     ),
   );
 
@@ -162,9 +163,10 @@ const statusCommand = Command.make(
     ).pipe(
       Effect.flatMap((report) => Console.log(renderProjectContextStatus(report))),
       Effect.catch((error) =>
-        Console.error(renderProjectContextStatusError(error)).pipe(
-          Effect.andThen(Effect.fail(ProjectContextCliReportedError.make())),
-        ),
+        Effect.gen(function* () {
+          yield* error.pipe(renderProjectContextStatusError, Console.error);
+          return yield* ProjectContextCliReportedError.make();
+        }),
       ),
     );
   }),

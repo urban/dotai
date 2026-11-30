@@ -9,10 +9,10 @@ type RegistrationInput = import("@urban/dotai-core").RegistrationInput;
 type AddSkillsInput = import("@urban/dotai-core").AddSkillsInput;
 type ContextInput = import("@urban/dotai-core").ContextInput;
 
-class ConsumerVerificationFailed extends Schema.TaggedError<ConsumerVerificationFailed>()(
-  "ConsumerVerificationFailed",
-  { reason: Schema.String },
-) {}
+class ConsumerVerificationFailed extends Schema.TaggedError<
+  ConsumerVerificationFailed,
+  { readonly brand: unique symbol }
+>()("ConsumerVerificationFailed", { reason: Schema.String }) {}
 
 const expectResult = (actual: unknown, expected: unknown, reason: string) =>
   Equal.equals(actual, expected) ? Effect.void : ConsumerVerificationFailed.make({ reason });

@@ -56,10 +56,10 @@ export const contextSourceLabel = (entry: ProjectSkillRegistryEntry): string =>
   (entry.snapshot.kind === "local"
     ? "live local · " + entry.snapshot.path
     : (entry.catalog === "registry" ? "managed Git · " : "Git · ") + entry.snapshot.url);
-export class ProjectContextCatalogInvalidError extends Schema.TaggedError<ProjectContextCatalogInvalidError>()(
-  "ProjectContextCatalogInvalidError",
-  { path: Schema.String, reason: Schema.String },
-) {}
+export class ProjectContextCatalogInvalidError extends Schema.TaggedError<
+  ProjectContextCatalogInvalidError,
+  { readonly brand: unique symbol }
+>()("ProjectContextCatalogInvalidError", { path: Schema.String, reason: Schema.String }) {}
 
 export class ProjectContextCatalog extends Context.Service<
   ProjectContextCatalog,

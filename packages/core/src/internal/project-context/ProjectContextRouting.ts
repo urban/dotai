@@ -5,12 +5,12 @@ type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkill
 export const PROJECT_CONTEXT_START_MARKER = "<!-- dotai context start -->";
 export const PROJECT_CONTEXT_END_MARKER = "<!-- dotai context end -->";
 
-export class ProjectContextRoutingInvalidError extends Schema.TaggedError<ProjectContextRoutingInvalidError>()(
-  "ProjectContextRoutingInvalidError",
-  {
-    reason: Schema.String,
-  },
-) {}
+export class ProjectContextRoutingInvalidError extends Schema.TaggedError<
+  ProjectContextRoutingInvalidError,
+  { readonly brand: unique symbol }
+>()("ProjectContextRoutingInvalidError", {
+  reason: Schema.String,
+}) {}
 
 const compareCodePoints = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;

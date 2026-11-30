@@ -13,18 +13,18 @@ export interface DotaiLockfile {
   readonly version: 1;
 }
 
-export class LockfileParseError extends Schema.TaggedError<LockfileParseError>()(
-  "LockfileParseError",
-  {
-    lockfilePath: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class LockfileParseError extends Schema.TaggedError<
+  LockfileParseError,
+  { readonly brand: unique symbol }
+>()("LockfileParseError", {
+  lockfilePath: Schema.String,
+  reason: Schema.String,
+}) {}
 
-export class LockfileWriteError extends Schema.TaggedError<LockfileWriteError>()(
-  "LockfileWriteError",
-  {
-    lockfilePath: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class LockfileWriteError extends Schema.TaggedError<
+  LockfileWriteError,
+  { readonly brand: unique symbol }
+>()("LockfileWriteError", {
+  lockfilePath: Schema.String,
+  reason: Schema.String,
+}) {}

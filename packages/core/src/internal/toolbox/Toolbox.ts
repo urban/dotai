@@ -22,7 +22,10 @@ export type ToolboxEntry =
       readonly mode: number;
     };
 
-export class ToolboxError extends Schema.TaggedError<ToolboxError>()("ToolboxError", {
+export class ToolboxError extends Schema.TaggedError<
+  ToolboxError,
+  { readonly brand: unique symbol }
+>()("ToolboxError", {
   path: Schema.String,
   reason: Schema.String,
 }) {
@@ -67,7 +70,7 @@ export const digestToolbox = Effect.fnUntraced(function* (entries: ReadonlyArray
   const paths = new Set<string>();
   const encodeHeader = (header: ReadonlyArray<string | number>) =>
     Schema.encodeEffect(
-      Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Finite]))),
+      Schema.fromJsonString(Schema.Union([Schema.String, Schema.Finite]).pipe(Schema.Array)),
     )(header).pipe(
       Effect.mapError((error) => ToolboxError.make({ path: "<inventory>", reason: error.message })),
     );

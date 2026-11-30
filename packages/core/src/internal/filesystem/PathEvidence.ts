@@ -3,10 +3,10 @@ import { CoreConfig } from "../../CoreConfig";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
-export class PathEvidenceError extends Schema.TaggedError<PathEvidenceError>()(
-  "PathEvidenceError",
-  { path: Schema.String, reason: Schema.String },
-) {
+export class PathEvidenceError extends Schema.TaggedError<
+  PathEvidenceError,
+  { readonly brand: unique symbol }
+>()("PathEvidenceError", { path: Schema.String, reason: Schema.String }) {
   override get message(): string {
     return `${this.path}: ${this.reason}`;
   }

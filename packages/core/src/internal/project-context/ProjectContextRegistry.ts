@@ -28,10 +28,10 @@ export const ProjectContextRegistrySchema = Schema.Struct({
   skills: Schema.Array(ProjectSkillRegistryEntrySchema),
 });
 export type ProjectContextRegistry = typeof ProjectContextRegistrySchema.Type;
-export class ProjectContextRegistryInvalidError extends Schema.TaggedError<ProjectContextRegistryInvalidError>()(
-  "ProjectContextRegistryInvalidError",
-  { reason: Schema.String },
-) {}
+export class ProjectContextRegistryInvalidError extends Schema.TaggedError<
+  ProjectContextRegistryInvalidError,
+  { readonly brand: unique symbol }
+>()("ProjectContextRegistryInvalidError", { reason: Schema.String }) {}
 export const contextRecreationGuidance =
   "Only context v2 is supported. Preserve local edits and a Git/other backup; inspect and explicitly clear only old owned context toolboxes, the old manifest, and managed route section. Preserve unrelated AGENTS.md content and unmanaged files, then recreate with dotai context add. No automatic conversion is performed.";
 const validate = Effect.fnUntraced(function* (registry: ProjectContextRegistry) {

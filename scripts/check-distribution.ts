@@ -14,10 +14,10 @@ import {
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
-class DistributionCheckFailed extends Schema.TaggedError<DistributionCheckFailed>()(
-  "DistributionCheckFailed",
-  { reason: Schema.String },
-) {
+class DistributionCheckFailed extends Schema.TaggedError<
+  DistributionCheckFailed,
+  { readonly brand: unique symbol }
+>()("DistributionCheckFailed", { reason: Schema.String }) {
   override get message(): string {
     return this.reason;
   }
@@ -45,18 +45,14 @@ const artifactOptions = Schema.decodeUnknownSync(
 const publishPlanJson = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.Literal(1),
-    plan: Schema.Array(
-      Schema.Array(
-        Schema.Struct({
-          kind: Schema.Literal("publish"),
-          name: Schema.String,
-          version: Schema.String,
-          access: Schema.Literals(["public", "restricted"]),
-          tag: Schema.Literal("latest"),
-          tarball: Schema.Struct({ path: Schema.String, integrity: Schema.String }),
-        }),
-      ),
-    ),
+    plan: Schema.Struct({
+      kind: Schema.Literal("publish"),
+      name: Schema.String,
+      version: Schema.String,
+      access: Schema.Literals(["public", "restricted"]),
+      tag: Schema.Literal("latest"),
+      tarball: Schema.Struct({ path: Schema.String, integrity: Schema.String }),
+    }).pipe(Schema.Array, Schema.Array),
   }),
 );
 

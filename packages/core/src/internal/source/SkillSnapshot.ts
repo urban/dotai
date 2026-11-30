@@ -75,10 +75,10 @@ export const sameOrigin: {
   Equal.equals(originOf(left), originOf(right)),
 );
 
-export class SkillOriginInvalidError extends Schema.TaggedError<SkillOriginInvalidError>()(
-  "SkillOriginInvalidError",
-  { path: Schema.String, reason: Schema.String },
-) {}
+export class SkillOriginInvalidError extends Schema.TaggedError<
+  SkillOriginInvalidError,
+  { readonly brand: unique symbol }
+>()("SkillOriginInvalidError", { path: Schema.String, reason: Schema.String }) {}
 export const skillOriginFromStage = Effect.fnUntraced(function* (
   staged: StagedSource,
   root: string,

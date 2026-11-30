@@ -121,26 +121,26 @@ export interface UpdateWorkflowNoopResult {
 
 export type UpdateWorkflowResult = UpdateWorkflowSuccessResult | UpdateWorkflowNoopResult;
 
-export class UninstallRollbackError extends Schema.TaggedError<UninstallRollbackError>()(
-  "UninstallRollbackError",
-  {
-    lockfilePath: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class UninstallRollbackError extends Schema.TaggedError<
+  UninstallRollbackError,
+  { readonly brand: unique symbol }
+>()("UninstallRollbackError", {
+  lockfilePath: Schema.String,
+  reason: Schema.String,
+}) {}
 
-export class UpdateMutationRollbackError extends Schema.TaggedError<UpdateMutationRollbackError>()(
-  "UpdateMutationRollbackError",
-  {
-    path: Schema.optional(Schema.String),
-    reason: Schema.String,
-  },
-) {}
+export class UpdateMutationRollbackError extends Schema.TaggedError<
+  UpdateMutationRollbackError,
+  { readonly brand: unique symbol }
+>()("UpdateMutationRollbackError", {
+  path: Schema.optional(Schema.String),
+  reason: Schema.String,
+}) {}
 
-export class UpdateLockfileRollbackError extends Schema.TaggedError<UpdateLockfileRollbackError>()(
-  "UpdateLockfileRollbackError",
-  {
-    lockfilePath: Schema.String,
-    reason: Schema.String,
-  },
-) {}
+export class UpdateLockfileRollbackError extends Schema.TaggedError<
+  UpdateLockfileRollbackError,
+  { readonly brand: unique symbol }
+>()("UpdateLockfileRollbackError", {
+  lockfilePath: Schema.String,
+  reason: Schema.String,
+}) {}

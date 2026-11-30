@@ -645,25 +645,18 @@ describe("explicit local registry relocation", () => {
                       )
                     : fs.rename(oldPath, newPath),
               });
-              const runtime = yield* Effect.acquireRelease(
-                Effect.sync(() =>
-                  ManagedRuntime.make(
-                    makeMainLayer(
-                      CoreConfig.layerForPaths({
-                        platform: process.platform,
-                        currentWorkingDirectory: fixture.projectRoot,
-                        homeDirectory: fixture.homeRoot,
-                      }),
-                    ).pipe(
-                      Layer.provideMerge(
-                        Layer.mergeAll(
-                          bunCoreLayer,
-                          Layer.succeed(FileSystem.FileSystem, injected),
-                        ),
-                      ),
-                    ),
-                  ),
+              const configLayer = CoreConfig.layerForPaths({
+                platform: process.platform,
+                currentWorkingDirectory: fixture.projectRoot,
+                homeDirectory: fixture.homeRoot,
+              });
+              const runtimeLayer = makeMainLayer(configLayer).pipe(
+                Layer.provideMerge(
+                  Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, injected)),
                 ),
+              );
+              const runtime = yield* Effect.acquireRelease(
+                Effect.sync(() => ManagedRuntime.make(runtimeLayer)),
                 (runtime) => runtime.disposeEffect,
               );
               yield* Effect.promise((signal) =>

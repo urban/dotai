@@ -9,7 +9,10 @@ import { Effect, FileSystem, ManagedRuntime, Path, Runtime, Schema, Stdio, Strea
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import { findSourceViolations } from "./static-analysis-source-core";
 
-class SourceCheckFailed extends Schema.TaggedError<SourceCheckFailed>()("SourceCheckFailed", {}) {
+class SourceCheckFailed extends Schema.TaggedError<
+  SourceCheckFailed,
+  { readonly brand: unique symbol }
+>()("SourceCheckFailed", {}) {
   override readonly [Runtime.errorReported] = false;
 }
 

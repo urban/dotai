@@ -1,6 +1,9 @@
 import { Context, Effect, Schema } from "effect";
 
-export class RegistryError extends Schema.TaggedError<RegistryError>()("RegistryError", {
+export class RegistryError extends Schema.TaggedError<
+  RegistryError,
+  { readonly brand: unique symbol }
+>()("RegistryError", {
   reason: Schema.String,
   path: Schema.optionalKey(Schema.String),
 }) {
@@ -8,12 +11,12 @@ export class RegistryError extends Schema.TaggedError<RegistryError>()("Registry
     return this.path === undefined ? this.reason : `${this.path}: ${this.reason}`;
   }
 }
-export class RegistryInputError extends Schema.TaggedError<RegistryInputError>()(
-  "RegistryInputError",
-  {
-    reason: Schema.String,
-  },
-) {
+export class RegistryInputError extends Schema.TaggedError<
+  RegistryInputError,
+  { readonly brand: unique symbol }
+>()("RegistryInputError", {
+  reason: Schema.String,
+}) {
   override get message(): string {
     return this.reason;
   }

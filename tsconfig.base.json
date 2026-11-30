@@ -107,7 +107,7 @@
           "nonObjectEffectServiceType": "error",
           "outdatedApi": "error",
           "overriddenSchemaConstructor": "error",
-          "preferSchemaOverJson": "error",
+          "globalJsonInEffect": "error",
           "preferSchemaTypeProperty": "error",
           "preferTypedSchemaDecoder": "error",
           "preferUnsafeConstructor": "error",

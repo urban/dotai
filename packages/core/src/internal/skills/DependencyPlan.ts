@@ -52,52 +52,52 @@ export interface UpdatePlanNoop {
 
 export type UpdatePlan = UpdatePlanReady | UpdatePlanNoop;
 
-export class RequestedSkillNotFoundError extends Schema.TaggedError<RequestedSkillNotFoundError>()(
-  "RequestedSkillNotFoundError",
-  {
-    skillName: Schema.String,
-    source: Schema.String,
-  },
-) {}
+export class RequestedSkillNotFoundError extends Schema.TaggedError<
+  RequestedSkillNotFoundError,
+  { readonly brand: unique symbol }
+>()("RequestedSkillNotFoundError", {
+  skillName: Schema.String,
+  source: Schema.String,
+}) {}
 
-export class DependencySkillNotFoundError extends Schema.TaggedError<DependencySkillNotFoundError>()(
-  "DependencySkillNotFoundError",
-  {
-    dependencyName: Schema.String,
-    requiredBy: Schema.String,
-    source: Schema.String,
-  },
-) {}
+export class DependencySkillNotFoundError extends Schema.TaggedError<
+  DependencySkillNotFoundError,
+  { readonly brand: unique symbol }
+>()("DependencySkillNotFoundError", {
+  dependencyName: Schema.String,
+  requiredBy: Schema.String,
+  source: Schema.String,
+}) {}
 
-export class DependencySourceResolutionError extends Schema.TaggedError<DependencySourceResolutionError>()(
-  "DependencySourceResolutionError",
-  {
-    dependencyLocator: Schema.String,
-    reason: Schema.String,
-    requiredBy: Schema.String,
-  },
-) {}
+export class DependencySourceResolutionError extends Schema.TaggedError<
+  DependencySourceResolutionError,
+  { readonly brand: unique symbol }
+>()("DependencySourceResolutionError", {
+  dependencyLocator: Schema.String,
+  reason: Schema.String,
+  requiredBy: Schema.String,
+}) {}
 
-export class DependencyCycleDetectedError extends Schema.TaggedError<DependencyCycleDetectedError>()(
-  "DependencyCycleDetectedError",
-  {
-    cyclePath: Schema.Array(Schema.String),
-  },
-) {}
+export class DependencyCycleDetectedError extends Schema.TaggedError<
+  DependencyCycleDetectedError,
+  { readonly brand: unique symbol }
+>()("DependencyCycleDetectedError", {
+  cyclePath: Schema.Array(Schema.String),
+}) {}
 
-export class UpdateProvenanceNotFoundError extends Schema.TaggedError<UpdateProvenanceNotFoundError>()(
-  "UpdateProvenanceNotFoundError",
-  {
-    reason: Schema.String,
-    skillName: Schema.String,
-  },
-) {}
+export class UpdateProvenanceNotFoundError extends Schema.TaggedError<
+  UpdateProvenanceNotFoundError,
+  { readonly brand: unique symbol }
+>()("UpdateProvenanceNotFoundError", {
+  reason: Schema.String,
+  skillName: Schema.String,
+}) {}
 
-export class UpdateSourceRefreshError extends Schema.TaggedError<UpdateSourceRefreshError>()(
-  "UpdateSourceRefreshError",
-  {
-    reason: Schema.String,
-    skillName: Schema.String,
-    source: Schema.String,
-  },
-) {}
+export class UpdateSourceRefreshError extends Schema.TaggedError<
+  UpdateSourceRefreshError,
+  { readonly brand: unique symbol }
+>()("UpdateSourceRefreshError", {
+  reason: Schema.String,
+  skillName: Schema.String,
+  source: Schema.String,
+}) {}

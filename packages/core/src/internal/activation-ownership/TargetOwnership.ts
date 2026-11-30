@@ -4,14 +4,14 @@ import { PathEvidence } from "../filesystem/PathEvidence";
 import { SkillNameSchema, SnapshotSchema } from "../registry/RegistryState";
 import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 
-export class TargetOwnershipError extends Schema.TaggedError<TargetOwnershipError>()(
-  "TargetOwnershipError",
-  {
-    path: Schema.String,
-    reason: Schema.String,
-    issue: Schema.optionalKey(Schema.Literals(["replaced", "edited", "changed"])),
-  },
-) {
+export class TargetOwnershipError extends Schema.TaggedError<
+  TargetOwnershipError,
+  { readonly brand: unique symbol }
+>()("TargetOwnershipError", {
+  path: Schema.String,
+  reason: Schema.String,
+  issue: Schema.optionalKey(Schema.Literals(["replaced", "edited", "changed"])),
+}) {
   override get message(): string {
     return `${this.path}: ${this.reason}`;
   }

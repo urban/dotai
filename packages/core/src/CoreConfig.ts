@@ -5,10 +5,10 @@ export interface CoreDirectories {
   readonly homeDirectory: string;
 }
 
-export class MissingHomeDirectoryError extends Schema.TaggedError<MissingHomeDirectoryError>()(
-  "MissingHomeDirectoryError",
-  { message: Schema.String },
-) {}
+export class MissingHomeDirectoryError extends Schema.TaggedError<
+  MissingHomeDirectoryError,
+  { readonly brand: unique symbol }
+>()("MissingHomeDirectoryError", { message: Schema.String }) {}
 
 /** The adapter resolves directories and supplies the host OS; core never reads the environment. */
 export class CoreConfig extends Context.Service<

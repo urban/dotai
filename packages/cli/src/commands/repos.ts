@@ -18,10 +18,12 @@ const initCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.init, {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (result) => Console.log(renderReposInit(result)),
-    });
+    yield* repos.init.pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (result) => Console.log(renderReposInit(result)),
+      }),
+    );
   }),
 ).pipe(
   Command.withDescription("Initialize the global repository store and print AGENTS.md guidance"),
@@ -33,10 +35,12 @@ const listCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.list, {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (repoNames) => Console.log(renderReposList(repoNames)),
-    });
+    yield* repos.list.pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (repoNames) => Console.log(renderReposList(repoNames)),
+      }),
+    );
   }),
 ).pipe(Command.withDescription("List repository names in the global repository store"));
 
@@ -46,13 +50,15 @@ const updateCommand = Command.make(
   Effect.fnUntraced(function* () {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.update, {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (results) => {
-        const output = renderReposUpdate(results);
-        return output === undefined ? Effect.void : Console.log(output);
-      },
-    });
+    yield* repos.update.pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (results) => {
+          const output = renderReposUpdate(results);
+          return output === undefined ? Effect.void : Console.log(output);
+        },
+      }),
+    );
   }),
 ).pipe(
   Command.withDescription(
@@ -74,33 +80,34 @@ const addCommand = Command.make(
   Effect.fnUntraced(function* (input) {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(
-      repos.add({
+    yield* repos
+      .add({
         directoryName: input.directoryName,
         repository: input.repository,
-      }),
-      {
-        onFailure: (error) =>
-          Effect.gen(function* () {
-            if (error._tag === "GitCommandFailedError") {
+      })
+      .pipe(
+        Effect.matchEffect({
+          onFailure: (error) =>
+            Effect.gen(function* () {
+              if (error._tag === "GitCommandFailedError") {
+                const stdio = yield* Stdio.Stdio;
+                if (error.stdout.length > 0)
+                  yield* Stream.make(error.stdout).pipe(Stream.run(stdio.stdout()));
+                if (error.stderr.length > 0)
+                  yield* Stream.make(error.stderr).pipe(Stream.run(stdio.stderr()));
+              }
+              yield* error.pipe(renderReposError, Console.error);
+            }),
+          onSuccess: (result) =>
+            Effect.gen(function* () {
               const stdio = yield* Stdio.Stdio;
-              if (error.stdout.length > 0)
-                yield* Stream.make(error.stdout).pipe(Stream.run(stdio.stdout()));
-              if (error.stderr.length > 0)
-                yield* Stream.make(error.stderr).pipe(Stream.run(stdio.stderr()));
-            }
-            yield* Console.error(renderReposError(error));
-          }),
-        onSuccess: (result) =>
-          Effect.gen(function* () {
-            const stdio = yield* Stdio.Stdio;
-            if (result.stdout.length > 0)
-              yield* Stream.make(result.stdout).pipe(Stream.run(stdio.stdout()));
-            if (result.stderr.length > 0)
-              yield* Stream.make(result.stderr).pipe(Stream.run(stdio.stderr()));
-          }),
-      },
-    );
+              if (result.stdout.length > 0)
+                yield* Stream.make(result.stdout).pipe(Stream.run(stdio.stdout()));
+              if (result.stderr.length > 0)
+                yield* Stream.make(result.stderr).pipe(Stream.run(stdio.stderr()));
+            }),
+        }),
+      );
   }),
 ).pipe(
   Command.withDescription(
@@ -118,10 +125,12 @@ const linkCommand = Command.make(
   Effect.fnUntraced(function* (input) {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.link({ repoName: input.repoName }), {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (result) => Console.log(renderReposLink(result)),
-    });
+    yield* repos.link({ repoName: input.repoName }).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (result) => Console.log(renderReposLink(result)),
+      }),
+    );
   }),
 ).pipe(Command.withDescription("Create a symlink to a managed repository in the current project"));
 
@@ -135,10 +144,12 @@ const unlinkCommand = Command.make(
   Effect.fnUntraced(function* (input) {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.unlink({ repoName: input.repoName }), {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (result) => Console.log(renderReposUnlink(result)),
-    });
+    yield* repos.unlink({ repoName: input.repoName }).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (result) => Console.log(renderReposUnlink(result)),
+      }),
+    );
   }),
 ).pipe(
   Command.withDescription(
@@ -160,10 +171,12 @@ const deleteCommand = Command.make(
   Effect.fnUntraced(function* (input) {
     const repos = yield* Repos;
 
-    yield* Effect.matchEffect(repos.delete(input), {
-      onFailure: (error) => Console.error(renderReposError(error)),
-      onSuccess: (result) => Console.log(renderReposDelete(result)),
-    });
+    yield* repos.delete(input).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onSuccess: (result) => Console.log(renderReposDelete(result)),
+      }),
+    );
   }),
 ).pipe(
   Command.withDescription(

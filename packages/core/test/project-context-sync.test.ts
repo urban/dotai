@@ -15,7 +15,8 @@ import {
 type DotaiFixturePaths = import("./dotai-test-kit").DotaiFixturePaths;
 const withContext = <A, E, R>(fixture: DotaiFixturePaths, effect: Effect.Effect<A, E, R>) =>
   Effect.scoped(
-    Layer.build(makeDotaiTestLayer(fixture)).pipe(
+    makeDotaiTestLayer(fixture).pipe(
+      Layer.build,
       Effect.flatMap((context) => Effect.provideContext(effect, context)),
     ),
   );
@@ -285,7 +286,8 @@ layer(bunCoreLayer)("project context add", (platformIt) => {
           ),
         );
         const failure = yield* Effect.scoped(
-          Layer.build(injectedLayer).pipe(
+          injectedLayer.pipe(
+            Layer.build,
             Effect.flatMap((context) =>
               Effect.provideContext(
                 Effect.scoped(

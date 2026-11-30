@@ -287,19 +287,11 @@ export class SkillWorkflows extends Context.Service<
               {
                 discard: true,
               },
-            ).pipe(
-              Effect.catch((error) =>
-                rollbackCopiedSkills().pipe(Effect.andThen(Effect.fail(error))),
-              ),
-            );
+            ).pipe(Effect.tapError(() => rollbackCopiedSkills()));
 
             yield* lockfileStore
               .write(target.lockfilePath, installPlan.nextLockfile)
-              .pipe(
-                Effect.catch((error) =>
-                  rollbackCopiedSkills().pipe(Effect.andThen(Effect.fail(error))),
-                ),
-              );
+              .pipe(Effect.tapError(() => rollbackCopiedSkills()));
 
             const result: InstallWorkflowResult = {
               _tag: "InstallWorkflowResult",

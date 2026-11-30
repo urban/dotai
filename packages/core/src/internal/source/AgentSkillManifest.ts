@@ -4,12 +4,10 @@ import * as Yaml from "effect/unstable/encoding/Yaml";
 const AgentSkillFrontmatterSchema = Schema.Struct({
   description: Schema.String,
   metadata: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        dependencies: Schema.optionalKey(Schema.Array(Schema.String)),
-        internal: Schema.optionalKey(Schema.Boolean),
-      }),
-    ),
+    Schema.Struct({
+      dependencies: Schema.optionalKey(Schema.String.pipe(Schema.Array)),
+      internal: Schema.optionalKey(Schema.Boolean),
+    }).pipe(Schema.NullOr),
   ),
   name: Schema.String,
 });
@@ -25,12 +23,12 @@ export interface AgentSkillManifest {
   readonly name: string;
 }
 
-export class AgentSkillManifestDecodeError extends Schema.TaggedError<AgentSkillManifestDecodeError>()(
-  "AgentSkillManifestDecodeError",
-  {
-    reason: Schema.String,
-  },
-) {}
+export class AgentSkillManifestDecodeError extends Schema.TaggedError<
+  AgentSkillManifestDecodeError,
+  { readonly brand: unique symbol }
+>()("AgentSkillManifestDecodeError", {
+  reason: Schema.String,
+}) {}
 
 const extractFrontmatter = (
   content: string,

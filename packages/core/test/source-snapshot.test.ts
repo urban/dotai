@@ -25,7 +25,8 @@ layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
           }),
       });
       yield* Effect.scoped(
-        Layer.build(makeDotaiTestLayer(fixture)).pipe(
+        makeDotaiTestLayer(fixture).pipe(
+          Layer.build,
           Effect.flatMap((context) =>
             Effect.provideContext(
               Effect.scoped(

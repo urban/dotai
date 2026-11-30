@@ -88,18 +88,17 @@ describe("shared registry registration", () => {
                   )
                 : fs.rename(oldPath, newPath),
           });
-          const runtime = ManagedRuntime.make(
-            makeMainLayer(
-              RuntimeDirectories.layerForPaths({
-                platform: process.platform,
-                currentWorkingDirectory: paths.projectRoot,
-                homeDirectory: paths.homeRoot,
-              }),
-            ).pipe(
-              Layer.provideMerge(
-                Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
-              ),
+          const runtime = makeMainLayer(
+            RuntimeDirectories.layerForPaths({
+              platform: process.platform,
+              currentWorkingDirectory: paths.projectRoot,
+              homeDirectory: paths.homeRoot,
+            }),
+          ).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
             ),
+            ManagedRuntime.make,
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
