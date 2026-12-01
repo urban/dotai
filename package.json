@@ -2,7 +2,7 @@
   "name": "@urban/dotai-mono",
   "version": "0.0.0",
   "private": true,
-  "description": "Monorepo for reusable dotai services, CLI, and website",
+  "description": "Monorepo for reusable dotai services and CLI",
   "workspaces": {
     "packages": [
       "packages/*"
@@ -12,15 +12,11 @@
       "@effect/vitest": "4.0.0-rc.112",
       "@types/node": "26.6.11",
       "effect": "4.0.0-rc.112",
-      "react": "19.2.8",
-      "react-dom": "19.2.8",
-      "vite": "8.4.0",
       "@effect/platform-node-shared": "4.0.0-rc.112"
     }
   },
   "type": "module",
   "scripts": {
-    "build": "bun run --cwd packages/website build",
     "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test && bun run check:distribution",
     "check:static-analysis": "bun run scripts/static-analysis-source.ts",
     "cli": "bun run packages/cli/src/cli.ts",
@@ -32,8 +28,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/website/tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
-    "website": "bun run --cwd packages/website dev",
+    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
     "check:distribution": "bun run scripts/check-distribution.ts",
     "release:version": "changeset version",
     "release:publish": "bun run check && bun run release:pack && changeset publish --from-pack-dir dist/release",
@@ -46,10 +41,7 @@
     "@effect/tsgo": "0.74.1",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0",
     "@urban/dotai-core": "workspace:*",
-    "@vitejs/plugin-react": "6.3.0",
     "@vitest/coverage-v8": "5.1.2",
     "effect": "catalog:",
     "lefthook": "2.2.4",
@@ -58,7 +50,6 @@
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
-    "vite": "catalog:",
     "vitest": "5.1.2"
   },
   "overrides": {

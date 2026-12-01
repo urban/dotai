@@ -11,7 +11,6 @@
     "oxfmt.config.ts",
     "oxlint.config.ts",
     "vitest.config.ts",
-    "vitest.setup.ts",
-    "packages/website/vite.config.ts"
+    "vitest.setup.ts"
   ]
 }

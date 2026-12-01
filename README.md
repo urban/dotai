@@ -2,11 +2,10 @@
 
 `dotai` registers reusable skills once, activates them selectively in projects, and maintains copied, Git-tracked project context.
 
-This repository is a Bun workspace with three packages:
+This repository is a Bun workspace with two packages:
 
 - [`packages/core`](./packages/core) contains `@urban/dotai-core`, the reusable Effect services.
 - [`packages/cli`](./packages/cli) contains the published `@urban/dotai` package and `dotai` executable.
-- [`packages/website`](./packages/website) contains the public marketing website.
 
 ## What it does
 
@@ -356,18 +355,6 @@ bun run check
 
 The process/Git-heavy test suites use at most four workers to bound concurrent
 filesystem contention; every test retains the existing timeout.
-
-Run the marketing website locally:
-
-```sh
-bun run website
-```
-
-Create its production build:
-
-```sh
-bun run build
-```
 
 Runtime notes:
 
