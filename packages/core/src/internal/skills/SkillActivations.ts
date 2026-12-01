@@ -282,7 +282,16 @@ const makeSkillActivations = Effect.gen(function* () {
         if (
           Option.isNone(manifest) ||
           Option.getOrUndefined(Records.get(manifest.value.skills, name)) === undefined
-        )
+        ) {
+          const valid = yield* Effect.gen(function* () {
+            const skillPath = path.join(target.skillsPath, name);
+            if ((yield* fs.stat(skillPath)).type !== "Directory") return false;
+            const manifestPath = path.join(skillPath, "SKILL.md");
+            if ((yield* fs.stat(manifestPath)).type !== "File") return false;
+            yield* decodeAgentSkillManifest(yield* fs.readFileString(manifestPath));
+            return true;
+          }).pipe(Effect.orElseSucceed(() => false));
+          if (!valid) continue;
           entries.push({
             name,
             mode: "unmanaged",
@@ -292,6 +301,7 @@ const makeSkillActivations = Effect.gen(function* () {
             internal: false,
             detail: "Not owned by Dotai; preserved.",
           });
+        }
       }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return { target, reconciled, entries };

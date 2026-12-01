@@ -16,6 +16,59 @@ import {
 
 describe("registered target activation", () => {
   layer(bunCoreLayer)("Bun platform", (it) => {
+    it.effect("keeps missing, malformed, and replaced owned activations visible", () =>
+      Effect.gen(function* () {
+        const paths = yield* makeDotaiFixturePaths("dotai-activation-list-drift-");
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        for (const name of ["alpha", "beta", "gamma"])
+          yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+        const runtime = ManagedRuntime.make(
+          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+        );
+        yield* Effect.promise(() =>
+          runtime.runPromise(
+            Effect.gen(function* () {
+              const registry = yield* Registry;
+              const skills = yield* SkillActivations;
+              yield* registry.register({
+                source: paths.sourceRoot,
+                names: ["alpha", "beta", "gamma"],
+              });
+              yield* skills.add({ names: ["alpha", "gamma"], mode: "link" });
+              yield* skills.add({ names: ["beta"], mode: "copy" });
+              yield* fs.remove(path.join(paths.localSkillsRoot, "alpha"));
+              yield* fs.writeFileString(
+                path.join(paths.localSkillsRoot, "beta", "SKILL.md"),
+                "# broken\n",
+              );
+              yield* fs.remove(path.join(paths.localSkillsRoot, "gamma"));
+              yield* fs.writeFileString(path.join(paths.localSkillsRoot, "gamma"), "replacement");
+              yield* fs.writeFileString(path.join(paths.localSkillsRoot, ".DS_Store"), "metadata");
+              yield* writeSkillFixture(paths.localSkillsRoot, "unmanaged", {
+                name: "unmanaged",
+                description: "Valid unmanaged skill",
+              });
+
+              expect(
+                (yield* skills.list({})).entries.map(({ name, mode, state }) => ({
+                  name,
+                  mode,
+                  state,
+                })),
+              ).toEqual([
+                { name: "alpha", mode: "link", state: "missing" },
+                { name: "beta", mode: "copy", state: "locally modified" },
+                { name: "gamma", mode: "link", state: "invalid" },
+                { name: "unmanaged", mode: "unmanaged", state: "unmanaged" },
+              ]);
+            }),
+          ),
+        ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
+        yield* fs.remove(paths.fixtureRoot, { recursive: true });
+      }),
+    );
+
     it.effect(
       "links live resources and adds independent copies incrementally without refreshing existing copies",
       () =>
@@ -129,7 +182,7 @@ describe("registered target activation", () => {
                   yield* fs.readFileString(path.join(paths.localSkillsRoot, "beta", "user.txt")),
                 ).toBe("preserve");
                 expect(yield* store.read).toEqual(before);
-                expect((yield* skills.list({})).entries[0]?.state).toBe("unmanaged");
+                expect((yield* skills.list({})).entries).toEqual([]);
                 yield* fs.writeFileString(paths.lockfilePath, '{"version":1,"skills":{}}');
                 const old = yield* fs.readFileString(paths.lockfilePath);
                 expect((yield* Effect.flip(skills.list({})))._tag).toBe("TargetOwnershipError");
