@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
+import { stripVTControlCharacters } from "node:util";
 
 import { runDotaiCli } from "../src/commands/root";
 
@@ -38,11 +39,9 @@ describe("dotai skills list", () => {
 
               const rendered = output.join("\n");
 
-              expect(rendered).toContain("Target: global");
-              expect(rendered).toContain(
-                `Target root: ${yield* (yield* FileSystem.FileSystem).realPath(fixturePaths.homeRoot)}`,
+              expect(stripVTControlCharacters(rendered)).toBe(
+                `Root: ${yield* (yield* FileSystem.FileSystem).realPath(fixturePaths.homeRoot)}\n- global-skill (unmanaged)`,
               );
-              expect(rendered).toContain("- global-skill");
             }),
           ),
         );
@@ -113,10 +112,10 @@ describe("dotai skills list", () => {
 
                   const rendered = output.join("\n");
 
-                  expect(rendered).toContain(`Target: ${global ? "global" : "local"}`);
-                  expect(rendered).toContain("valid-skill (unmanaged): unmanaged");
-                  expect(rendered).toContain("linked-skill (unmanaged): unmanaged");
-                  expect(rendered).toContain("Not owned by Dotai; preserved.");
+                  expect(stripVTControlCharacters(rendered)).toBe(
+                    `Root: ${yield* fileSystem.realPath(global ? fixturePaths.homeRoot : fixturePaths.projectRoot)}\n- linked-skill (unmanaged)\n- valid-skill (unmanaged)`,
+                  );
+                  expect(rendered).toContain("(\u001b[31munmanaged\u001b[39m)");
                   for (const name of [
                     ".DS_Store",
                     "README.md",

@@ -5,6 +5,7 @@ import { Registry } from "@urban/dotai-core/Registry";
 import { CliInputError } from "./CliErrors";
 import { Skills } from "@urban/dotai-core/Skills";
 import { InteractiveInput } from "../prompts/PromptEnvironment";
+import { styleText } from "node:util";
 
 type ActivationState = import("@urban/dotai-core/Skills").ActivationListEntry["state"];
 const isHealthyActivation = (state: ActivationState) =>
@@ -50,7 +51,22 @@ const listCommand = Command.make(
     });
     const visible = result.entries.filter((entry) => input.all || !entry.internal);
     yield* Console.log(
-      `Target: ${result.target.kind}\nTarget root: ${result.target.rootPath}${result.reconciled ? "\nReconciled verified moved target location in the shared registry." : ""}\n${visible.length === 0 ? "No activated skills." : visible.map((entry) => `- ${entry.name} (${entry.mode}): ${entry.state}\n  ${entry.description}\n  ${entry.detail}`).join("\n")}`,
+      `Root: ${result.target.rootPath}${result.reconciled ? "\nReconciled verified moved target location in the shared registry." : ""}\n${
+        visible.length === 0
+          ? "No activated skills."
+          : visible
+              .map((entry) =>
+                entry.mode === "unmanaged"
+                  ? `- ${entry.name} (${styleText("red", "unmanaged", { validateStream: false })})`
+                  : [
+                      `- ${entry.name} (${entry.mode}): ${entry.state}`,
+                      ...[entry.description, entry.detail]
+                        .filter((line) => line.length > 0)
+                        .map((line) => `  ${line}`),
+                    ].join("\n"),
+              )
+              .join("\n")
+      }`,
     );
   }),
 ).pipe(
