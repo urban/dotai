@@ -1,4 +1,4 @@
-import { skillOriginFromStage } from "../source/SkillSnapshot";
+import { skillProvenanceFromStage } from "../source/SkillSnapshot";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { CoreConfig } from "../../CoreConfig";
@@ -9,6 +9,7 @@ import { DescriptionSchema, SkillNameSchema } from "./RegistryState";
 import { RegistryError } from "./RegistryError";
 
 type SkillOrigin = import("./RegistryState").SkillOrigin;
+type SkillProvenance = import("../source/SkillSnapshot").SkillProvenance;
 type AgentSkillManifest = import("../source/AgentSkillManifest").AgentSkillManifest;
 type StagedSource = import("../source/Source").StagedSource;
 type PlatformError = import("effect/PlatformError").PlatformError;
@@ -18,9 +19,8 @@ type WorkspaceError = Effect.Error<ReturnType<SourceWorkspace["Service"]["stage"
 export interface SourceSkill {
   readonly name: string;
   readonly root: string;
-  readonly origin: SkillOrigin;
+  readonly origin: SkillProvenance;
   readonly manifest: AgentSkillManifest;
-  readonly commit: string | undefined;
 }
 
 export const validateIndependentManifest = Effect.fnUntraced(function* (
@@ -130,7 +130,6 @@ export class RegistrySource extends Context.Service<
             path: selectionRoot,
             reason: "Source must be a directory.",
           });
-        const commit = "commit" in staged ? staged.commit : undefined;
         const candidates = new Set<string>();
         if (yield* fs.exists(path.join(selectionRoot, "SKILL.md"))) candidates.add(selectionRoot);
         else {
@@ -203,12 +202,12 @@ export class RegistrySource extends Context.Service<
               path: selectionRoot,
               reason: `Ambiguous duplicate source name ${manifest.name}. Narrow SOURCE to the intended skill; rename cannot disambiguate discovery.`,
             });
-          const origin = yield* skillOriginFromStage(staged, root, manifest.name).pipe(
+          const origin = yield* skillProvenanceFromStage(staged, root, manifest.name).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
             Effect.mapError((error) => RegistryError.make({ path: root, reason: String(error) })),
           );
-          skills.push({ name: manifest.name, root, origin, manifest, commit });
+          skills.push({ name: manifest.name, root, origin, manifest });
         }
         return skills.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       });
@@ -230,7 +229,7 @@ export class RegistrySource extends Context.Service<
             });
           const manifest = yield* readManifest(root, origin.skillName);
           yield* toolbox.read(root);
-          return { name: origin.skillName, root, origin, manifest, commit: undefined };
+          return { name: origin.skillName, root, origin, manifest };
         }
         const staged = yield* workspace.stageNormalized({
           _tag: "GitSource",
@@ -263,7 +262,12 @@ export class RegistrySource extends Context.Service<
           });
         const manifest = yield* readManifest(root, origin.skillName);
         yield* toolbox.read(root);
-        return { name: origin.skillName, root, origin, manifest, commit: staged.commit };
+        return {
+          name: origin.skillName,
+          root,
+          origin: { ...origin, commit: staged.commit },
+          manifest,
+        };
       });
       const localToolbox = Effect.fnUntraced(function* (location: string, name: string) {
         if (location.trim().length === 0)
@@ -286,7 +290,6 @@ export class RegistrySource extends Context.Service<
           root,
           manifest,
           origin: { kind: "local", path: root, skillPath: ".", skillName: name },
-          commit: undefined,
         } satisfies SourceSkill;
       });
       return RegistrySource.of({ discover, readManifest, acquire, localToolbox });

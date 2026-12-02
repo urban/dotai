@@ -222,7 +222,7 @@ const makeRegistry = Effect.gen(function* () {
   const discover = (locator: string) =>
     Effect.scoped(source.discover(locator)).pipe(
       Effect.map((skills) =>
-        skills.map(({ name, manifest, origin, commit }) => ({ name, manifest, origin, commit })),
+        skills.map(({ name, manifest, origin }) => ({ name, manifest, origin })),
       ),
     );
 
@@ -384,7 +384,7 @@ const makeRegistry = Effect.gen(function* () {
             continue;
           }
           const registrationId = yield* crypto.randomUUIDv4;
-          const origin = originOf(entry.skill.origin);
+          const origin = entry.skill.origin;
           const digest = yield* toolbox.digest(entry.skill.root);
           if (origin.kind === "local") {
             prepared.push({
@@ -400,10 +400,6 @@ const makeRegistry = Effect.gen(function* () {
               existing: undefined,
             });
           } else {
-            if (entry.skill.commit === undefined)
-              return yield* RegistryError.make({
-                reason: "Managed Git source lacks a verified commit.",
-              });
             const parent = path.join(paths.root, ".skills-staging", registrationId);
             yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
             const staged = yield* toolbox.capture(entry.skill.root, parent);
@@ -414,7 +410,7 @@ const makeRegistry = Effect.gen(function* () {
               registration: RegistrationSchema.make({
                 ...origin,
                 registrationId,
-                commit: entry.skill.commit,
+                commit: origin.commit,
                 sourceDigest: staged.digest,
                 digest: delivered,
               }),

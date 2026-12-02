@@ -1,7 +1,10 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Path } from "effect";
+import { Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { expectTypeOf } from "vitest";
 import { SourceWorkspace } from "../src/internal/source/SourceWorkspace";
-import { skillOriginFromStage } from "../src/internal/source/SkillSnapshot";
+import { ProvenanceSchema, skillProvenanceFromStage } from "../src/internal/source/SkillSnapshot";
+type SkillProvenance = import("../src/internal/source/SkillSnapshot").SkillProvenance;
+type GitProvenance = Extract<SkillProvenance, { readonly kind: "git" }>;
 import {
   bunCoreLayer,
   createBareGitSkillSource,
@@ -10,6 +13,25 @@ import {
   writeSkillFixture,
 } from "./dotai-test-kit";
 layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
+  platformIt.effect("requires a verified commit for Git provenance", () =>
+    Effect.gen(function* () {
+      expectTypeOf<GitProvenance>().toExtend<{ readonly commit: string }>();
+      expectTypeOf<Omit<GitProvenance, "commit">>().not.toExtend<SkillProvenance>();
+      const origin = {
+        kind: "git",
+        url: "https://example.com/library.git",
+        requestedRef: { kind: "default" },
+        namespacePath: ".",
+        skillPath: "alpha",
+        skillName: "alpha",
+      };
+      const decode = Schema.decodeUnknownEffect(ProvenanceSchema);
+      expect((yield* decode(origin).pipe(Effect.flip))._tag).toBe("SchemaError");
+      expect((yield* decode({ ...origin, commit: "main" }).pipe(Effect.flip))._tag).toBe(
+        "SchemaError",
+      );
+    }),
+  );
   platformIt.effect("preserves selected Git namespace and rejects an escaping skill root", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -36,18 +58,19 @@ layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
                     URL: url,
                     subpath: "namespace",
                   });
-                  const origin = yield* skillOriginFromStage(
+                  const origin = yield* skillProvenanceFromStage(
                     staged,
                     path.join(staged.selectionPath, "skills", "alpha"),
                     "alpha",
                   );
                   expect(origin.kind).toBe("git");
                   if (origin.kind === "git") {
+                    expect(origin.commit).toMatch(/^[0-9a-f]{40}$/u);
                     expect(origin.namespacePath).toBe("namespace");
                     expect(origin.skillPath).toBe("skills/alpha");
                     expect(origin.requestedRef.kind).toBe("default");
                   }
-                  const outside = yield* skillOriginFromStage(
+                  const outside = yield* skillProvenanceFromStage(
                     staged,
                     yield* fs.realPath(fixture.projectRoot),
                     "alpha",

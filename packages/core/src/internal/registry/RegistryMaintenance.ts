@@ -315,7 +315,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
               previousIdentity: yield* evidence.inspect(owned.destination),
             });
           } else {
-            if (acquired.commit === undefined)
+            if (acquired.origin.kind !== "git")
               return yield* RegistryError.make({
                 reason: `${name} source has no verified commit.`,
               });
@@ -337,7 +337,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
               previous: registration,
               registration: RegistrationSchema.make({
                 ...registration,
-                commit: acquired.commit,
+                commit: acquired.origin.commit,
                 sourceDigest: captured.digest,
                 digest: delivered,
               }),

@@ -2,7 +2,7 @@ import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { Registry } from "../registry/Registry";
 import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
-import { skillOriginFromStage, SnapshotSchema, sameOrigin } from "../source/SkillSnapshot";
+import { skillProvenanceFromStage, SnapshotSchema, sameOrigin } from "../source/SkillSnapshot";
 import { SourceWorkspace } from "../source/SourceWorkspace";
 import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 import {
@@ -263,26 +263,15 @@ export class ProjectContextCatalog extends Context.Service<
                 path: root,
                 reason: "Skill name must match its source directory.",
               });
-            const origin = yield* skillOriginFromStage(staged, root, manifest.name).pipe(
+            const origin = yield* skillProvenanceFromStage(staged, root, manifest.name).pipe(
               Effect.provideService(FileSystem.FileSystem, fs),
               Effect.provideService(Path.Path, path),
             );
             const digest = yield* toolbox.digest(root);
-            const commit = "commit" in staged ? staged.commit : undefined;
-            if (origin.kind === "git" && commit === undefined)
-              return yield* ProjectContextCatalogInvalidError.make({
-                path: root,
-                reason: "Git source lacks verified commit provenance.",
-              });
             let snapshot: import("../source/SkillSnapshot").SkillSnapshot;
             if (origin.kind === "local") snapshot = SnapshotSchema.make({ ...origin, digest });
             else {
-              if (commit === undefined)
-                return yield* ProjectContextCatalogInvalidError.make({
-                  path: root,
-                  reason: "Git source lacks verified commit provenance.",
-                });
-              snapshot = SnapshotSchema.make({ ...origin, commit, sourceDigest: digest, digest });
+              snapshot = SnapshotSchema.make({ ...origin, sourceDigest: digest, digest });
             }
             const segments = path.relative(selectionRoot, root).split(path.sep);
             const skillIndex = segments.lastIndexOf("skills");
@@ -309,7 +298,7 @@ export class ProjectContextCatalog extends Context.Service<
                   if (
                     (yield* fs.realPath(root)) !== root ||
                     !sameOrigin(
-                      yield* skillOriginFromStage(staged, root, entry.name).pipe(
+                      yield* skillProvenanceFromStage(staged, root, entry.name).pipe(
                         Effect.provideService(FileSystem.FileSystem, fs),
                         Effect.provideService(Path.Path, path),
                       ),

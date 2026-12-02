@@ -42,11 +42,16 @@ export const GitOriginSchema = Schema.Struct({
 });
 export const OriginSchema = Schema.Union([LocalOriginSchema, GitOriginSchema]);
 export type SkillOrigin = typeof OriginSchema.Type;
+export const GitProvenanceSchema = Schema.Struct({
+  ...GitOriginSchema.fields,
+  commit: VerifiedCommitSchema,
+});
+export const ProvenanceSchema = Schema.Union([LocalOriginSchema, GitProvenanceSchema]);
+export type SkillProvenance = typeof ProvenanceSchema.Type;
 export const SnapshotSchema = Schema.Union([
   Schema.Struct({ ...LocalOriginSchema.fields, digest: ToolboxDigestSchema }),
   Schema.Struct({
-    ...GitOriginSchema.fields,
-    commit: VerifiedCommitSchema,
+    ...GitProvenanceSchema.fields,
     sourceDigest: ToolboxDigestSchema,
     digest: ToolboxDigestSchema,
   }),
@@ -79,7 +84,7 @@ export class SkillOriginInvalidError extends Schema.TaggedError<
   SkillOriginInvalidError,
   { readonly brand: unique symbol }
 >()("SkillOriginInvalidError", { path: Schema.String, reason: Schema.String }) {}
-export const skillOriginFromStage = Effect.fnUntraced(function* (
+export const skillProvenanceFromStage = Effect.fnUntraced(function* (
   staged: StagedSource,
   root: string,
   name: string,
@@ -96,15 +101,15 @@ export const skillOriginFromStage = Effect.fnUntraced(function* (
     });
   yield* Schema.decodeEffect(SourcePathSchema)(relative);
   yield* Schema.decodeEffect(SkillNameSchema)(name);
-  const normalized = staged.normalizedSource;
-  if (normalized._tag === "LocalSource")
+  if (!("commit" in staged))
     return yield* Schema.decodeEffect(LocalOriginSchema)({
       kind: "local",
       path: selectionRoot,
       skillPath: relative,
       skillName: name,
     });
-  const commit = "commit" in staged ? staged.commit : undefined;
+  const normalized = staged.normalizedSource;
+  const commit = staged.commit;
   const requestedRef =
     normalized.ref === undefined
       ? RequestedRefSchema.make({ kind: "default" })
@@ -119,8 +124,9 @@ export const skillOriginFromStage = Effect.fnUntraced(function* (
     parsed.hash = "";
     url = parsed.href;
   }
-  return yield* Schema.decodeEffect(GitOriginSchema)({
+  return yield* Schema.decodeEffect(GitProvenanceSchema)({
     kind: "git",
+    commit,
     url,
     requestedRef,
     namespacePath: path.relative(staged.namespacePath, staged.selectionPath) || ".",
