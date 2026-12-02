@@ -34,16 +34,8 @@ test-results/
 .DS_Store
 /.tmp
 /tmp
-/.specs
+/specs
 TODO.md
-
-# Ralph loop
-/.ralph-tm/HANDOFF.md
-/.ralph-tm/HANDOFF.md.tmp
-/.ralph-snapshot-*/
-
-# Sandbox state dir
-/.sandbox/
 
 # Repos for AI reference
 /.dotai/
