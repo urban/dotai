@@ -79,6 +79,30 @@ Use a separately configured layer/runtime for each invocation environment.
 that decorates repository updates. Decoration must preserve the effect's result,
 errors, interruption and requirements. `CoreLayer` uses no progress renderer.
 
+Use the complete feature layers when an adapter needs only part of core. They use
+exactly the same private implementations and shared dependency layer values as
+`CoreLayer`; merging them within one host graph preserves shared dependency
+identity. Separate runtimes own separate acquisitions and lifetimes.
+
+```ts
+import { RegistryLayer, SkillsLayer } from "@urban/dotai-core/CoreLayer";
+
+const registrationAndActivation = Layer.mergeAll(RegistryLayer, SkillsLayer).pipe(
+  Layer.provide(invocationConfig),
+  Layer.provide(platform),
+);
+```
+
+`RegistryLayer`, `SkillsLayer` and `ProjectContextLayer` require `CoreConfig` and
+the four `CorePlatform` capabilities. They do not construct repository services
+or require progress rendering. `ReposLayer` requires `CoreConfig`, `FileSystem`,
+`Path`, `ChildProcessSpawner` and `OperationProgress`; it does not require
+`Crypto`. Supply `OperationProgress.layerNoop` or your adapter's progress layer
+explicitly. For example, merge the first three feature layers with
+`ReposLayer.pipe(Layer.provide(customProgress))` to replace the default progress
+arrangement through the supported building blocks. The host still owns platform,
+configuration and runtime disposal.
+
 ## Public modules
 
 Root exports and the named subpaths expose the same supported contracts:
@@ -90,7 +114,7 @@ Root exports and the named subpaths expose the same supported contracts:
 | `@urban/dotai-core/ProjectContext` | scoped `prepare` and `status`; choices, previews, receipts, source/health status and tagged preflight/application/selection/inspection errors                                         |
 | `@urban/dotai-core/Repos`          | `init`, `add`, `list`, `update`, `link`, `unlink`, `delete`; structured repository results and tagged repository errors                                                               |
 | `@urban/dotai-core/CoreConfig`     | `CoreConfig`, `CoreDirectories`, `MissingHomeDirectoryError`, optional `OperationProgress`                                                                                            |
-| `@urban/dotai-core/CoreLayer`      | `CoreLayer`, `makeCoreLayer`, `CoreServices`, `CorePlatform`                                                                                                                          |
+| `@urban/dotai-core/CoreLayer`      | `CoreLayer`, `makeCoreLayer`, `RegistryLayer`, `SkillsLayer`, `ProjectContextLayer`, `ReposLayer`, `CoreServices`, `CorePlatform`                                                     |
 
 `catalog`, `listAllTargets`, registry `list`, repository `init`, repository `list`
 and repository `update` are Effect values;

@@ -1,7 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
 
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
 import { Registry } from "../src/internal/registry/Registry";
 import { RegistryStore } from "../src/internal/registry/RegistryStore";

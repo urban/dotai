@@ -21,7 +21,7 @@ import { SkillActivationMaintenance } from "../src/internal/skills/SkillActivati
 import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
 import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus";
 import { CoreConfig } from "../src/CoreConfig";
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import {
   bunCoreLayer,
   makeDotaiFixturePaths,

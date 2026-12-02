@@ -1,7 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
 import { TargetOwnership } from "../src/internal/activation-ownership/TargetOwnership";
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import { Registry } from "../src/internal/registry/Registry";
 import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
 import { RegistryStore } from "../src/internal/registry/RegistryStore";

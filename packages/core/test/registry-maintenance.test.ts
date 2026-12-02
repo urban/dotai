@@ -16,7 +16,7 @@ import { Registry } from "../src/internal/registry/Registry";
 import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
 import { RegistryStore } from "../src/internal/registry/RegistryStore";
 import { TargetManifestSchema } from "../src/internal/activation-ownership/TargetOwnership";
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
 import {
   bunCoreLayer,

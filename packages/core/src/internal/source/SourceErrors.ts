@@ -35,16 +35,3 @@ export class DiscoveryRootNotFoundError extends Schema.TaggedError<
     return `Skill discovery root not found: ${this.path}`;
   }
 }
-
-export class SkillManifestInvalidError extends Schema.TaggedError<
-  SkillManifestInvalidError,
-  { readonly brand: unique symbol }
->()("SkillManifestInvalidError", {
-  manifestPath: Schema.String,
-  reason: Schema.String,
-  source: Schema.optional(Schema.String),
-}) {
-  override get message(): string {
-    return `${this.manifestPath}: ${this.reason}`;
-  }
-}

@@ -4,16 +4,11 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { dual } from "effect/Function";
-import * as Schema from "effect/Schema";
-import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-
-type MainLayerOptions<Requirements = never> =
-  import("../src/internal/InternalLayer").MainLayerOptions<Requirements>;
 
 export type DotaiFixturePaths = Effect.Success<ReturnType<typeof makeDotaiFixturePaths>>;
 
@@ -35,15 +30,9 @@ export const makeDotaiFixturePaths = (prefix: string) =>
     );
 
     return {
-      alphaManifestPath: path.join(projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-      alphaVersionPath: path.join(projectRoot, ".agents", "skills", "alpha", "version.txt"),
-      betaManifestPath: path.join(projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-      betaVersionPath: path.join(projectRoot, ".agents", "skills", "beta", "version.txt"),
       fixtureRoot,
-      gammaVersionPath: path.join(projectRoot, ".agents", "skills", "gamma", "version.txt"),
       globalSkillsRoot,
       homeRoot,
-      installedSkillRoot: path.join(projectRoot, ".agents", "skills", "alpha"),
       localSkillsRoot,
       lockfilePath: path.join(projectRoot, "dotai-lock.json"),
       projectRoot,
@@ -55,43 +44,19 @@ export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(BunCrypto.layer, BunFileSystem.layer, BunPath.layer)),
 );
 
-const LockfileJson = Schema.Struct({
-  skills: Schema.Record(Schema.String, Schema.Unknown),
-  version: Schema.Literal(1),
-});
-
-export const decodeJson = (input: string) =>
-  Schema.decodeEffect(Schema.fromJsonString(LockfileJson))(input);
-
 type DotaiTestPaths = {
   readonly homeRoot: string;
   readonly projectRoot: string;
 };
 
-const makeDotaiTestLayerImpl = <WorkIndicatorRequirements = never>(
-  paths: DotaiTestPaths,
-  options?: MainLayerOptions<WorkIndicatorRequirements>,
-) =>
+export const makeDotaiTestLayer = (paths: DotaiTestPaths) =>
   makeMainLayer(
     RuntimeDirectories.layerForPaths({
       platform: process.platform,
       currentWorkingDirectory: paths.projectRoot,
       homeDirectory: paths.homeRoot,
     }),
-    options,
   ).pipe(Layer.provide(bunCoreLayer));
-
-export const makeDotaiTestLayer: {
-  <WorkIndicatorRequirements = never>(
-    options?: MainLayerOptions<WorkIndicatorRequirements>,
-  ): (
-    paths: DotaiTestPaths,
-  ) => ReturnType<typeof makeDotaiTestLayerImpl<WorkIndicatorRequirements>>;
-  <WorkIndicatorRequirements = never>(
-    paths: DotaiTestPaths,
-    options?: MainLayerOptions<WorkIndicatorRequirements>,
-  ): ReturnType<typeof makeDotaiTestLayerImpl<WorkIndicatorRequirements>>;
-} = dual((args) => Predicate.hasProperty(args[0], "homeRoot"), makeDotaiTestLayerImpl);
 
 type SkillFixtureOptions = {
   readonly dependencies?: ReadonlyArray<string>;
@@ -154,17 +119,6 @@ export const writeSkillFixture: {
     options: SkillFixtureOptions,
   ): ReturnType<typeof writeSkillFixtureImpl>;
 } = dual(3, writeSkillFixtureImpl);
-
-const writeInstalledSkillFixtureImpl = (skillsRoot: string, skillName: string) =>
-  writeSkillFixture(skillsRoot, skillName, {
-    description: `${skillName} description`,
-    name: skillName,
-  });
-
-export const writeInstalledSkillFixture: {
-  (skillName: string): (skillsRoot: string) => ReturnType<typeof writeInstalledSkillFixtureImpl>;
-  (skillsRoot: string, skillName: string): ReturnType<typeof writeInstalledSkillFixtureImpl>;
-} = dual(2, writeInstalledSkillFixtureImpl);
 
 type RunCommandOptions = {
   readonly arguments: ReadonlyArray<string>;

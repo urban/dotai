@@ -1,16 +1,30 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, ManagedRuntime } from "effect";
-import { CoreConfig } from "@urban/dotai-core/CoreConfig";
-import { CoreLayer } from "@urban/dotai-core/CoreLayer";
+import { Effect, FileSystem, Layer, ManagedRuntime, Ref } from "effect";
+import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as BunPath from "@effect/platform-bun/BunPath";
+import { CoreConfig, OperationProgress } from "@urban/dotai-core/CoreConfig";
+import {
+  CoreLayer,
+  RegistryLayer,
+  SkillsLayer,
+  ProjectContextLayer,
+  ReposLayer,
+} from "@urban/dotai-core/CoreLayer";
 import { Registry } from "@urban/dotai-core/Registry";
 import { Skills } from "@urban/dotai-core/Skills";
 import { ProjectContext } from "@urban/dotai-core/ProjectContext";
 import { Repos } from "@urban/dotai-core/Repos";
-import { bunCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit";
+import {
+  bunCoreLayer,
+  makeDotaiFixturePaths,
+  writeSkillFixture,
+  runCommand,
+} from "./dotai-test-kit";
 
 layer(bunCoreLayer)("public core services without CLI or terminal services", (it) => {
   it.effect(
-    "composes public services and keeps activation, context and registration independent",
+    "recomposes feature layers for registration, activation and context without repositories",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -25,7 +39,7 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
             name: "alpha",
             description: "Public alpha",
           });
-          const services = CoreLayer.pipe(
+          const services = Layer.mergeAll(RegistryLayer, SkillsLayer, ProjectContextLayer).pipe(
             Layer.provide(
               CoreConfig.layerForPaths({
                 currentWorkingDirectory: paths.projectRoot,
@@ -117,6 +131,76 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
             { signal },
           ),
         );
+      }),
+    ),
+  );
+});
+
+const repositoryPlatform = BunChildProcessSpawner.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+);
+
+layer(repositoryPlatform)("independent repository layer", (it) => {
+  it.effect("composes repository progress with host lifetime and no Crypto capability", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* makeDotaiFixturePaths("public-repos-composition-");
+        yield* Effect.addFinalizer(() =>
+          fs.remove(paths.fixtureRoot, { recursive: true }).pipe(Effect.orDie),
+        );
+        const observed = yield* Ref.make<ReadonlyArray<string>>([]);
+        const released = yield* Ref.make(false);
+        const progress = Layer.effect(
+          OperationProgress,
+          Effect.acquireRelease(
+            Effect.succeed(
+              OperationProgress.of({
+                aroundRepositoryUpdate: (effect, name) =>
+                  Ref.update(observed, (names) => [...names, name]).pipe(Effect.andThen(effect)),
+              }),
+            ),
+            () => Ref.set(released, true),
+          ),
+        );
+        const repositories = ReposLayer.pipe(
+          Layer.provide(progress),
+          Layer.provide(
+            CoreConfig.layerForPaths({
+              currentWorkingDirectory: paths.projectRoot,
+              homeDirectory: paths.homeRoot,
+              platform: process.platform,
+            }),
+          ),
+        );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const runtime = yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                ManagedRuntime.make(repositories.pipe(Layer.provideMerge(repositoryPlatform))),
+              ),
+              (runtime) => runtime.disposeEffect,
+            );
+            yield* Effect.promise((signal) =>
+              runtime.runPromise(
+                Effect.gen(function* () {
+                  const repos = yield* Repos;
+                  expect(yield* repos.init).toEqual({ created: true });
+                  const checkout = `${paths.homeRoot}/.dotai/repos/example`;
+                  yield* fs.makeDirectory(checkout);
+                  yield* runCommand({ executable: "git", arguments: ["init", checkout] });
+                  expect(yield* repos.list).toEqual(["example"]);
+                  // A repository without a remote remains a skipped update through decoration.
+                  expect(yield* repos.update).toEqual([{ name: "example", status: "Skip" }]);
+                  expect(yield* Ref.get(observed)).toEqual(["example"]);
+                  expect(yield* Ref.get(released)).toBe(false);
+                }),
+                { signal },
+              ),
+            );
+          }),
+        );
+        expect(yield* Ref.get(released)).toBe(true);
       }),
     ),
   );

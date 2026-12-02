@@ -2,7 +2,7 @@ import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, PlatformError } from "effect";
 import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
 import { decodeProjectContextRegistry } from "../src/internal/project-context/ProjectContextRegistry";
-import { makeMainLayer } from "../src/internal/InternalLayer";
+import { makeMainLayer } from "./internal-layer";
 import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
 import { Registry } from "../src/internal/registry/Registry";
 import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
