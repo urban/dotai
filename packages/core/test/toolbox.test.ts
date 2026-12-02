@@ -1,24 +1,21 @@
 import { describe, expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { digestToolbox, sameDigest, Toolbox } from "../src/internal/toolbox/Toolbox";
 import { CoreConfig } from "../src/CoreConfig";
 import { PathEvidence } from "../src/internal/filesystem/PathEvidence";
 import { bunCoreLayer } from "./dotai-test-kit";
 
-const toolboxLayer = Toolbox.layer.pipe(
+const toolboxDependencies = PathEvidence.layer.pipe(
   Layer.provide(
-    PathEvidence.layer.pipe(
-      Layer.provide(
-        CoreConfig.layerForPaths({
-          currentWorkingDirectory: "/",
-          homeDirectory: "/",
-          platform: process.platform,
-        }),
-      ),
-    ),
+    CoreConfig.layerForPaths({
+      currentWorkingDirectory: "/",
+      homeDirectory: "/",
+      platform: process.platform,
+    }),
   ),
   Layer.provideMerge(bunCoreLayer),
 );
+const toolboxLayer = Toolbox.layer.pipe(Layer.provideMerge(toolboxDependencies));
 
 describe("complete toolbox fingerprints and capture", () => {
   layer(toolboxLayer)("toolbox", (it) => {
@@ -83,6 +80,88 @@ describe("complete toolbox fingerprints and capture", () => {
           expect((yield* Effect.flip(toolbox.read(root)))._tag).toBe("ToolboxError");
           yield* fs.remove(directory, { recursive: true });
         }),
+    );
+
+    it.effect("removes a partial capture when a filesystem write fails", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: "dotai-capture-failure-" });
+          const root = path.join(directory, "source");
+          yield* fs.makeDirectory(root);
+          yield* fs.writeFileString(path.join(root, "resource"), "original");
+          const failing = FileSystem.FileSystem.of({
+            ...fs,
+            writeFile: (location, data, options) =>
+              fs.writeFile(path.join(location, "missing", "resource"), data, options),
+          });
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              ManagedRuntime.make(
+                Toolbox.layer.pipe(
+                  Layer.provide(Layer.succeed(FileSystem.FileSystem, failing)),
+                  Layer.provide(toolboxDependencies),
+                ),
+              ),
+            ),
+            (runtime) => runtime.disposeEffect,
+          );
+          const failure = yield* Fiber.join(
+            runtime.runFork(
+              Effect.gen(function* () {
+                const toolbox = yield* Toolbox;
+                return yield* Effect.flip(toolbox.capture(root, directory));
+              }),
+            ),
+          );
+          expect(failure._tag).toBe("PlatformError");
+          expect(yield* fs.readDirectory(directory)).toEqual(["source"]);
+          expect(yield* fs.readFileString(path.join(root, "resource"))).toBe("original");
+        }),
+      ),
+    );
+
+    it.effect("removes a partial capture when interrupted during a write", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const directory = yield* fs.makeTempDirectoryScoped({
+            prefix: "dotai-capture-interrupt-",
+          });
+          const root = path.join(directory, "source");
+          yield* fs.makeDirectory(root);
+          yield* fs.writeFileString(path.join(root, "resource"), "original");
+          const writing = yield* Deferred.make<void>();
+          const blocked = FileSystem.FileSystem.of({
+            ...fs,
+            writeFile: () =>
+              Deferred.succeed(writing, undefined).pipe(Effect.andThen(Effect.never)),
+          });
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              ManagedRuntime.make(
+                Toolbox.layer.pipe(
+                  Layer.provide(Layer.succeed(FileSystem.FileSystem, blocked)),
+                  Layer.provide(toolboxDependencies),
+                ),
+              ),
+            ),
+            (runtime) => runtime.disposeEffect,
+          );
+          const fiber = runtime.runFork(
+            Effect.gen(function* () {
+              const toolbox = yield* Toolbox;
+              return yield* toolbox.capture(root, directory);
+            }),
+          );
+          yield* Deferred.await(writing);
+          yield* Fiber.interrupt(fiber);
+          expect(yield* fs.readDirectory(directory)).toEqual(["source"]);
+          expect(yield* fs.readFileString(path.join(root, "resource"))).toBe("original");
+        }),
+      ),
     );
 
     it.effect("bounds stable capture at three observed source changes", () =>

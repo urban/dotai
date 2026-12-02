@@ -1,4 +1,15 @@
-import { Context, Crypto, Effect, Encoding, FileSystem, Layer, Path, Schema } from "effect";
+import {
+  Context,
+  Crypto,
+  Effect,
+  Encoding,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
 import { dual } from "effect/Function";
 import { Equal } from "effect";
 
@@ -249,38 +260,44 @@ export class Toolbox extends Context.Service<
           const identity = yield* pathIdentity(canonical);
           const before = yield* read(root);
           const beforeDigest = yield* fingerprint(before);
-          const staged = yield* fs.makeTempDirectory({
-            directory: stagingParent,
-            prefix: ".dotai-capture-",
-          });
-          for (const entry of before) {
-            const destination = path.join(staged, entry.path);
-            if (entry.kind === "directory")
-              yield* fs.makeDirectory(destination, { recursive: true });
-            else {
-              yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
-              if (entry.kind === "symlink") yield* fs.symlink(entry.target, destination);
-              else {
-                yield* fs.writeFile(destination, entry.content);
-                yield* fs.chmod(destination, entry.mode);
+          const captured = yield* Effect.acquireUseRelease(
+            fs.makeTempDirectory({ directory: stagingParent, prefix: ".dotai-capture-" }),
+            Effect.fnUntraced(function* (staged: string) {
+              for (const entry of before) {
+                const destination = path.join(staged, entry.path);
+                if (entry.kind === "directory")
+                  yield* fs.makeDirectory(destination, { recursive: true });
+                else {
+                  yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
+                  if (entry.kind === "symlink") yield* fs.symlink(entry.target, destination);
+                  else {
+                    yield* fs.writeFile(destination, entry.content);
+                    yield* fs.chmod(destination, entry.mode);
+                  }
+                }
               }
-            }
-          }
-          const stagedDigest = yield* digest(staged);
-          const afterDigest = yield* digest(root);
-          const afterReference = yield* pathIdentity(root);
-          const afterIdentity = yield* pathIdentity(canonical);
-          if (
-            (yield* fs.realPath(root)) === canonical &&
-            reference.dev === afterReference.dev &&
-            reference.ino === afterReference.ino &&
-            identity.dev === afterIdentity.dev &&
-            identity.ino === afterIdentity.ino &&
-            sameDigest(beforeDigest, stagedDigest) &&
-            sameDigest(beforeDigest, afterDigest)
-          )
-            return { path: staged, digest: stagedDigest };
-          yield* fs.remove(staged, { recursive: true });
+              const stagedDigest = yield* digest(staged);
+              const afterDigest = yield* digest(root);
+              const afterReference = yield* pathIdentity(root);
+              const afterIdentity = yield* pathIdentity(canonical);
+              if (
+                (yield* fs.realPath(root)) === canonical &&
+                reference.dev === afterReference.dev &&
+                reference.ino === afterReference.ino &&
+                identity.dev === afterIdentity.dev &&
+                identity.ino === afterIdentity.ino &&
+                sameDigest(beforeDigest, stagedDigest) &&
+                sameDigest(beforeDigest, afterDigest)
+              )
+                return Option.some({ path: staged, digest: stagedDigest });
+              return Option.none();
+            }),
+            (staged, exit) =>
+              Exit.isSuccess(exit) && Option.isSome(exit.value)
+                ? Effect.void
+                : fs.remove(staged, { recursive: true }),
+          );
+          if (Option.isSome(captured)) return captured.value;
         }
         return yield* invalid(
           root,
