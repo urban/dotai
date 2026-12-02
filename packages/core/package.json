@@ -1,7 +1,12 @@
 {
   "name": "@urban/dotai-core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Reusable Effect services for dotai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urban/dotai.git",
+    "directory": "packages/core"
+  },
   "files": [
     "src/**/*.ts"
   ],
@@ -15,6 +20,10 @@
     "./CoreConfig": "./src/CoreConfig.ts",
     "./CoreLayer": "./src/CoreLayer.ts",
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {
     "effect": "catalog:"

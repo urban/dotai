@@ -1,7 +1,12 @@
 {
   "name": "@urban/dotai",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "CLI for agent skill and project-context management",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urban/dotai.git",
+    "directory": "packages/cli"
+  },
   "bin": {
     "dotai": "./src/cli.ts"
   },
@@ -12,6 +17,10 @@
   "exports": {
     "./package.json": "./package.json",
     ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "check": "bun run format && bun run lint && bun run typecheck",

@@ -5,7 +5,7 @@
 This repository is a Bun workspace with two packages:
 
 - [`packages/core`](./packages/core) contains `@urban/dotai-core`, the reusable Effect services.
-- [`packages/cli`](./packages/cli) contains the published `@urban/dotai` package and `dotai` executable.
+- [`packages/cli`](./packages/cli) contains the `@urban/dotai` package and `dotai` executable.
 
 ## What it does
 
@@ -301,8 +301,8 @@ implementation is included.
 ## Package distribution and releases
 
 CLI and core ship TypeScript source for Bun/TypeScript-aware consumers. Bun 1.4
-or later runs the installed CLI. Both packages use one Changesets release train
-and a fixed version group; CLI depends on the exact matching core version.
+or later runs the installed CLI. Both packages start at 0.1.0 and share a fixed
+version group; CLI depends on the exact matching core version.
 `bun pm pack` resolves workspace/catalog dependencies in the release manifests.
 The CLI also pins `@effect/platform-node-shared` alongside `@effect/platform-bun`
 to keep the installed prerelease APIs compatible outside the workspace.
@@ -324,27 +324,61 @@ warms it); no package is published. Only the unpublished core version is
 substituted with its verified local tarball. The tests also verify Changesets
 receives those tarballs, using a local npm probe with Git tags disabled.
 
-When a release is authorized, use the existing Changesets workflow:
+The first release starts from the current implementation, with package changelogs
+and [0.1.0 release notes](./docs/releases/0.1.0.md). The accumulated development
+changesets have been cleared. A changeset is optional during ordinary development;
+add one when queuing a specific change for a future version. `bun run release:version`
+applies queued changesets to both packages before the next release.
+
+### GitHub and npm setup
+
+The GitHub Actions release workflow publishes both packages publicly to npm, then
+creates the matching GitHub release with the verified package archives attached.
+Before the first release:
+
+1. Confirm the publishing npm account can publish `@urban/dotai` and `@urban/dotai-core`.
+2. Add a granular npm token as the repository's `NPM_TOKEN` Actions secret. It must
+   permit publishing both packages, including their first publication, and support
+   unattended publishing under the account's 2FA policy. See
+   [npm access tokens](https://docs.npmjs.com/about-access-tokens) and
+   [GitHub's npm publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-nodejs-packages).
+3. Merge the release preparation into `main` and confirm CI passes. CI runs
+   `bun run check` for pull requests and pushes to `main` and `next`.
+
+To release the reviewed commit from a clean `main` checkout:
 
 ```sh
-bun run release:version
-bun install
-bun run release:publish
+git switch main
+git pull --ff-only origin main
+bun install --frozen-lockfile
+bun run check
+git tag -a v0.1.0 -m "dotai 0.1.0"
+git push origin v0.1.0
 ```
 
-Review and commit the version, changelog and lockfile changes before publication.
+Pushing the tag starts `.github/workflows/release.yml`. It rejects tags that do
+not match both package versions or lack `docs/releases/<version>.md`, runs all
+checks, packs the artifacts, publishes core before CLI, and creates the GitHub
+release. The workflow uses the repository's built-in GitHub token for the release;
+no separate GitHub token is required. It creates no per-package Git tags.
+
+For later releases, update both package versions, changelogs, release notes, and
+`bun.lock` together before tagging. You may use Changesets for that version step,
+or edit them directly. Review and commit the release files before pushing a tag.
+
 `release:pack` retains the verified Bun tarballs and a Changesets v1
 `publish-plan.json` in `dist/release/`. The plan publishes core before CLI and
-includes each archive's SHA-256 integrity. `release:publish` runs all checks,
-recreates those artifacts, and calls `changeset publish --from-pack-dir
-dist/release`. This matters because Changesets' default npm packaging does not
+includes each archive's SHA-256 integrity. `release:publish` publishes those
+already verified artifacts with `changeset publish --from-pack-dir dist/release
+--no-git-tag`; the workflow runs `check` and `release:pack` first. This matters
+because Changesets' default npm packaging does not
 resolve Bun catalog/workspace references. The artifact route publishes the exact
 Bun-packed manifests checked by the isolated smoke workflows.
 
 Distribution verification exercises the actual Changesets artifact handoff with
 a local npm process probe and Git tags disabled; it performs no registry writes.
-The real authorized publish command retains normal Changesets publication and
-tagging. Core and CLI remain on the same release train.
+The real publish command writes to npm. Release tags and GitHub releases are
+owned by the GitHub workflow. Core and CLI remain on the same release train.
 
 ## Development
 

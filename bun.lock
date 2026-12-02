@@ -25,7 +25,7 @@
     },
     "packages/cli": {
       "name": "@urban/dotai",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "dotai": "./src/cli.ts",
       },
@@ -39,7 +39,7 @@
     },
     "packages/core": {
       "name": "@urban/dotai-core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "effect": "catalog:",
       },

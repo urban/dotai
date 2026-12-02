@@ -31,7 +31,7 @@
     "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
     "check:distribution": "bun run scripts/check-distribution.ts",
     "release:version": "changeset version",
-    "release:publish": "bun run check && bun run release:pack && changeset publish --from-pack-dir dist/release",
+    "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
     "release:pack": "bun run scripts/check-distribution.ts --out-dir dist/release"
   },
   "devDependencies": {
