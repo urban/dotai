@@ -37,7 +37,6 @@ export class ProjectContextSelection extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, Terminal.QuitError>;
     readonly confirmSynchronization: (input: {
       readonly deletionCount: number;
-      readonly desiredSetIsEmpty: boolean;
     }) => Effect.Effect<boolean, Terminal.QuitError>;
   }
 >()("@urban/dotai/prompts/ProjectContextSelection") {
@@ -77,7 +76,6 @@ export class ProjectContextSelection extends Context.Service<
 
       const confirmSynchronization = (input: {
         readonly deletionCount: number;
-        readonly desiredSetIsEmpty: boolean;
       }): Effect.Effect<boolean, Terminal.QuitError> =>
         providePromptEnvironment(
           Prompt.confirm({
@@ -91,5 +89,5 @@ export class ProjectContextSelection extends Context.Service<
 
       return ProjectContextSelection.of({ chooseDesiredSkills, confirmSynchronization });
     }),
-  ).pipe(Layer.provide(SkillSelection.layer));
+  );
 }

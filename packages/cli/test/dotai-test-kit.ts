@@ -11,12 +11,10 @@ import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
-import { makeProgressLayer } from "../src/MainLayer";
+import { makeProgressLayer, SelectionLayer } from "../src/MainLayer";
 import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
-import { ProjectContextSelection } from "../src/prompts/ProjectContextSelection";
 import { CoreConfig } from "@urban/dotai-core/CoreConfig";
 import { InteractiveInput } from "../src/prompts/PromptEnvironment";
-import { SkillSelection } from "../src/prompts/SkillSelection";
 
 type MainLayerOptions<Requirements = never> = {
   readonly workIndicatorLayer?: Layer.Layer<
@@ -120,7 +118,7 @@ const makeDotaiCommandTestLayerImpl = <WorkIndicatorRequirements = never>(
 ) => {
   const dotaiLayer = makeDotaiTestLayer(paths, options);
 
-  return Layer.mergeAll(dotaiLayer, ProjectContextSelection.layer, SkillSelection.layer);
+  return Layer.mergeAll(dotaiLayer, SelectionLayer);
 };
 
 export const makeDotaiCommandTestLayer: {

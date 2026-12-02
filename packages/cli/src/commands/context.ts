@@ -1,10 +1,10 @@
-import { Console, Effect, Option, Runtime, Schema } from "effect";
+import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/unstable/cli";
 
 import { ProjectContextSelection } from "../prompts/ProjectContextSelection";
 import { ProjectContext } from "@urban/dotai-core/ProjectContext";
 import { ProjectContextPreflightError } from "@urban/dotai-core/ProjectContext";
-import { CliInputError } from "./CliErrors";
+import { CliInputError, CliReportedError } from "./CliErrors";
 import { InteractiveInput } from "../prompts/PromptEnvironment";
 import {
   renderProjectContextCancelled,
@@ -16,14 +16,6 @@ import {
   renderProjectContextStatus,
   renderProjectContextStatusError,
 } from "../output/ProjectContextOutput";
-
-class ProjectContextCliReportedError extends Schema.TaggedError<
-  ProjectContextCliReportedError,
-  { readonly brand: unique symbol }
->()("ProjectContextCliReportedError", {}) {
-  override readonly [Runtime.errorExitCode] = 1;
-  override readonly [Runtime.errorReported] = false;
-}
 
 type PreparedProjectContextSync = import("@urban/dotai-core/ProjectContext").PreparedContext;
 type Scope = import("effect/Scope").Scope;
@@ -56,7 +48,6 @@ const runContextWorkflow = (
       if (preview.noOp) return yield* Console.log(renderProjectContextNoop(prepared.target));
       const confirmed = yield* selection.confirmSynchronization({
         deletionCount: preview.changes.removed.length,
-        desiredSetIsEmpty: names.length === 0,
       });
       if (!confirmed) return yield* Console.log(renderProjectContextDeclined(prepared.target));
       return yield* Console.log(renderProjectContextReceipt(yield* prepared.apply(names)));
@@ -66,7 +57,7 @@ const runContextWorkflow = (
     Effect.catch((error) =>
       Effect.gen(function* () {
         yield* error.pipe(renderProjectContextError, Console.error);
-        return yield* ProjectContextCliReportedError.make();
+        return yield* CliReportedError.make({ exitCode: 1 });
       }),
     ),
   );
@@ -165,7 +156,7 @@ const statusCommand = Command.make(
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* error.pipe(renderProjectContextStatusError, Console.error);
-          return yield* ProjectContextCliReportedError.make();
+          return yield* CliReportedError.make({ exitCode: 1 });
         }),
       ),
     );

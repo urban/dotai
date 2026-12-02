@@ -3,6 +3,12 @@ import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
 import { OperationProgress } from "@urban/dotai-core/CoreConfig";
 import { WorkIndicator } from "./runtime/WorkIndicator";
 import { runtimeConfigLayer } from "./runtime/RuntimeDirectories";
+import { ProjectContextSelection } from "./prompts/ProjectContextSelection";
+import { SkillSelection } from "./prompts/SkillSelection";
+
+export const SelectionLayer = ProjectContextSelection.layer.pipe(
+  Layer.provideMerge(SkillSelection.layer),
+);
 
 /** Render activity labels only in the terminal adapter. */
 export const makeProgressLayer = <R = never>(indicator: Layer.Layer<WorkIndicator, never, R>) =>

@@ -6,12 +6,10 @@ import { Effect, Layer, ManagedRuntime, Stdio } from "effect";
 
 import "./EffectCliParamRcCompatibility";
 
-import { MainLayer } from "./MainLayer";
-import { ProjectContextSelection } from "./prompts/ProjectContextSelection";
-import { SkillSelection } from "./prompts/SkillSelection";
+import { MainLayer, SelectionLayer } from "./MainLayer";
 import { runDotaiCli } from "./commands/root";
 
-const appLayer = Layer.mergeAll(MainLayer, ProjectContextSelection.layer, SkillSelection.layer);
+const appLayer = Layer.mergeAll(MainLayer, SelectionLayer);
 
 const main = Stdio.Stdio.use(({ args }) => Effect.flatMap(args, runDotaiCli)).pipe(Effect.scoped);
 

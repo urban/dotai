@@ -5,6 +5,7 @@ import { runDotaiCli } from "../src/commands/root";
 import { Registry } from "@urban/dotai-core/Registry";
 import { Skills } from "@urban/dotai-core/Skills";
 import { SkillSelection } from "../src/prompts/SkillSelection";
+import { ProjectContextSelection } from "../src/prompts/ProjectContextSelection";
 import {
   bunCliTestLayer,
   bunCoreLayer,
@@ -37,6 +38,71 @@ const runSelection = (
     return output.join("");
   });
 layer(bunCoreLayer)("registry and activation selection", (platformIt) => {
+  platformIt.effect(
+    "recomposes context selection with a customized skill picker and real confirmation",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fixture = yield* makeDotaiFixturePaths("cli-context-picker-composition-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* Effect.addFinalizer(() =>
+            fs
+              .remove(fixture.fixtureRoot, { recursive: true })
+              .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+          );
+          yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
+            name: "alpha",
+            description: "Alpha context description",
+          });
+          const customizedPicker = Layer.effect(
+            SkillSelection,
+            Effect.map(SkillSelection, (selection) =>
+              SkillSelection.of({
+                choose: (input) =>
+                  selection.choose({ ...input, message: `Project review: ${input.message}` }),
+              }),
+            ),
+          ).pipe(Layer.provide(SkillSelection.layer));
+          const output: Array<string> = [];
+          const runtime = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              ManagedRuntime.make(
+                Layer.mergeAll(makeDotaiTestLayer(fixture), ProjectContextSelection.layer).pipe(
+                  Layer.provideMerge(customizedPicker),
+                  Layer.provideMerge(
+                    Layer.mergeAll(
+                      bunCliTestLayer,
+                      makePromptTerminalLayer(
+                        [
+                          promptInput.down(),
+                          promptInput.down(),
+                          promptInput.space(),
+                          promptInput.enter(),
+                          promptInput.enter(),
+                        ],
+                        output,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            (runtime) => runtime.disposeEffect,
+          );
+          yield* Effect.promise(() =>
+            runtime.runPromise(runDotaiCli(["context", "add", "--source", fixture.sourceRoot])),
+          );
+          const rendered = stripVTControlCharacters(output.join(""));
+          expect(rendered).toContain("Project review: Select project skills to add");
+          expect(rendered).toContain("Alpha context description");
+          expect(rendered).toContain("Apply these selected project context changes?");
+          expect(yield* fs.exists(path.join(fixture.projectRoot, ".agents", "context"))).toBe(
+            false,
+          );
+        }),
+      ),
+  );
   platformIt.effect(
     "shows registration conflicts before submission and excludes them from bulk selection",
     () =>
