@@ -1,5 +1,5 @@
 import { Console, Effect, Option } from "effect";
-import { Argument, Command, Flag } from "effect/unstable/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
 import { ProjectContextSelection } from "../prompts/ProjectContextSelection";
 import { ProjectContext } from "@urban/dotai-core/ProjectContext";
@@ -66,19 +66,19 @@ const membershipCommand = (mode: "add" | "sync") =>
   Command.make(
     mode,
     {
-      source: Flag.string("source").pipe(
+      source: Flag.String("source").pipe(
         Flag.optional,
         Flag.withDescription(
           "Explicit local/Git catalog; exactly one of --source and --registry is required",
         ),
       ),
-      registry: Flag.boolean("registry").pipe(
+      registry: Flag.Boolean("registry").pipe(
         Flag.withDefault(false),
         Flag.withDescription(
           "Use current registered content without fetching originals; conflicts with --source",
         ),
       ),
-      target: Argument.string("target").pipe(
+      target: Argument.String("target").pipe(
         Argument.optional,
         Argument.withDescription(
           "Existing project directory; defaults to the invocation directory",
@@ -117,7 +117,7 @@ const membershipCommand = (mode: "add" | "sync") =>
 const removeCommand = Command.make(
   "remove",
   {
-    target: Argument.string("target").pipe(
+    target: Argument.String("target").pipe(
       Argument.optional,
       Argument.withDescription("Existing project directory; defaults to the invocation directory"),
     ),
@@ -141,7 +141,7 @@ const removeCommand = Command.make(
 const statusCommand = Command.make(
   "status",
   {
-    target: Argument.string("target").pipe(
+    target: Argument.String("target").pipe(
       Argument.optional,
       Argument.withDescription("Existing project directory; defaults to the invocation directory"),
     ),

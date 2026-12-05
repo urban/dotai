@@ -1,5 +1,6 @@
+import { SecureRandom } from "effect/crypto";
 import * as Records from "effect/Record";
-import { Context, Crypto, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence";
 import { SafeWrites } from "../filesystem/SafeWrites";
 import { TargetOwnership } from "../activation-ownership/TargetOwnership";
@@ -35,7 +36,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
   const toolbox = yield* Toolbox;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const secureRandom = yield* SecureRandom.SecureRandom;
   const evidence = yield* PathEvidence;
   const writes = yield* SafeWrites;
   const targets = yield* TargetOwnership;
@@ -319,7 +320,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
               return yield* RegistryError.make({
                 reason: `${name} source has no verified commit.`,
               });
-            const parent = path.join(paths.root, ".skills-staging", yield* crypto.randomUUIDv4);
+            const parent = path.join(paths.root, ".skills-staging", yield* secureRandom.uuidV4());
             yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
             stagingParents.set(parent, yield* evidence.inspect(parent));
             const captured = yield* toolbox.capture(acquired.root, parent);

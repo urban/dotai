@@ -1,6 +1,6 @@
+import { SecureRandom } from "effect/crypto";
 import { describe, expect, layer } from "@effect/vitest";
 import {
-  Crypto,
   Effect,
   FileSystem,
   Layer,
@@ -10,8 +10,8 @@ import {
   PlatformError,
   Schema,
 } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { Registry } from "../src/internal/registry/Registry";
 import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
 import { RegistryStore } from "../src/internal/registry/RegistryStore";
@@ -454,7 +454,7 @@ describe("registry maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("registry-links-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const crypto = yield* Crypto.Crypto;
+          const secureRandom = yield* SecureRandom.SecureRandom;
           yield* writeSkillFixture(paths.sourceRoot, "alpha", {
             name: "alpha",
             description: "alpha",
@@ -474,7 +474,7 @@ describe("registry maintenance", () => {
                 if (Option.isNone(initial)) return expect.fail("Missing state");
                 const registration = initial.value.entries["alpha"];
                 if (registration === undefined) return expect.fail("Missing registration");
-                const targetId = yield* crypto.randomUUIDv4;
+                const targetId = yield* secureRandom.uuidV4();
                 const canonicalTarget = yield* fs.realPath(paths.projectRoot);
                 const reference = yield* registry.reference("alpha");
                 const manifest = TargetManifestSchema.make({
@@ -534,7 +534,7 @@ describe("registry maintenance", () => {
                 const state = yield* store.read;
                 const view = yield* registry.inspect("alpha");
                 if (Option.isNone(state)) return expect.fail("Missing state");
-                const copyTargetId = yield* crypto.randomUUIDv4;
+                const copyTargetId = yield* secureRandom.uuidV4();
                 yield* store.withWriter(Option.some(state.value.generation), (current) =>
                   store.save({
                     ...current,

@@ -8,8 +8,8 @@ import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Stdio, Terminal 
 import { dual } from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeProgressLayer, SelectionLayer } from "../src/MainLayer";
 import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
@@ -61,7 +61,14 @@ export const makeDotaiFixturePaths = (prefix: string) =>
   });
 
 export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BunCrypto.layer, BunFileSystem.layer, BunPath.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      BunCrypto.layerDigest,
+      BunCrypto.layerSecureRandom,
+      BunFileSystem.layer,
+      BunPath.layer,
+    ),
+  ),
 );
 
 export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunTerminal.layer);
@@ -172,6 +179,12 @@ const makePromptTerminalLayerImpl = (
 
         return Terminal.make({
           columns: Effect.succeed(80),
+          size: Effect.acquireRelease(
+            Queue.sliding<Terminal.Size, Cause.Done>(1).pipe(
+              Effect.tap((queue) => Queue.offer(queue, { columns: 80, rows: 24 })),
+            ),
+            Queue.end,
+          ),
           display: (text) =>
             Effect.sync(() => {
               output.push(text);

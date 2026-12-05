@@ -1,5 +1,6 @@
+import { SecureRandom } from "effect/crypto";
 import * as Records from "effect/Record";
-import { Context, Crypto, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import {
   TargetManifestSchema,
   TargetOwnership,
@@ -48,7 +49,7 @@ const makeSkillActivations = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const evidence = yield* PathEvidence;
-  const crypto = yield* Crypto.Crypto;
+  const secureRandom = yield* SecureRandom.SecureRandom;
   const toolbox = yield* Toolbox;
   const writes = yield* SafeWrites;
 
@@ -383,7 +384,7 @@ const makeSkillActivations = Effect.gen(function* () {
             const directory = path.join(
               target.rootPath,
               ".agents",
-              `.dotai-stage-${yield* crypto.randomUUIDv4}`,
+              `.dotai-stage-${yield* secureRandom.uuidV4()}`,
             );
             yield* fs.makeDirectory(path.dirname(directory), { recursive: true });
             yield* fs.makeDirectory(directory, { mode: 0o700 });
@@ -470,7 +471,7 @@ const makeSkillActivations = Effect.gen(function* () {
               ? initialManifest.value
               : TargetManifestSchema.make({
                   version: 2,
-                  targetId: yield* crypto.randomUUIDv4,
+                  targetId: yield* secureRandom.uuidV4(),
                   skills: {},
                 });
             let changed = false;

@@ -2,7 +2,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Terminal from "effect/Terminal";
 import { Context, Effect } from "effect";
-import { Prompt } from "effect/unstable/cli";
+import { Prompt } from "effect/cli";
 
 export class InteractiveInput extends Context.Reference<boolean>(
   "@urban/dotai/cli/InteractiveInput",

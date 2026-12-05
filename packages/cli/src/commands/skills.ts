@@ -1,6 +1,6 @@
 import { SkillSelection } from "../prompts/SkillSelection";
 import { Console, Effect, Option } from "effect";
-import { Argument, Command, Flag } from "effect/unstable/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { Registry } from "@urban/dotai-core/Registry";
 import { CliInputError } from "./CliErrors";
 import { Skills } from "@urban/dotai-core/Skills";
@@ -17,7 +17,7 @@ export const skillsRootCommand = Command.make("skills").pipe(
     "Activate registered names in independent targets. Links are machine-specific and require their sources; copies advance only with explicit refresh. Agents may need to reload instructions. Keep ordinary activations and dotai-lock.json untracked in worktrees, and detach before deleting a target.",
   ),
   Command.withSharedFlags({
-    global: Flag.boolean("global").pipe(
+    global: Flag.Boolean("global").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         "Use ~/.agents/skills/ with the same user registry; conflicts with --target",
@@ -27,7 +27,7 @@ export const skillsRootCommand = Command.make("skills").pipe(
 );
 
 const targetOptions = {
-  target: Flag.string("target").pipe(
+  target: Flag.String("target").pipe(
     Flag.optional,
     Flag.withDescription(
       "Existing target directory; defaults to invocation directory without searching upward. Conflicts with --global",
@@ -38,7 +38,7 @@ const listCommand = Command.make(
   "list",
   {
     ...targetOptions,
-    all: Flag.boolean("all").pipe(
+    all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Include internal activations"),
     ),
@@ -79,29 +79,29 @@ const addCommand = Command.make(
   "add",
   {
     ...targetOptions,
-    names: Argument.string("name").pipe(
+    names: Argument.String("name").pipe(
       Argument.variadic(),
       Argument.withDescription(
         "Exact registered names, including internal names; never source locators. Omit for an unchecked picker",
       ),
     ),
-    all: Flag.boolean("all").pipe(
+    all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         "Select eligible visible registrations; excludes internal skills and conflicts with names",
       ),
     ),
-    copy: Flag.boolean("copy").pipe(
+    copy: Flag.Boolean("copy").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Take independent complete snapshots; conflicts with --link"),
     ),
-    link: Flag.boolean("link").pipe(
+    link: Flag.Boolean("link").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         "Use stable registry links (default); shared edits reach linked projects. Conflicts with --copy",
       ),
     ),
-    nonInteractive: Flag.boolean("non-interactive").pipe(
+    nonInteractive: Flag.Boolean("non-interactive").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
     ),
@@ -208,7 +208,7 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
       ...targetOptions,
       ...(action === "remove"
         ? {
-            allTargets: Flag.boolean("all-targets").pipe(
+            allTargets: Flag.Boolean("all-targets").pipe(
               Flag.withDefault(false),
               Flag.withDescription(
                 "Remove selected names from every recorded project and global target; conflicts with --target and --global",
@@ -216,19 +216,19 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
             ),
           }
         : {}),
-      names: Argument.string("name").pipe(
+      names: Argument.String("name").pipe(
         Argument.variadic(),
         Argument.withDescription(
           "Exact owned target names, including internal names; omit for an unchecked picker",
         ),
       ),
-      all: Flag.boolean("all").pipe(
+      all: Flag.Boolean("all").pipe(
         Flag.withDefault(false),
         Flag.withDescription(
           "Select eligible visible target entries; excludes internal skills and conflicts with names",
         ),
       ),
-      nonInteractive: Flag.boolean("non-interactive").pipe(
+      nonInteractive: Flag.Boolean("non-interactive").pipe(
         Flag.withDefault(false),
         Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
       ),

@@ -1,17 +1,7 @@
+import { SecureRandom } from "effect/crypto";
 import * as Records from "effect/Record";
 import { PathEvidence } from "../filesystem/PathEvidence";
-import {
-  Clock,
-  Context,
-  Crypto,
-  Effect,
-  Equal,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Schema,
-} from "effect";
+import { Clock, Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { CoreConfig } from "../../CoreConfig";
 import { SafeWrites } from "../filesystem/SafeWrites";
 
@@ -124,7 +114,7 @@ export class RegistryStore extends Context.Service<
             ),
           );
       const path = yield* Path.Path;
-      const crypto = yield* Crypto.Crypto;
+      const secureRandom = yield* SecureRandom.SecureRandom;
       const runtime = yield* CoreConfig;
       const writes = yield* SafeWrites;
       const locations = runtime.getDirectories.pipe(
@@ -192,7 +182,7 @@ export class RegistryStore extends Context.Service<
         const paths = yield* locations;
         const next = CentralStateSchema.make({
           ...state,
-          generation: yield* crypto.randomUUIDv4,
+          generation: yield* secureRandom.uuidV4(),
           entries: Object.fromEntries(
             Object.entries(state.entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
           ),
@@ -235,7 +225,7 @@ export class RegistryStore extends Context.Service<
           Effect.gen(function* () {
             const paths = yield* locations;
             yield* fs.makeDirectory(paths.root, { recursive: true, mode: 0o700 });
-            const token = yield* crypto.randomUUIDv4;
+            const token = yield* secureRandom.uuidV4();
             const ownerPath = path.join(paths.lock, "owner");
             const started = yield* Clock.currentTimeMillis;
             while (true) {
@@ -320,8 +310,8 @@ export class RegistryStore extends Context.Service<
               });
             const current = CentralStateSchema.make({
               version: 2,
-              registryId: yield* crypto.randomUUIDv4,
-              generation: yield* crypto.randomUUIDv4,
+              registryId: yield* secureRandom.uuidV4(),
+              generation: yield* secureRandom.uuidV4(),
               entries: {},
               targets: {},
             });

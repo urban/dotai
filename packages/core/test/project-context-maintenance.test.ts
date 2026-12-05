@@ -1,7 +1,7 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { makeMainLayer } from "./internal-layer";
 import { ProjectContextState } from "../src/internal/project-context/ProjectContextState";
 import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus";

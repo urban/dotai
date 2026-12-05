@@ -1,16 +1,16 @@
 import { Effect } from "effect";
-import { Prompt } from "effect/unstable/cli";
+import { Prompt } from "effect/cli";
 import { stripVTControlCharacters, styleText } from "node:util";
 import wrapAnsi from "wrap-ansi";
 
-type Choice = import("effect/unstable/cli/Prompt").SelectChoice<string>;
-type Theme = import("effect/unstable/cli/Prompt").Theme;
+type Choice = import("effect/cli/Prompt").SelectChoice<string>;
+type Theme = import("effect/cli/Prompt").Theme;
 type UserInput = import("effect/Terminal").UserInput;
 interface SelectionState {
   readonly cursor: number;
   readonly selected: ReadonlySet<number>;
 }
-type Action = import("effect/unstable/cli/Prompt").Action<SelectionState, ReadonlyArray<string>>;
+type Action = import("effect/cli/Prompt").Action<SelectionState, ReadonlyArray<string>>;
 
 /** Disabled choices remain focusable so their explanations can be read. */
 export const inspectableMultiSelect = (input: {
@@ -117,7 +117,7 @@ export const inspectableMultiSelect = (input: {
         return { _tag: "Beep" };
     }
   };
-  return Prompt.custom<SelectionState, ReadonlyArray<string>>(
+  return Prompt.Custom<SelectionState, ReadonlyArray<string>>(
     {
       cursor: 0,
       selected: new Set(eligible.filter((index) => choices[index]?.selected === true)),

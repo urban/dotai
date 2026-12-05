@@ -6,7 +6,7 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { Effect, FileSystem, ManagedRuntime, Path, Runtime, Schema, Stdio, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { findSourceViolations } from "./static-analysis-source-core";
 
 class SourceCheckFailed extends Schema.TaggedError<

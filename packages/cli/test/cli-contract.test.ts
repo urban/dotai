@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { bunCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit";
 
 type Fixture = import("./dotai-test-kit").DotaiFixturePaths;

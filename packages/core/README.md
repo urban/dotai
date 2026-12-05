@@ -11,16 +11,16 @@ terminal output, start a runtime, or select exit codes.
 The package ships TypeScript source, following this repository's existing Bun
 package convention. Use Bun 1.4 or later, or a TypeScript-aware build/runtime that
 can consume these exports. Core has no Bun dependency. It requires Effect
-`4.0.0-rc.112`; use the same Effect installation in the calling adapter.
+`4.2.0`; use the same Effect installation in the calling adapter.
 
 A Bun adapter can install the matching platform packages:
 
 ```sh
-bun add @urban/dotai-core effect@4.0.0-rc.112 @effect/platform-bun@4.0.0-rc.112 @effect/platform-node-shared@4.0.0-rc.112
+bun add @urban/dotai-core effect@4.2.0 @effect/platform-bun@4.2.0 @effect/platform-node-shared@4.2.0
 ```
 
-Pin both platform packages at this prerelease. The Bun platform package's upstream
-range permits later `platform-node-shared` versions whose APIs differ. The CLI
+Pin both platform packages to the same Effect version. Effect's platform APIs are
+marked unstable and may change in minor releases. The CLI
 ships an explicit matching dependency; another adapter must make the equivalent
 platform choice itself. Core does not choose that adapter's platform.
 
@@ -33,11 +33,12 @@ repository README apply equally to service calls.
 
 The adapter supplies absolute invocation/home directories and the host platform;
 `CoreConfig` never reads them from the process. Both directories must already
-exist. This example uses the aggregate Bun platform layer; the actual required
-capabilities are `FileSystem`, `Path`, `Crypto` and `ChildProcessSpawner`.
+exist. This example supplies Bun platform and crypto layers; the actual required
+capabilities are `FileSystem`, `Path`, `Digest`, `SecureRandom` and `ChildProcessSpawner`.
 
 ```ts
 import * as BunServices from "@effect/platform-bun/BunServices";
+import * as BunCrypto from "@effect/platform-bun/BunCrypto";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { CoreConfig, CoreLayer, Registry, Skills } from "@urban/dotai-core";
 
@@ -49,7 +50,9 @@ const services = CoreLayer.pipe(
       platform: "darwin",
     }),
   ),
-  Layer.provide(BunServices.layer),
+  Layer.provide(
+    Layer.mergeAll(BunServices.layer, BunCrypto.layerDigest, BunCrypto.layerSecureRandom),
+  ),
 );
 
 const program = Effect.gen(function* () {
@@ -69,10 +72,10 @@ try {
 }
 ```
 
-For a smaller platform without terminal or stdio services, merge `BunCrypto.layer`,
-`BunFileSystem.layer` and `BunPath.layer`, then provide them to
+For a smaller platform without terminal or stdio services, merge `BunCrypto.layerDigest`,
+`BunCrypto.layerSecureRandom`, `BunFileSystem.layer` and `BunPath.layer`, then provide them to
 `BunChildProcessSpawner.layer` with `Layer.provideMerge`. The isolated consumer
-verification uses exactly these four capabilities.
+verification uses these capabilities without terminal or stdio services.
 
 Use a separately configured layer/runtime for each invocation environment.
 `makeCoreLayer({ progressLayer })` optionally accepts an `OperationProgress` layer
@@ -94,10 +97,10 @@ const registrationAndActivation = Layer.mergeAll(RegistryLayer, SkillsLayer).pip
 ```
 
 `RegistryLayer`, `SkillsLayer` and `ProjectContextLayer` require `CoreConfig` and
-the four `CorePlatform` capabilities. They do not construct repository services
+the five `CorePlatform` capabilities. They do not construct repository services
 or require progress rendering. `ReposLayer` requires `CoreConfig`, `FileSystem`,
 `Path`, `ChildProcessSpawner` and `OperationProgress`; it does not require
-`Crypto`. Supply `OperationProgress.layerNoop` or your adapter's progress layer
+`Digest` or `SecureRandom`. Supply `OperationProgress.layerNoop` or your adapter's progress layer
 explicitly. For example, merge the first three feature layers with
 `ReposLayer.pipe(Layer.provide(customProgress))` to replace the default progress
 arrangement through the supported building blocks. The host still owns platform,

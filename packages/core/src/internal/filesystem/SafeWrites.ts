@@ -1,6 +1,7 @@
-import { Context, Crypto, Effect, FileSystem, Layer, Path, Schema } from "effect";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import { SecureRandom } from "effect/crypto";
+import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { PathEvidence } from "./PathEvidence";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
@@ -44,13 +45,13 @@ export class SafeWrites extends Context.Service<
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const crypto = yield* Crypto.Crypto;
+      const secureRandom = yield* SecureRandom.SecureRandom;
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
       const evidence = yield* PathEvidence;
       const replaceFile = Effect.fnUntraced(function* (destination: string, content: string) {
         const temporary = path.join(
           path.dirname(destination),
-          `.dotai-write-${yield* crypto.randomUUIDv4}`,
+          `.dotai-write-${yield* secureRandom.uuidV4()}`,
         );
         yield* fs.writeFileString(temporary, content, { flag: "wx", mode: 0o600 }).pipe(
           Effect.andThen(fs.rename(temporary, destination)),
@@ -62,7 +63,7 @@ export class SafeWrites extends Context.Service<
       const publishLink = Effect.fnUntraced(function* (destination: string, target: string) {
         const temporary = path.join(
           path.dirname(destination),
-          `.dotai-link-${yield* crypto.randomUUIDv4}`,
+          `.dotai-link-${yield* secureRandom.uuidV4()}`,
         );
         yield* fs.symlink(target, temporary).pipe(
           Effect.andThen(fs.rename(temporary, destination)),
@@ -74,7 +75,7 @@ export class SafeWrites extends Context.Service<
       const retain = Effect.fnUntraced(function* (destination: string) {
         const retained = path.join(
           path.dirname(destination),
-          `.dotai-retained-${yield* crypto.randomUUIDv4}`,
+          `.dotai-retained-${yield* secureRandom.uuidV4()}`,
         );
         yield* fs
           .rename(destination, retained)

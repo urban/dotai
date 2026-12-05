@@ -1,15 +1,6 @@
-import {
-  Context,
-  Crypto,
-  Effect,
-  Encoding,
-  Exit,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Schema,
-} from "effect";
+import { Hex } from "effect/encoding";
+import { Digest } from "effect/crypto";
+import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { dual } from "effect/Function";
 import { Equal } from "effect";
 
@@ -118,10 +109,10 @@ export const digestToolbox = Effect.fnUntraced(function* (entries: ReadonlyArray
       chunks.push(encoder.encode(`${yield* encodeHeader([entry.path, "directory"])}\n`));
     }
   }
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   return ToolboxDigestSchema.make({
     format: "dotai-toolbox-v1",
-    sha256: Encoding.encodeHex(yield* crypto.digest("SHA-256", concatenate(chunks))),
+    sha256: Hex.encode(yield* digest.digest(Digest.sha256, concatenate(chunks))),
   });
 });
 
@@ -151,7 +142,7 @@ export class Toolbox extends Context.Service<
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const crypto = yield* Crypto.Crypto;
+      const digestService = yield* Digest.Digest;
       const evidence = yield* PathEvidence;
       const pathIdentity = (location: string) =>
         evidence
@@ -162,7 +153,7 @@ export class Toolbox extends Context.Service<
             ),
           );
       const fingerprint = (entries: ReadonlyArray<ToolboxEntry>) =>
-        digestToolbox(entries).pipe(Effect.provideService(Crypto.Crypto, crypto));
+        digestToolbox(entries).pipe(Effect.provideService(Digest.Digest, digestService));
       const contained = (root: string, candidate: string): boolean =>
         candidate === root || candidate.startsWith(`${root}${path.sep}`);
 

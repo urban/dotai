@@ -1,5 +1,5 @@
 import * as Terminal from "effect/Terminal";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Layer, Queue } from "effect";
 import { describe, expect, it } from "@effect/vitest";
 
 import { WorkIndicator } from "../src/runtime/WorkIndicator";
@@ -7,6 +7,12 @@ import { WorkIndicator } from "../src/runtime/WorkIndicator";
 const makeTestTerminal = (writes: Array<string>): Terminal.Terminal =>
   Terminal.make({
     columns: Effect.succeed(80),
+    size: Effect.acquireRelease(
+      Queue.sliding<Terminal.Size, Cause.Done>(1).pipe(
+        Effect.tap((queue) => Queue.offer(queue, { columns: 80, rows: 24 })),
+      ),
+      Queue.end,
+    ),
     display: (text) =>
       Effect.sync(() => {
         writes.push(text);

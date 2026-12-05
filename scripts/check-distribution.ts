@@ -1,18 +1,11 @@
 /** Install packed release artifacts outside the workspace and verify their public boundaries. */
+import * as BunCrypto from "@effect/platform-bun/BunCrypto";
+import { Base64 } from "effect/encoding";
+import { Digest } from "effect/crypto";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
-import {
-  Config,
-  Crypto,
-  Effect,
-  Encoding,
-  FileSystem,
-  ManagedRuntime,
-  Path,
-  Schema,
-  Stream,
-} from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
+import { Config, Effect, FileSystem, ManagedRuntime, Layer, Path, Schema, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 class DistributionCheckFailed extends Schema.TaggedError<
   DistributionCheckFailed,
@@ -59,7 +52,7 @@ const publishPlanJson = Schema.fromJsonString(
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const digest = yield* Digest.Digest;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const root = yield* path.fromFileUrl(new URL("../", import.meta.url));
   const isolated = yield* fs.makeTempDirectoryScoped({ prefix: "dotai-distribution-" });
@@ -271,11 +264,11 @@ const main = Effect.gen(function* () {
   const config = yield* Schema.decodeEffect(
     Schema.fromJsonString(Schema.Struct({ access: Schema.Literals(["public", "restricted"]) })),
   )(yield* fs.readFileString(path.join(root, ".changeset/config.json")));
-  const coreIntegrity = Encoding.encodeBase64(
-    yield* crypto.digest("SHA-256", yield* fs.readFile(coreArchive)),
+  const coreIntegrity = Base64.encode(
+    yield* digest.digest(Digest.sha256, yield* fs.readFile(coreArchive)),
   );
-  const cliIntegrity = Encoding.encodeBase64(
-    yield* crypto.digest("SHA-256", yield* fs.readFile(cliArchive)),
+  const cliIntegrity = Base64.encode(
+    yield* digest.digest(Digest.sha256, yield* fs.readFile(cliArchive)),
   );
   const plan = yield* Schema.encodeEffect(publishPlanJson)({
     version: 1,
@@ -311,7 +304,7 @@ const main = Effect.gen(function* () {
     path.join(probeBin, "npm"),
   );
   yield* fs.chmod(path.join(probeBin, "npm"), 0o755);
-  const inheritedPath = yield* Config.string("PATH").pipe(Config.withDefault(""));
+  const inheritedPath = yield* Config.String("PATH").pipe(Config.withDefault(""));
   yield* run(
     root,
     path.join(root, "node_modules/.bin/changeset"),
@@ -341,7 +334,7 @@ const main = Effect.gen(function* () {
   );
 }).pipe(Effect.scoped);
 
-const runtime = ManagedRuntime.make(BunServices.layer);
+const runtime = ManagedRuntime.make(Layer.mergeAll(BunServices.layer, BunCrypto.layerDigest));
 BunRuntime.runMain(
   runtime.contextEffect.pipe(
     Effect.flatMap((context) => Effect.provideContext(main, context)),

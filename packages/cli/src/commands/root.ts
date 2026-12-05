@@ -1,6 +1,6 @@
 import { Console, Effect, Runtime } from "effect";
 import { CliParseError, CliReportedError } from "./CliErrors";
-import { CliConfig, Command, GlobalFlag } from "effect/unstable/cli";
+import { CliConfig, Command, GlobalFlag } from "effect/cli";
 
 import { commandRepos } from "./repos";
 import { commandContext } from "./context";

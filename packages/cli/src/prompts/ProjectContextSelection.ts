@@ -2,7 +2,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Terminal from "effect/Terminal";
 import { Context, Effect, Layer } from "effect";
-import { Prompt } from "effect/unstable/cli";
+import { Prompt } from "effect/cli";
 
 import { renderProjectContextVersion } from "../output/ProjectContextOutput";
 import { makeProvidePromptEnvironment } from "./PromptEnvironment";
@@ -78,7 +78,7 @@ export class ProjectContextSelection extends Context.Service<
         readonly deletionCount: number;
       }): Effect.Effect<boolean, Terminal.QuitError> =>
         providePromptEnvironment(
-          Prompt.confirm({
+          Prompt.Confirm({
             initial: false,
             message:
               input.deletionCount > 0

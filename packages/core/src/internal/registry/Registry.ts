@@ -1,6 +1,7 @@
+import { SecureRandom } from "effect/crypto";
 import * as Records from "effect/Record";
 import { PathEvidence } from "../filesystem/PathEvidence";
-import { Context, Crypto, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { SafeWrites } from "../filesystem/SafeWrites";
 import { sameDigest, Toolbox } from "../toolbox/Toolbox";
 import { RegistryStore } from "./RegistryStore";
@@ -55,7 +56,7 @@ const makeRegistry = Effect.gen(function* () {
         Effect.mapError((error) => RegistryError.make({ path: location, reason: String(error) })),
       );
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const secureRandom = yield* SecureRandom.SecureRandom;
   const store = yield* RegistryStore;
   const source = yield* RegistrySource;
   const toolbox = yield* Toolbox;
@@ -383,7 +384,7 @@ const makeRegistry = Effect.gen(function* () {
             });
             continue;
           }
-          const registrationId = yield* crypto.randomUUIDv4;
+          const registrationId = yield* secureRandom.uuidV4();
           const origin = entry.skill.origin;
           const digest = yield* toolbox.digest(entry.skill.root);
           if (origin.kind === "local") {

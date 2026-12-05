@@ -1,6 +1,6 @@
 import { SkillSelection } from "../prompts/SkillSelection";
 import { Console, Effect, Option, Terminal } from "effect";
-import { Argument, Command, Flag } from "effect/unstable/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { Registry } from "@urban/dotai-core/Registry";
 import { CliInputError } from "./CliErrors";
 import { InteractiveInput } from "../prompts/PromptEnvironment";
@@ -9,10 +9,10 @@ import { renderRegistryDiscovery } from "../output/RegistryOutput";
 const discover = Command.make(
   "discover",
   {
-    source: Argument.string("source").pipe(
+    source: Argument.String("source").pipe(
       Argument.withDescription("Local path or supported Git source to inspect"),
     ),
-    all: Flag.boolean("all").pipe(
+    all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Include internal source skills"),
     ),
@@ -37,26 +37,26 @@ const discover = Command.make(
 const register = Command.make(
   "register",
   {
-    source: Argument.string("source").pipe(
+    source: Argument.String("source").pipe(
       Argument.withDescription("Local path for live references, or Git source for managed content"),
     ),
-    names: Argument.string("source-name").pipe(
+    names: Argument.String("source-name").pipe(
       Argument.variadic(),
       Argument.withDescription("Exact source-local names; omit for an unchecked picker"),
     ),
-    all: Flag.boolean("all").pipe(
+    all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         "Select all eligible visible source skills; excludes internal skills and conflicts with names",
       ),
     ),
-    rename: Flag.string("rename").pipe(
+    rename: Flag.String("rename").pipe(
       Flag.atLeast(0),
       Flag.withDescription(
         "Repeat SOURCE_NAME=NAME for selected managed Git skills only; never changes upstream",
       ),
     ),
-    nonInteractive: Flag.boolean("non-interactive").pipe(
+    nonInteractive: Flag.Boolean("non-interactive").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
     ),
@@ -145,7 +145,7 @@ const register = Command.make(
 const list = Command.make(
   "list",
   {
-    all: Flag.boolean("all").pipe(
+    all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Include internal registrations"),
     ),
@@ -220,19 +220,19 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
   });
 });
 const selectionOptions = {
-  names: Argument.string("name").pipe(
+  names: Argument.String("name").pipe(
     Argument.variadic(),
     Argument.withDescription(
       "Exact registered names, including internal names; omit for an unchecked picker",
     ),
   ),
-  all: Flag.boolean("all").pipe(
+  all: Flag.Boolean("all").pipe(
     Flag.withDefault(false),
     Flag.withDescription(
       "Select eligible visible registrations; excludes internal skills and conflicts with names",
     ),
   ),
-  nonInteractive: Flag.boolean("non-interactive").pipe(
+  nonInteractive: Flag.Boolean("non-interactive").pipe(
     Flag.withDefault(false),
     Flag.withDescription("Disable pickers; provide names or --all when choices exist"),
   ),
@@ -241,13 +241,13 @@ const update = Command.make(
   "update",
   {
     ...selectionOptions,
-    path: Flag.string("path").pipe(
+    path: Flag.String("path").pipe(
       Flag.optional,
       Flag.withDescription(
         "Relocate one explicitly named local registration to the toolbox directory containing SKILL.md",
       ),
     ),
-    discardLocalChanges: Flag.boolean("discard-local-changes").pipe(
+    discardLocalChanges: Flag.Boolean("discard-local-changes").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
         "Replace edited managed Git content after source validation; explicit Git names only, no --all or live local entries. Back up edits first",

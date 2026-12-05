@@ -28,7 +28,8 @@ Keep runtime imports as ordinary imports, and declare the type alias separately.
 - Always verify the exact API shape by checking signatures, parameter types, return types, setup patterns and test usage.
 - **Never compromise type safety**: No `any`, no non-null assertion operator (`!`), no type assertions (`as Type`)
 - **Make illegal states unrepresentable**: Model domain with ADTs/discriminated unions; parse inputs at boundaries into typed structures; if state can't exist, code can't mishandle it
-- **Never suppress deterministic feedback**: Do not disable, mute, or bypass Effect diagnostics or linting rules with inline comments, config exceptions, or command flags. Fix the underlying issue instead so validation remains deterministic.
+- **Unstable Effect APIs are allowed**: Use required upstream APIs marked `@stability unstable`, and maintain scoped `allowedUnstableApis` entries for the modules or exports the repository uses. Adding or updating these entries does not require user approval. Keep the unstable-API diagnostic enabled for APIs outside that list; this permission does not cover experimental APIs.
+- **Never suppress deterministic feedback**: Except for the scoped unstable-API configuration above, do not disable, mute, or bypass Effect diagnostics or linting rules with inline comments, config exceptions, or command flags. Fix the underlying issue instead so validation remains deterministic.
 
 ## Architecture and Separation of Concerns
 

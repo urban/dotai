@@ -8,17 +8,18 @@
       "packages/*"
     ],
     "catalog": {
-      "@effect/platform-bun": "4.0.0-rc.112",
-      "@effect/vitest": "4.0.0-rc.112",
+      "@effect/platform-bun": "4.2.0",
+      "@effect/vitest": "4.2.0",
       "@types/node": "26.6.11",
-      "effect": "4.0.0-rc.112",
-      "@effect/platform-node-shared": "4.0.0-rc.112"
+      "effect": "4.2.0",
+      "@effect/platform-node-shared": "4.2.0"
     }
   },
   "type": "module",
   "scripts": {
     "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test && bun run check:distribution",
     "check:static-analysis": "bun run scripts/static-analysis-source.ts",
+    "changeset": "changeset",
     "cli": "bun run packages/cli/src/cli.ts",
     "format": "oxfmt -c ./oxfmt.config.ts",
     "lint": "oxlint --fix --tsconfig tsconfig.json -c ./oxlint.config.ts .",
@@ -30,7 +31,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
     "check:distribution": "bun run scripts/check-distribution.ts",
-    "release:version": "changeset version",
+    "release:version": "changeset version && bun install --lockfile-only",
     "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
     "release:pack": "bun run scripts/check-distribution.ts --out-dir dist/release"
   },
@@ -53,7 +54,7 @@
     "vitest": "5.1.2"
   },
   "overrides": {
-    "@effect/platform-node-shared": "4.0.0-rc.112"
+    "@effect/platform-node-shared": "4.2.0"
   },
   "engines": {
     "bun": ">=1.4.0"

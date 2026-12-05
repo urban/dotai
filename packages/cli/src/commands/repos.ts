@@ -1,5 +1,5 @@
 import { Console, Effect, Stdio, Stream } from "effect";
-import { Argument, Command, Flag } from "effect/unstable/cli";
+import { Argument, Command, Flag } from "effect/cli";
 
 import { Repos } from "@urban/dotai-core/Repos";
 import {
@@ -69,10 +69,10 @@ const updateCommand = Command.make(
 const addCommand = Command.make(
   "add",
   {
-    repository: Argument.string("repo").pipe(
+    repository: Argument.String("repo").pipe(
       Argument.withDescription("Git repository URL or local path to clone"),
     ),
-    directoryName: Argument.string("dir").pipe(
+    directoryName: Argument.String("dir").pipe(
       Argument.withDescription("Managed repository name; defaults to the source repository name"),
       Argument.optional,
     ),
@@ -118,7 +118,7 @@ const addCommand = Command.make(
 const linkCommand = Command.make(
   "link",
   {
-    repoName: Argument.string("repo").pipe(
+    repoName: Argument.String("repo").pipe(
       Argument.withDescription("Managed repository name to link into the current project"),
     ),
   },
@@ -137,7 +137,7 @@ const linkCommand = Command.make(
 const unlinkCommand = Command.make(
   "unlink",
   {
-    repoName: Argument.string("repo").pipe(
+    repoName: Argument.String("repo").pipe(
       Argument.withDescription("Repository link name to remove from the current project"),
     ),
   },
@@ -160,11 +160,11 @@ const unlinkCommand = Command.make(
 const deleteCommand = Command.make(
   "delete",
   {
-    force: Flag.boolean("force").pipe(
+    force: Flag.Boolean("force").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Skip the Git status check, allowing deletion of uncommitted changes"),
     ),
-    repoName: Argument.string("repo").pipe(
+    repoName: Argument.String("repo").pipe(
       Argument.withDescription("Managed repository name to delete from the global store"),
     ),
   },

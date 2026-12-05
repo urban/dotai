@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import * as Yaml from "effect/unstable/encoding/Yaml";
+import * as Yaml from "effect/encoding/Yaml";
 
 const AgentSkillFrontmatterSchema = Schema.Struct({
   description: Schema.String,
@@ -53,17 +53,17 @@ const extractFrontmatter = (
     );
   }
 
-  return Effect.succeed(normalized.slice(4, closingIndex));
+  return Effect.succeed(normalized.slice(4, closingIndex + 1));
 };
 
 const parseYaml = (frontmatter: string): Effect.Effect<unknown, AgentSkillManifestDecodeError> =>
-  Effect.try({
-    catch: (error) =>
+  Effect.fromResult(Yaml.parse(frontmatter)).pipe(
+    Effect.mapError((error) =>
       AgentSkillManifestDecodeError.make({
         reason: `Invalid YAML frontmatter: ${String(error)}`,
       }),
-    try: () => Yaml.parse(frontmatter),
-  });
+    ),
+  );
 
 const normalizeManifest = (frontmatter: AgentSkillFrontmatter): AgentSkillManifest => ({
   description: frontmatter.description,

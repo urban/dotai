@@ -13,13 +13,13 @@ type Registry = import("./Registry").Registry;
 type Skills = import("./Skills").Skills;
 type ProjectContext = import("./ProjectContext").ProjectContext;
 type Repos = import("./Repos").Repos;
-type ChildProcessSpawner =
-  import("effect/unstable/process/ChildProcessSpawner").ChildProcessSpawner;
-type Crypto = import("effect/Crypto").Crypto;
+type ChildProcessSpawner = import("effect/process/ChildProcessSpawner").ChildProcessSpawner;
+type Digest = import("effect/crypto/Digest").Digest;
+type SecureRandom = import("effect/crypto/SecureRandom").SecureRandom;
 type FileSystem = import("effect/FileSystem").FileSystem;
 type Path = import("effect/Path").Path;
 export type CoreServices = Registry | Skills | ProjectContext | Repos;
-export type CorePlatform = ChildProcessSpawner | Crypto | FileSystem | Path;
+export type CorePlatform = ChildProcessSpawner | Digest | SecureRandom | FileSystem | Path;
 
 /** Complete feature implementations; the host supplies configuration and platform. */
 export const RegistryLayer: Layer.Layer<Registry, never, CoreConfig | CorePlatform> =

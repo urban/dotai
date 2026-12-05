@@ -4,8 +4,8 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { dual } from "effect/Function";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeMainLayer } from "./internal-layer";
 import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
@@ -41,7 +41,14 @@ export const makeDotaiFixturePaths = (prefix: string) =>
   });
 
 export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BunCrypto.layer, BunFileSystem.layer, BunPath.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      BunCrypto.layerDigest,
+      BunCrypto.layerSecureRandom,
+      BunFileSystem.layer,
+      BunPath.layer,
+    ),
+  ),
 );
 
 type DotaiTestPaths = {

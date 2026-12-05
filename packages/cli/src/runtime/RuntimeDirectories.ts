@@ -8,8 +8,8 @@ export const runtimeConfigLayer = Layer.succeed(
     platform: process.platform,
     getDirectories: Effect.gen(function* () {
       const environment = yield* Config.all({
-        home: Config.option(Config.string("HOME")),
-        userProfile: Config.option(Config.string("USERPROFILE")),
+        home: Config.option(Config.String("HOME")),
+        userProfile: Config.option(Config.String("USERPROFILE")),
       });
       const homeDirectory = Option.getOrElse(environment.home, () =>
         Option.getOrUndefined(environment.userProfile),

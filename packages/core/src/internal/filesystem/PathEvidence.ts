@@ -1,7 +1,7 @@
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
 import { CoreConfig } from "../../CoreConfig";
-import * as ChildProcess from "effect/unstable/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export class PathEvidenceError extends Schema.TaggedError<
   PathEvidenceError,

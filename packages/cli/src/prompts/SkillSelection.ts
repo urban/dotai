@@ -1,5 +1,5 @@
 import { Context, Effect, FileSystem, Layer, Path, Terminal } from "effect";
-import { Prompt } from "effect/unstable/cli";
+import { Prompt } from "effect/cli";
 import { makeProvidePromptEnvironment } from "./PromptEnvironment";
 import wrapAnsi from "wrap-ansi";
 import { styleText } from "node:util";

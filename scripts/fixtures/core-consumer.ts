@@ -22,7 +22,14 @@ const [projectRoot, homeRoot, sourceRoot] = Schema.decodeUnknownSync(
 )(process.argv.slice(2));
 
 const platform = BunChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BunCrypto.layer, BunFileSystem.layer, BunPath.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      BunCrypto.layerDigest,
+      BunCrypto.layerSecureRandom,
+      BunFileSystem.layer,
+      BunPath.layer,
+    ),
+  ),
 );
 const services = CoreLayer.pipe(
   Layer.provide(
