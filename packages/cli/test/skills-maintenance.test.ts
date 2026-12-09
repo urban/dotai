@@ -81,137 +81,81 @@ describe("registered activation maintenance", () => {
         }),
       ),
     );
-    it.effect("refreshes visible copies selected by --all", () =>
-      Effect.gen(function* () {
-        const paths = yield* makeDotaiFixturePaths("dotai-maintenance-cli-");
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        for (const name of ["alpha", "hidden"])
-          yield* writeSkillFixture(paths.sourceRoot, name, {
-            name,
-            description: name,
-            internal: name === "hidden",
-            extraFiles: { "resource.txt": "one" },
-          });
-        yield* runWithServices(
-          makeDotaiCommandTestLayer(paths).pipe(
-            Layer.provideMerge(bunCommandLayer),
-            Layer.provideMerge(bunCoreLayer),
-          ),
-          Effect.gen(function* () {
-            yield* (yield* Registry).register({
-              source: paths.sourceRoot,
-              names: ["alpha", "hidden"],
-            });
-            yield* (yield* SkillActivations).add({ names: ["alpha", "hidden"], mode: "copy" });
-            yield* fs.writeFileString(path.join(paths.sourceRoot, "alpha", "resource.txt"), "two");
-            yield* runDotaiCli(["skills", "refresh", "--all", "--non-interactive"]);
-            expect(
-              yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
-            ).toBe("two");
-          }),
-        );
-        yield* fs.remove(paths.fixtureRoot, { recursive: true });
-      }),
-    );
-    it.effect("removes visible copies selected by --all and preserves internal activations", () =>
-      Effect.gen(function* () {
-        const paths = yield* makeDotaiFixturePaths("dotai-maintenance-cli-");
-        const fs = yield* FileSystem.FileSystem;
-        for (const name of ["alpha", "hidden"])
-          yield* writeSkillFixture(paths.sourceRoot, name, {
-            name,
-            description: name,
-            internal: name === "hidden",
-            extraFiles: { "resource.txt": "one" },
-          });
-        yield* runWithServices(
-          makeDotaiCommandTestLayer(paths).pipe(
-            Layer.provideMerge(bunCommandLayer),
-            Layer.provideMerge(bunCoreLayer),
-          ),
-          Effect.gen(function* () {
-            yield* (yield* Registry).register({
-              source: paths.sourceRoot,
-              names: ["alpha", "hidden"],
-            });
-            yield* (yield* SkillActivations).add({ names: ["alpha", "hidden"], mode: "copy" });
-            yield* runDotaiCli(["skills", "remove", "--all", "--non-interactive"]);
-            expect(
-              (yield* (yield* SkillActivations).list({})).entries.map((entry) => entry.name),
-            ).toEqual(["hidden"]);
-            yield* runDotaiCli(["skills", "remove", "hidden", "--non-interactive"]);
-            expect((yield* (yield* SkillActivations).list({})).entries).toEqual([]);
-            expect(
-              (yield* Effect.flip(runDotaiCli(["skills", "remove", "hidden", "--all"]))).exitCode,
-            ).toBe(2);
-          }),
-        );
-        yield* fs.remove(paths.fixtureRoot, { recursive: true });
-      }),
-    );
     it.effect(
-      "removes selected skills across project and global targets while preserving unregister safeguards",
+      "refreshes and removes only visible copies with --all, while explicit names include internal skills",
       () =>
         Effect.gen(function* () {
-          const paths = yield* makeDotaiFixturePaths("dotai-remove-all-targets-cli-");
+          const paths = yield* makeDotaiFixturePaths("dotai-maintenance-cli-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          const other = path.join(paths.fixtureRoot, "other-project");
-          yield* fs.makeDirectory(other);
-          for (const name of ["alpha", "beta", "hidden"])
+          for (const name of ["alpha", "hidden"])
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               internal: name === "hidden",
+              extraFiles: { "resource.txt": "one" },
             });
           yield* runWithServices(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(
+              Layer.provideMerge(bunCommandLayer),
+              Layer.provideMerge(bunCoreLayer),
+            ),
             Effect.gen(function* () {
-              const registry = yield* Registry;
-              const skills = yield* SkillActivations;
-              yield* registry.register({
+              yield* (yield* Registry).register({
                 source: paths.sourceRoot,
-                names: ["alpha", "beta", "hidden"],
+                names: ["alpha", "hidden"],
               });
-              yield* skills.add({ names: ["alpha", "beta", "hidden"], mode: "link" });
-              yield* skills.add({ names: ["alpha", "hidden"], mode: "copy", target: other });
-              yield* skills.add({ names: ["alpha"], mode: "link", global: true });
+              yield* (yield* SkillActivations).add({ names: ["alpha", "hidden"], mode: "copy" });
+              for (const name of ["alpha", "hidden"])
+                yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
+              yield* runDotaiCli(["skills", "refresh", "--all", "--non-interactive"]);
               expect(
-                (yield* Effect.flip(runDotaiCli(["registry", "unregister", "alpha"]))).exitCode,
-              ).toBe(1);
-              for (const args of [
-                ["skills", "remove", "alpha", "--all-targets", "--target", other],
-                ["skills", "remove", "alpha", "--all-targets", "--global"],
-                ["skills", "remove", "alpha", "--all-targets", "--all"],
-                ["skills", "remove", "--all-targets", "--non-interactive"],
-                ["skills", "refresh", "alpha", "--all-targets"],
-              ])
-                expect((yield* Effect.flip(runDotaiCli(args))).exitCode).toBe(2);
-              yield* runDotaiCli([
-                "skills",
-                "remove",
-                "alpha",
-                "hidden",
-                "--all-targets",
-                "--non-interactive",
-              ]);
-              expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual(["beta"]);
-              expect((yield* skills.list({ target: other })).entries).toEqual([]);
-              expect((yield* skills.list({ global: true })).entries).toEqual([]);
-              expect((yield* registry.catalog).map((entry) => entry.name)).toEqual([
-                "alpha",
-                "beta",
-                "hidden",
-              ]);
-              yield* runDotaiCli(["registry", "unregister", "alpha"]);
+                yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
+              ).toBe("two");
               expect(
-                (yield* Effect.flip(runDotaiCli(["registry", "unregister", "beta"]))).exitCode,
-              ).toBe(1);
+                yield* fs.readFileString(
+                  path.join(paths.localSkillsRoot, "hidden", "resource.txt"),
+                ),
+              ).toBe("one");
+              yield* runDotaiCli(["skills", "remove", "--all", "--non-interactive"]);
+              expect(
+                (yield* (yield* SkillActivations).list({})).entries.map((entry) => entry.name),
+              ).toEqual(["hidden"]);
+              yield* runDotaiCli(["skills", "remove", "hidden", "--non-interactive"]);
+              expect((yield* (yield* SkillActivations).list({})).entries).toEqual([]);
             }),
           );
           yield* fs.remove(paths.fixtureRoot, { recursive: true });
         }),
+    );
+    it.effect("routes explicit all-target removal to project and global targets", () =>
+      Effect.gen(function* () {
+        const paths = yield* makeDotaiFixturePaths("dotai-remove-all-targets-cli-");
+        const fs = yield* FileSystem.FileSystem;
+        for (const name of ["alpha", "beta"])
+          yield* writeSkillFixture(paths.sourceRoot, name, {
+            name,
+            description: name,
+          });
+        yield* runWithServices(
+          makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+          Effect.gen(function* () {
+            const registry = yield* Registry;
+            const skills = yield* SkillActivations;
+            yield* registry.register({
+              source: paths.sourceRoot,
+              names: ["alpha", "beta"],
+            });
+            yield* skills.add({ names: ["alpha", "beta"], mode: "link" });
+            yield* skills.add({ names: ["alpha"], mode: "copy", global: true });
+            yield* runDotaiCli(["skills", "remove", "alpha", "--all-targets", "--non-interactive"]);
+            expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual(["beta"]);
+            expect((yield* skills.list({ global: true })).entries).toEqual([]);
+            expect((yield* registry.catalog).map((entry) => entry.name)).toEqual(["alpha", "beta"]);
+          }),
+        );
+        yield* fs.remove(paths.fixtureRoot, { recursive: true });
+      }),
     );
     it.effect(
       "selects visible skills across all targets with --all and leaves internal skills until named",

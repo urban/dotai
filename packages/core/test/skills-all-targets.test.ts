@@ -108,7 +108,7 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
           const skills = yield* Skills;
           const other = path.join(fixture.fixtureRoot, "z-project");
           yield* fs.makeDirectory(other);
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "gamma"])
             yield* writeSkillFixture(fixture.sourceRoot, name, {
               name,
               description: name,
@@ -116,35 +116,47 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
             });
           yield* registry.register({
             source: fixture.sourceRoot,
-            names: ["alpha", "beta", "gamma"],
+            names: ["alpha", "gamma"],
           });
           yield* skills.add({ names: ["alpha", "gamma"], mode: "link" });
-          yield* skills.add({ names: ["alpha", "beta"], mode: "copy", target: other });
-          yield* skills.add({ names: ["alpha", "gamma"], mode: "link", global: true });
+          yield* skills.add({ names: ["alpha"], mode: "copy", target: other });
+          yield* skills.add({ names: ["alpha"], mode: "link", global: true });
           expect((yield* Effect.flip(registry.unregister(["alpha"]))).message).toContain(
             "active managed link",
           );
           expect((yield* skills.listAllTargets).length).toBe(3);
-          yield* fs.remove(path.join(fixture.localSkillsRoot, "alpha"));
-          yield* fs.remove(path.join(fixture.globalSkillsRoot, "alpha"));
-          // Removal does not need the original source to remain available.
-          yield* fs.remove(path.join(fixture.sourceRoot, "alpha"), { recursive: true });
-          const results = yield* skills.removeAllTargets(["alpha", "beta", "alpha"]);
-          expect(results.length).toBe(3);
+          const results = yield* skills.removeAllTargets(["alpha", "alpha"]);
+          expect(
+            results.map((result) => ({ target: result.target, outcomes: result.outcomes })),
+          ).toEqual(
+            expect.arrayContaining([
+              {
+                target: { kind: "global", rootPath: yield* fs.realPath(fixture.homeRoot) },
+                outcomes: [{ name: "alpha", status: "removed" }],
+              },
+              {
+                target: { kind: "local", rootPath: yield* fs.realPath(fixture.projectRoot) },
+                outcomes: [{ name: "alpha", status: "removed" }],
+              },
+              {
+                target: { kind: "local", rootPath: yield* fs.realPath(other) },
+                outcomes: [{ name: "alpha", status: "removed" }],
+              },
+            ]),
+          );
+          expect(results).toHaveLength(3);
           expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual(["gamma"]);
           expect((yield* skills.list({ target: other })).entries).toEqual([]);
-          expect((yield* skills.list({ global: true })).entries.map((entry) => entry.name)).toEqual(
-            ["gamma"],
-          );
+          expect((yield* skills.list({ global: true })).entries).toEqual([]);
           expect(
             (yield* registry.list).map((entry) =>
               entry.state === "available" ? entry.skill.name : entry.name,
             ),
-          ).toEqual(["alpha", "beta", "gamma"]);
+          ).toEqual(["alpha", "gamma"]);
           expect(
-            yield* fs.readFileString(path.join(fixture.sourceRoot, "beta", "resource.txt")),
+            yield* fs.readFileString(path.join(fixture.sourceRoot, "gamma", "resource.txt")),
           ).toBe("source");
-          expect(yield* skills.removeAllTargets(["alpha", "beta"])).toEqual([]);
+          expect(yield* skills.removeAllTargets(["alpha"])).toEqual([]);
           yield* registry.unregister(["alpha"]);
           expect((yield* Effect.flip(registry.unregister(["gamma"]))).message).toContain(
             "active managed link",

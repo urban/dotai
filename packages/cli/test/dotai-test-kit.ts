@@ -4,9 +4,19 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import * as BunStdio from "@effect/platform-bun/BunStdio";
 import * as BunTerminal from "@effect/platform-bun/BunTerminal";
-import { Cause, Effect, FileSystem, Layer, Option, Path, Queue, Stdio, Terminal } from "effect";
+import {
+  Cause,
+  Console,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Queue,
+  Stdio,
+  Terminal,
+} from "effect";
 import { dual } from "effect/Function";
-import * as Schema from "effect/Schema";
 import * as Predicate from "effect/Predicate";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -15,6 +25,42 @@ import { makeProgressLayer, SelectionLayer } from "../src/MainLayer";
 import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
 import { CoreConfig } from "@urban/dotai-core/CoreConfig";
 import { InteractiveInput } from "../src/prompts/PromptEnvironment";
+
+export const makeConsoleOutput = Effect.gen(function* () {
+  const current = yield* Console.Console;
+  const stdout: Array<string> = [];
+  const stderr: Array<string> = [];
+  const capture =
+    (chunks: Array<string>) =>
+    (...values: ReadonlyArray<unknown>) => {
+      chunks.push(values.map(String).join(" "));
+    };
+  return {
+    console: {
+      assert: current.assert.bind(current),
+      clear: current.clear.bind(current),
+      count: current.count.bind(current),
+      countReset: current.countReset.bind(current),
+      debug: current.debug.bind(current),
+      dir: current.dir.bind(current),
+      dirxml: current.dirxml.bind(current),
+      group: current.group.bind(current),
+      groupCollapsed: current.groupCollapsed.bind(current),
+      groupEnd: current.groupEnd.bind(current),
+      info: current.info.bind(current),
+      table: current.table.bind(current),
+      time: current.time.bind(current),
+      timeEnd: current.timeEnd.bind(current),
+      timeLog: current.timeLog.bind(current),
+      trace: current.trace.bind(current),
+      warn: current.warn.bind(current),
+      log: capture(stdout),
+      error: capture(stderr),
+    } satisfies Console.Console,
+    stdout,
+    stderr,
+  };
+});
 
 type MainLayerOptions<Requirements = never> = {
   readonly workIndicatorLayer?: Layer.Layer<
@@ -44,15 +90,9 @@ export const makeDotaiFixturePaths = (prefix: string) =>
     );
 
     return {
-      alphaManifestPath: path.join(projectRoot, ".agents", "skills", "alpha", "SKILL.md"),
-      alphaVersionPath: path.join(projectRoot, ".agents", "skills", "alpha", "version.txt"),
-      betaManifestPath: path.join(projectRoot, ".agents", "skills", "beta", "SKILL.md"),
-      betaVersionPath: path.join(projectRoot, ".agents", "skills", "beta", "version.txt"),
       fixtureRoot,
-      gammaVersionPath: path.join(projectRoot, ".agents", "skills", "gamma", "version.txt"),
       globalSkillsRoot,
       homeRoot,
-      installedSkillRoot: path.join(projectRoot, ".agents", "skills", "alpha"),
       localSkillsRoot,
       lockfilePath: path.join(projectRoot, "dotai-lock.json"),
       projectRoot,
@@ -74,14 +114,6 @@ export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
 export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunTerminal.layer);
 
 export const bunCliTestLayer = Layer.mergeAll(bunCoreLayer, Stdio.layerTest({}));
-
-const LockfileJson = Schema.Struct({
-  skills: Schema.Record(Schema.String, Schema.Unknown),
-  version: Schema.Literal(1),
-});
-
-export const decodeJson = (input: string) =>
-  Schema.decodeEffect(Schema.fromJsonString(LockfileJson))(input);
 
 type DotaiTestPaths = {
   readonly homeRoot: string;

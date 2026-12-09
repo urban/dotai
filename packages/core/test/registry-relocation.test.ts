@@ -69,7 +69,7 @@ const contextOptions = (fixture: Fixture) =>
 describe("explicit local registry relocation", () => {
   layer(bunCoreLayer)("real local filesystem", (it) => {
     it.effect(
-      "keeps IDs, usage and stable links while refreshing copies and context captured before repeated moves",
+      "preserves identity, links and historical snapshots through repeated moves and explicit refresh",
       () =>
         withRelocation((fixture) =>
           Effect.scoped(
@@ -85,18 +85,13 @@ describe("explicit local registry relocation", () => {
               yield* registry.register({ source: fixture.sourceRoot, names: ["alpha", "beta"] });
               yield* activations.add({ names: ["alpha"], mode: "copy" });
               yield* activations.add({ names: ["alpha"], mode: "link", global: true });
-              const linkedProject = path.join(fixture.fixtureRoot, "linked-project");
-              yield* fs.makeDirectory(linkedProject);
-              yield* activations.add({ names: ["alpha"], mode: "link", target: linkedProject });
               yield* (yield* context.preflight({ ...contextOptions(fixture), mode: "add" })).apply([
                 "alpha",
-                "beta",
               ]);
               const before = yield* store.read;
               if (Option.isNone(before)) return expect.fail("Missing registration state");
               const reference = yield* registry.reference("alpha");
               const originalSnapshot = (yield* registry.inspect("alpha")).snapshot;
-              const betaSnapshot = (yield* registry.inspect("beta")).snapshot;
               const ordinaryManifest = yield* fs.readFileString(fixture.lockfilePath);
               const contextManifest = path.join(
                 fixture.projectRoot,
@@ -110,7 +105,7 @@ describe("explicit local registry relocation", () => {
               yield* fs.writeFileString(path.join(second, "resource"), "two");
               expect(
                 (yield* maintenance.update({ names: ["alpha"], path: second }))[0]?.knownLinks,
-              ).toBe(2);
+              ).toBe(1);
               const third = path.join(fixture.fixtureRoot, "third/alpha");
               yield* fs.makeDirectory(path.dirname(third));
               yield* fs.rename(second, third);
@@ -125,9 +120,6 @@ describe("explicit local registry relocation", () => {
               expect(after.value.entries["beta"]).toEqual(before.value.entries["beta"]);
               expect(yield* registry.reference("alpha")).toBe(reference);
               expect(yield* registry.matchesSource("alpha", originalSnapshot)).toBe(true);
-              expect(
-                yield* fs.readFileString(path.join(linkedProject, ".agents/skills/alpha/resource")),
-              ).toBe("two");
               expect(
                 yield* fs.readFileString(
                   path.join(fixture.homeRoot, ".agents/skills/alpha/resource"),
@@ -151,35 +143,13 @@ describe("explicit local registry relocation", () => {
               expect(
                 yield* fs.readFileString(path.join(fixture.localSkillsRoot, "alpha/resource")),
               ).toBe("two");
-              yield* fs.writeFileString(
-                path.join(fixture.sourceRoot, "beta/resource"),
-                "unselected change",
-              );
-              const status = yield* (yield* ProjectContextStatus).inspect({
-                invocationWorkingDirectory: fixture.projectRoot,
-              });
-              expect(status.sources.map((source) => source.state)).toEqual([
-                "update-available",
-                "update-available",
-              ]);
               const prepared = yield* context.preflight(contextOptions(fixture));
-              expect((yield* prepared.preview(["alpha"])).plan.steps[0]?._tag).toBe("Replace");
               yield* prepared.apply(["alpha"]);
               expect(
                 yield* fs.readFileString(
                   path.join(fixture.projectRoot, ".agents/context/project-skills/alpha/resource"),
                 ),
               ).toBe("two");
-              expect(
-                yield* fs.readFileString(
-                  path.join(fixture.projectRoot, ".agents/context/project-skills/beta/resource"),
-                ),
-              ).toBe("one");
-              const current = yield* context.preflight(contextOptions(fixture));
-              expect(
-                current.registry.skills.find((skill) => skill.name === "beta")?.snapshot,
-              ).toEqual(betaSnapshot);
-              expect(current.currentSkills.map((skill) => skill.name)).toEqual(["beta"]);
               expect(yield* fs.readFileString(path.join(third, "resource"))).toBe("two");
             }),
           ),

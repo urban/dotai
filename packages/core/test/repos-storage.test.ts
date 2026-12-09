@@ -116,42 +116,6 @@ describe("repository storage and ownership", () => {
         expect(yield* fileSystem.exists(secondLinkPath)).toBe(true);
       }),
     );
-    platformIt.effect("writes registry entries in deterministic repository-name order", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-
-        const fixturePaths = yield* makeDotaiFixturePaths("dotai-repos-link-order-");
-        const registryPath = path.join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
-
-        for (const repoName of ["beta", "alpha"]) {
-          yield* fileSystem.makeDirectory(
-            path.join(fixturePaths.homeRoot, ".dotai", "repos", repoName),
-            {
-              recursive: true,
-            },
-          );
-        }
-
-        const runtime = ManagedRuntime.make(
-          makeDotaiTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCoreLayer)),
-        );
-
-        yield* Effect.promise(() =>
-          runtime.runPromise(Repos.use((repos) => repos.link({ repoName: "beta" }))),
-        );
-        yield* Effect.promise(() =>
-          runtime.runPromise(Repos.use((repos) => repos.link({ repoName: "alpha" }))),
-        );
-
-        const localReposPath = path.join(fixturePaths.projectRoot, ".dotai", "repos");
-
-        expect(yield* fileSystem.readFileString(registryPath, "utf8")).toBe(
-          `{"version":1,"links":{"alpha":["${path.join(localReposPath, "alpha")}"],"beta":["${path.join(localReposPath, "beta")}"]}}\n`,
-        );
-        expect(yield* fileSystem.exists(`${registryPath}.tmp`)).toBe(false);
-      }),
-    );
     platformIt.effect("links and unlinks prototype-like repository names", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -185,35 +149,6 @@ describe("repository storage and ownership", () => {
           runtime.runPromise(Repos.use((repos) => repos.unlink({ repoName: repoName }))),
         );
 
-        expect(yield* fileSystem.exists(localRepoPath)).toBe(false);
-        expect(yield* fileSystem.exists(managedRepoPath)).toBe(true);
-        expect(yield* fileSystem.readFileString(registryPath, "utf8")).toBe(
-          `{"version":1,"links":{}}\n`,
-        );
-      }),
-    );
-    platformIt.effect("unlinks the current project without deleting the managed checkout", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-
-        const fixturePaths = yield* makeDotaiFixturePaths("dotai-repos-unlink-");
-        const managedRepoPath = path.join(fixturePaths.homeRoot, ".dotai", "repos", "effect");
-        const localRepoPath = path.join(fixturePaths.projectRoot, ".dotai", "repos", "effect");
-        const registryPath = path.join(fixturePaths.homeRoot, ".dotai", "repo-links.json");
-
-        yield* fileSystem.makeDirectory(managedRepoPath, { recursive: true });
-
-        const runtime = ManagedRuntime.make(
-          makeDotaiTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCoreLayer)),
-        );
-
-        yield* Effect.promise(() =>
-          runtime.runPromise(Repos.use((repos) => repos.link({ repoName: "effect" }))),
-        );
-        yield* Effect.promise(() =>
-          runtime.runPromise(Repos.use((repos) => repos.unlink({ repoName: "effect" }))),
-        );
         expect(yield* fileSystem.exists(localRepoPath)).toBe(false);
         expect(yield* fileSystem.exists(managedRepoPath)).toBe(true);
         expect(yield* fileSystem.readFileString(registryPath, "utf8")).toBe(

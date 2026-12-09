@@ -103,8 +103,7 @@ describe("registry maintenance", () => {
                 for (const name of ["alpha", "beta", "gamma"])
                   yield* writeSkillFixture(root, name, {
                     name,
-                    description: name,
-                    extraFiles: { resource: "one" },
+                    description: "one",
                   });
               }),
           });
@@ -148,9 +147,10 @@ describe("registry maintenance", () => {
                 const priorStaging = (yield* fs.readDirectory(stagingRoot)).sort();
                 const betaReference = yield* registry.reference("beta");
                 const priorBeta = yield* fs.readLink(betaReference);
+                const priorBetaBytes = yield* fs.readFileString(path.join(priorBeta, "SKILL.md"));
                 const workingTree = path.join(paths.fixtureRoot, "source-worktree");
                 for (const name of ["alpha", "beta", "gamma"])
-                  yield* fs.writeFileString(path.join(workingTree, name, "resource"), "two");
+                  yield* writeSkillFixture(workingTree, name, { name, description: "two" });
                 for (const args of [
                   ["add", "."],
                   ["commit", "-m", "advance"],
@@ -169,16 +169,20 @@ describe("registry maintenance", () => {
                 expect(String(failure)).toContain(priorBeta);
                 expect(
                   yield* fs.readFileString(
-                    path.join(yield* registry.reference("alpha"), "resource"),
+                    path.join(yield* registry.reference("alpha"), "SKILL.md"),
                   ),
-                ).toBe("two");
-                expect(yield* fs.readFileString(path.join(priorBeta, "resource"))).toBe("one");
-                expect(yield* fs.readFileString(path.join(betaReference, "resource"))).toBe("two");
+                ).toContain("description: two");
+                expect(yield* fs.readFileString(path.join(priorBeta, "SKILL.md"))).toBe(
+                  priorBetaBytes,
+                );
+                expect(yield* fs.readFileString(path.join(betaReference, "SKILL.md"))).toContain(
+                  "description: two",
+                );
                 expect(
                   yield* fs.readFileString(
-                    path.join(yield* registry.reference("gamma"), "resource"),
+                    path.join(yield* registry.reference("gamma"), "SKILL.md"),
                   ),
-                ).toBe("one");
+                ).toContain("description: one");
                 expect((yield* fs.readDirectory(stagingRoot)).sort()).toEqual(priorStaging);
                 expect(yield* fs.exists(locations.lock)).toBe(false);
               }),

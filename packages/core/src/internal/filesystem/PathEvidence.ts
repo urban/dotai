@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
+import { ByteSize, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
 import { CoreConfig } from "../../CoreConfig";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -22,8 +22,7 @@ export interface PathIdentity {
   readonly isSymbolicLink: () => boolean;
 }
 
-// rc112's Effect filesystem follows links in stat. The supported OS stat utility
-// supplies unfollowed inode evidence through Effect's process adapter.
+// Ownership requires unfollowed, exact inode evidence. Effect 4.2 exposes it via lstat.
 export class PathEvidence extends Context.Service<
   PathEvidence,
   {
@@ -43,56 +42,26 @@ export class PathEvidence extends Context.Service<
       const { platform } = yield* CoreConfig;
       const path = yield* Path.Path;
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const outputSchema = Schema.String.check(
-        Schema.isPattern(/^[0-9]+:[0-9]+:[0-9a-f]+:[0-9]+\n?$/u),
-      );
       const inspect = Effect.fnUntraced(function* (location: string) {
         if (platform !== "darwin" && platform !== "linux")
           return yield* PathEvidenceError.make({
             path: location,
             reason: "Managed skills require macOS or Linux local filesystem primitives.",
           });
-        const arguments_ =
-          platform === "darwin"
-            ? ["-f", "%d:%i:%p:%z", "--", location]
-            : ["-c", "%d:%i:%f:%s", "--", location];
-        const output = yield* processes.string(
-          ChildProcess.make("stat", arguments_, { stderr: "pipe" }),
-        );
-        yield* Schema.decodeEffect(outputSchema)(output).pipe(
-          Effect.mapError(() =>
-            PathEvidenceError.make({
-              path: location,
-              reason:
-                "Cannot establish unfollowed filesystem identity with the platform stat utility.",
-            }),
-          ),
-        );
-        const parts = output.trim().split(":");
-        const dev = parts[0];
-        const ino = parts[1];
-        const encodedMode = parts[2];
-        const size = parts[3];
-        if (
-          dev === undefined ||
-          ino === undefined ||
-          encodedMode === undefined ||
-          size === undefined
-        )
+        const info = yield* fs.lstat(location);
+        if (Option.isNone(info.ino))
           return yield* PathEvidenceError.make({
             path: location,
             reason: "Incomplete filesystem identity.",
           });
-        const mode = BigInt(`${platform === "darwin" ? "0o" : "0x"}${encodedMode}`);
-        const kind = mode & 0o170000n;
         return {
-          dev,
-          ino,
-          mode,
-          size: BigInt(size),
-          isDirectory: () => kind === 0o040000n,
-          isFile: () => kind === 0o100000n,
-          isSymbolicLink: () => kind === 0o120000n,
+          dev: info.dev.toString(),
+          ino: info.ino.value.toString(),
+          mode: BigInt(info.mode),
+          size: ByteSize.toBigInt(info.size),
+          isDirectory: () => info.type === "Directory",
+          isFile: () => info.type === "File",
+          isSymbolicLink: () => info.type === "SymbolicLink",
         };
       });
       const optional = Effect.fnUntraced(function* (location: string) {

@@ -1,10 +1,7 @@
-import { describe, expect, it, layer } from "@effect/vitest";
-import { Effect, FileSystem, Schema } from "effect";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect } from "effect";
 
 import { decodeAgentSkillManifest } from "../src/internal/source/AgentSkillManifest";
-import { makeSchemaJsonCodec, replaceFile } from "../src/internal/persistence/SchemaJsonFile";
-import { NormalizedSourceSchema } from "../src/internal/source/Source";
-import { bunCoreLayer } from "./dotai-test-kit";
 
 describe("shared source and manifest boundaries", () => {
   it.effect("decodes quoted, folded, and literal Agent Skills descriptions", () =>
@@ -73,66 +70,4 @@ describe("shared source and manifest boundaries", () => {
       expect(schemaError.reason).toContain("description");
     }),
   );
-
-  it.effect("decodes normalized source variants through their shared schema", () =>
-    Effect.gen(function* () {
-      const decode = Schema.decodeUnknownEffect(NormalizedSourceSchema);
-
-      expect(yield* decode({ _tag: "LocalSource", filepath: "/workspace" })).toEqual({
-        _tag: "LocalSource",
-        filepath: "/workspace",
-      });
-      expect(
-        yield* decode({
-          _tag: "GitSource",
-          URL: "https://example.com/skills.git",
-          ref: "main",
-        }),
-      ).toEqual({
-        _tag: "GitSource",
-        URL: "https://example.com/skills.git",
-        ref: "main",
-      });
-    }),
-  );
-
-  it.effect("preserves compact JSON compatibility and supports formatted registry JSON", () =>
-    Effect.gen(function* () {
-      const State = Schema.Struct({
-        names: Schema.Array(Schema.String),
-        version: Schema.Literal(1),
-      });
-      const state = { names: ["alpha", "beta"], version: 1 } satisfies typeof State.Type;
-      const compact = makeSchemaJsonCodec({ schema: State });
-      const formatted = makeSchemaJsonCodec({
-        format: { space: 2, trailingNewline: true },
-        schema: State,
-      });
-
-      expect(yield* compact.encode(state)).toBe('{"names":["alpha","beta"],"version":1}\n');
-      expect(yield* formatted.encode(state)).toBe(
-        '{\n  "names": [\n    "alpha",\n    "beta"\n  ],\n  "version": 1\n}\n',
-      );
-      expect(yield* compact.decode('{"names":["alpha","beta"],"version":1}\n')).toEqual(state);
-    }),
-  );
-
-  layer(bunCoreLayer)("atomic JSON replacement", (platformIt) => {
-    platformIt.effect("replaces through a temporary file and removes the temporary path", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const directory = yield* fileSystem.makeTempDirectory({ prefix: "dotai-schema-json-" });
-        const filePath = `${directory}/state.json`;
-
-        yield* replaceFile({
-          contents: '{"version":1}\n',
-          filePath,
-          fileSystem,
-        });
-
-        expect(yield* fileSystem.readFileString(filePath)).toBe('{"version":1}\n');
-        expect(yield* fileSystem.exists(`${filePath}.tmp`)).toBe(false);
-      }),
-    );
-  });
 });

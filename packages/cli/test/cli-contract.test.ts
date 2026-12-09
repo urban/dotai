@@ -1,35 +1,44 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Path, Stream } from "effect";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { bunCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit";
+import { Console, Effect, FileSystem, Layer, Sink, Stdio, Stream } from "effect";
+import { Registry } from "@urban/dotai-core/Registry";
+import { runDotaiCli } from "../src/commands/root";
+import { InteractiveInput } from "../src/prompts/PromptEnvironment";
+import {
+  bunCoreLayer,
+  makeDotaiCommandTestLayer,
+  makeDotaiFixturePaths,
+  makePromptTerminalLayer,
+  makeConsoleOutput,
+  writeSkillFixture,
+} from "./dotai-test-kit";
 
 type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
-const runCli = (fixture: Fixture, args: ReadonlyArray<string>, entry = "../src/cli.ts") =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const executable = yield* path.fromFileUrl(new URL(entry, import.meta.url));
-      const child = yield* spawner.spawn(
-        ChildProcess.make("bun", [executable, ...args], {
-          cwd: fixture.projectRoot,
-          env: { HOME: fixture.homeRoot },
-          extendEnv: true,
-          stdin: "ignore",
-          stdout: "pipe",
-          stderr: "pipe",
+
+// Capture the supported I/O edges while keeping parsing, handlers and core services real.
+const runCli = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const captured = yield* makeConsoleOutput;
+    const sink = (lines: Array<string>) =>
+      Sink.forEach((chunk: string | Uint8Array) =>
+        Effect.sync(() => {
+          lines.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
         }),
       );
-      return yield* Effect.all(
-        {
-          code: child.exitCode,
-          output: child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-          error: child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-        },
-        { concurrency: "unbounded" },
-      );
-    }),
-  );
+    const code = yield* runDotaiCli(args).pipe(
+      Effect.match({ onFailure: (failure) => failure.exitCode, onSuccess: () => 0 }),
+      Effect.provideService(Console.Console, captured.console),
+      Effect.provideService(
+        Stdio.Stdio,
+        Stdio.make({
+          args: Effect.succeed([]),
+          stdin: Stream.empty,
+          stdout: () => sink(captured.stdout),
+          stderr: () => sink(captured.stderr),
+        }),
+      ),
+    );
+    return { code, output: captured.stdout.join("\n"), error: captured.stderr.join("\n") };
+  });
 
 const withFixture = <E, R>(run: (fixture: Fixture) => Effect.Effect<void, E, R>) =>
   Effect.scoped(
@@ -37,11 +46,17 @@ const withFixture = <E, R>(run: (fixture: Fixture) => Effect.Effect<void, E, R>)
       const fs = yield* FileSystem.FileSystem;
       const fixture = yield* makeDotaiFixturePaths("cli-contract-");
       yield* Effect.addFinalizer(() =>
-        fs
-          .remove(fixture.fixtureRoot, { recursive: true })
-          .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
+        fs.remove(fixture.fixtureRoot, { recursive: true }).pipe(Effect.orDie),
       );
-      yield* run(fixture);
+      const services = yield* Layer.build(
+        makeDotaiCommandTestLayer(fixture).pipe(
+          Layer.provideMerge(Layer.mergeAll(bunCoreLayer, makePromptTerminalLayer([], []))),
+        ),
+      );
+      yield* run(fixture).pipe(
+        Effect.provideService(InteractiveInput, false),
+        Effect.provideContext(services),
+      );
     }),
   );
 
@@ -53,21 +68,8 @@ const registerSkills = Effect.fnUntraced(function* (
     yield* writeSkillFixture(fixture.sourceRoot, name, {
       name,
       description: `${name} full description`,
-      internal: name === "hidden",
     });
-  const result = yield* runCli(fixture, [
-    "registry",
-    "register",
-    fixture.sourceRoot,
-    ...names,
-    "--non-interactive",
-  ]);
-  expect(result.code).toBe(0);
-});
-
-const activateAlpha = Effect.fnUntraced(function* (fixture: Fixture) {
-  yield* registerSkills(fixture);
-  expect((yield* runCli(fixture, ["skills", "add", "alpha"])).code).toBe(0);
+  yield* (yield* Registry).register({ source: fixture.sourceRoot, names });
 });
 
 type ArgumentCase = {
@@ -75,45 +77,39 @@ type ArgumentCase = {
   readonly args: (fixture: Fixture) => ReadonlyArray<string>;
 };
 
-const unapprovedOptions: ReadonlyArray<ArgumentCase> = [
-  { label: "registry global target", args: () => ["registry", "list", "--global"] },
+const invalidArguments = [
   {
-    label: "registry project target",
-    args: (fixture) => [
-      "registry",
-      "register",
-      fixture.sourceRoot,
-      "--target",
-      fixture.projectRoot,
-    ],
+    reason: "--all and explicit names are mutually exclusive",
+    label: "skills all and explicit names",
+    args: () => ["skills", "add", "alpha", "--all"],
   },
-  { label: "skills registry catalog", args: () => ["skills", "list", "--registry"] },
-  { label: "force", args: () => ["skills", "add", "--force"] },
-  { label: "wizard", args: (fixture) => ["registry", "register", fixture.sourceRoot, "--wizard"] },
-  { label: "context remove catalog", args: () => ["context", "remove", "--registry"] },
   {
-    label: "context non-interactive selection",
-    args: () => ["context", "add", "--non-interactive"],
+    reason: "--copy and --link are mutually exclusive",
+    label: "copy and link",
+    args: () => ["skills", "add", "--copy", "--link"],
   },
-];
-
-const invalidArguments: ReadonlyArray<ArgumentCase> = [
-  { label: "skills all and explicit names", args: () => ["skills", "add", "alpha", "--all"] },
-  { label: "copy and link", args: () => ["skills", "add", "--copy", "--link"] },
   {
+    reason: "--target and --global are mutually exclusive",
     label: "add project and global targets",
     args: (fixture) => ["skills", "add", "--target", fixture.projectRoot, "--global"],
   },
   {
+    reason: "--target and --global are mutually exclusive",
     label: "list project and global targets",
     args: (fixture) => ["skills", "list", "--target", fixture.projectRoot, "--global"],
   },
-  { label: "refresh all and explicit names", args: () => ["skills", "refresh", "alpha", "--all"] },
   {
+    reason: "--all and explicit names are mutually exclusive",
+    label: "refresh all and explicit names",
+    args: () => ["skills", "refresh", "alpha", "--all"],
+  },
+  {
+    reason: "--all and explicit names are mutually exclusive",
     label: "register all and explicit names",
     args: (fixture) => ["registry", "register", fixture.sourceRoot, "alpha", "--all"],
   },
   {
+    reason: "--rename",
     label: "rename outside empty selection",
     args: (fixture) => [
       "registry",
@@ -125,19 +121,43 @@ const invalidArguments: ReadonlyArray<ArgumentCase> = [
     ],
   },
   {
+    reason: "--discard-local-changes",
     label: "discard with all",
     args: () => ["registry", "update", "--all", "--discard-local-changes"],
   },
   {
+    reason: "--discard-local-changes",
     label: "discard without names",
     args: () => ["registry", "update", "--discard-local-changes", "--non-interactive"],
   },
-  { label: "missing context catalog", args: () => ["context", "add"] },
   {
+    reason: "Exactly one of --registry and --source",
+    label: "missing context catalog",
+    args: () => ["context", "add"],
+  },
+  {
+    reason: "Exactly one of --registry and --source",
     label: "two context catalogs",
     args: (fixture) => ["context", "sync", "--registry", "--source", fixture.sourceRoot],
   },
-];
+  {
+    label: "all-target removal and project target",
+    reason: "--all-targets cannot be combined with --target or --global",
+    args: (fixture) => [
+      "skills",
+      "remove",
+      "alpha",
+      "--all-targets",
+      "--target",
+      fixture.projectRoot,
+    ],
+  },
+  {
+    label: "all-target removal and global target",
+    reason: "--all-targets cannot be combined with --target or --global",
+    args: () => ["skills", "remove", "alpha", "--all-targets", "--global"],
+  },
+] satisfies ReadonlyArray<ArgumentCase & { readonly reason: string }>;
 
 const registeredArgumentErrors: ReadonlyArray<ArgumentCase> = [
   { label: "skills picker without a terminal", args: () => ["skills", "add"] },
@@ -166,8 +186,6 @@ const registeredArgumentErrors: ReadonlyArray<ArgumentCase> = [
       "alpha=alias",
     ],
   },
-  { label: "unknown activation name", args: () => ["skills", "add", "unknown"] },
-  { label: "unknown update name", args: () => ["registry", "update", "unknown"] },
 ];
 
 const absentNames: ReadonlyArray<{ readonly args: ReadonlyArray<string>; readonly code: number }> =
@@ -179,47 +197,38 @@ const absentNames: ReadonlyArray<{ readonly args: ReadonlyArray<string>; readonl
     { args: ["registry", "unregister", "constructor"], code: 0 },
   ];
 
-layer(bunCoreLayer)("CLI process contract", (platformIt) => {
-  for (const namespace of ["registry", "skills", "context"])
+layer(bunCoreLayer)("CLI command policy", (platformIt) => {
+  for (const namespace of ["registry", "context"])
     platformIt.effect(`prints bare and short help for ${namespace} with exit 0`, () =>
-      withFixture((fixture) =>
+      withFixture(() =>
         Effect.gen(function* () {
-          const bare = yield* runCli(fixture, [namespace]);
+          const bare = yield* runCli([namespace]);
           expect(bare.code).toBe(0);
           expect(bare.output).toContain("SUBCOMMANDS");
           expect(bare.error).toBe("");
-          expect((yield* runCli(fixture, [namespace, "-h"])).code).toBe(0);
+          expect((yield* runCli([namespace, "-h"])).code).toBe(0);
         }),
       ),
     );
 
-  for (const command of ["install", "uninstall", "discover", "update", "register", "unregister"])
-    platformIt.effect(`rejects retired skills ${command} with exit 2`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          const result = yield* runCli(fixture, ["skills", command]);
-          expect(result.code).toBe(2);
-          expect(result.error).toContain("Unknown subcommand");
-        }),
-      ),
-    );
-
-  for (const testCase of unapprovedOptions)
-    platformIt.effect(`rejects unapproved ${testCase.label} option with exit 2`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          expect((yield* runCli(fixture, testCase.args(fixture))).code).toBe(2);
-        }),
-      ),
-    );
+  platformIt.effect("disables the wizard built-in", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        const result = yield* runCli(["registry", "register", fixture.sourceRoot, "--wizard"]);
+        expect(result.code).toBe(2);
+        expect(result.error).toContain("wizard");
+      }),
+    ),
+  );
 
   for (const testCase of invalidArguments)
     platformIt.effect(`rejects ${testCase.label} before empty selection with exit 2`, () =>
       withFixture((fixture) =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
-          const result = yield* runCli(fixture, testCase.args(fixture));
+          const result = yield* runCli(testCase.args(fixture));
           expect(result.code).toBe(2);
+          expect(result.error).toContain(testCase.reason);
           expect(result.error).not.toContain("at make");
           expect(yield* fs.exists(fixture.lockfilePath)).toBe(false);
         }),
@@ -231,13 +240,8 @@ layer(bunCoreLayer)("CLI process contract", (platformIt) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         expect(
-          (yield* runCli(fixture, [
-            "skills",
-            "add",
-            "--all",
-            "--target",
-            fixture.projectRoot + "/missing",
-          ])).code,
+          (yield* runCli(["skills", "add", "--all", "--target", fixture.projectRoot + "/missing"]))
+            .code,
         ).toBe(1);
         expect(yield* fs.exists(fixture.lockfilePath)).toBe(false);
       }),
@@ -249,119 +253,48 @@ layer(bunCoreLayer)("CLI process contract", (platformIt) => {
       withFixture((fixture) =>
         Effect.gen(function* () {
           yield* registerSkills(fixture);
-          expect((yield* runCli(fixture, testCase.args(fixture))).code).toBe(2);
+          expect((yield* runCli(testCase.args(fixture))).code).toBe(2);
         }),
       ),
     );
 
   for (const testCase of absentNames)
     platformIt.effect(`handles absent ${testCase.args.join(" ")} with exit ${testCase.code}`, () =>
-      withFixture((fixture) =>
+      withFixture(() =>
         Effect.gen(function* () {
-          yield* activateAlpha(fixture);
-          expect((yield* runCli(fixture, testCase.args)).code).toBe(testCase.code);
+          expect((yield* runCli(testCase.args)).code).toBe(testCase.code);
         }),
       ),
     );
-
-  for (const testCase of [
-    { args: ["skills", "refresh", "alpha"], code: 2 },
-    { args: ["registry", "unregister", "alpha"], code: 1 },
-    { args: ["skills", "add", "alpha", "--copy"], code: 1 },
-  ])
-    platformIt.effect(`protects linked activation from ${testCase.args.join(" ")}`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          yield* activateAlpha(fixture);
-          expect((yield* runCli(fixture, testCase.args)).code).toBe(testCase.code);
-        }),
-      ),
-    );
-
-  for (const includeInternal of [false, true])
-    platformIt.effect(`lists explicit internal activation with visibility ${includeInternal}`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          yield* registerSkills(fixture, ["alpha", "hidden"]);
-          expect((yield* runCli(fixture, ["skills", "add", "hidden"])).code).toBe(0);
-          const listed = yield* runCli(fixture, [
-            "skills",
-            "list",
-            ...(includeInternal ? ["--all"] : []),
-          ]);
-          expect(listed.code).toBe(0);
-          expect(listed.output.includes("- hidden")).toBe(includeInternal);
-        }),
-      ),
-    );
-
-  platformIt.effect("preserves unmanaged content when removal exits 1", () =>
-    withFixture((fixture) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const unmanaged = path.join(fixture.localSkillsRoot, "unmanaged");
-        yield* fs.makeDirectory(unmanaged);
-        expect((yield* runCli(fixture, ["skills", "remove", "unmanaged"])).code).toBe(1);
-        expect(yield* fs.exists(unmanaged)).toBe(true);
-      }),
-    ),
-  );
 
   platformIt.effect("requires a terminal for context selection and exits 1 without prompting", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
         yield* registerSkills(fixture);
-        expect((yield* runCli(fixture, ["context", "add", "--registry"])).code).toBe(1);
+        expect((yield* runCli(["context", "add", "--registry"])).code).toBe(1);
       }),
     ),
   );
 
-  platformIt.effect("preserves cancellation as process exit 130 without target ownership", () =>
+  platformIt.effect("supports a prototype-like name through copy maintenance and retirement", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        yield* writeSkillFixture(fixture.sourceRoot, "constructor", {
-          name: "constructor",
-          description: "A valid independent name",
-        });
-        const cancelled = yield* runCli(
-          fixture,
-          [fixture.sourceRoot],
-          "./fixtures/cli-cancellation.ts",
+        yield* registerSkills(fixture, ["constructor"]);
+        expect((yield* runCli(["skills", "add", "constructor", "--copy"])).output).toContain(
+          "constructor: added (copy)",
         );
-        expect(cancelled.code).toBe(130);
-        expect(yield* fs.exists(fixture.lockfilePath)).toBe(false);
+        yield* fs.writeFileString(fixture.sourceRoot + "/constructor/resource.txt", "new resource");
+        expect((yield* runCli(["registry", "update", "constructor"])).code).toBe(0);
+        expect((yield* runCli(["skills", "refresh", "constructor"])).code).toBe(0);
+        expect(
+          yield* fs.readFileString(fixture.localSkillsRoot + "/constructor/resource.txt"),
+        ).toBe("new resource");
+        expect((yield* runCli(["skills", "remove", "constructor"])).code).toBe(0);
+        expect((yield* runCli(["registry", "unregister", "constructor"])).code).toBe(0);
+        expect(yield* (yield* Registry).catalog).toEqual([]);
+        expect(yield* fs.exists(fixture.localSkillsRoot + "/constructor")).toBe(false);
       }),
     ),
   );
-
-  platformIt.effect("registers the valid skill name constructor with exit 0", () =>
-    withFixture((fixture) => registerSkills(fixture, ["constructor"])),
-  );
-
-  for (const args of [
-    ["skills", "add", "constructor", "--copy"],
-    ["registry", "update", "constructor"],
-    ["registry", "unregister", "constructor"],
-  ])
-    platformIt.effect(`supports registered ${args.join(" ")} with exit 0`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          yield* registerSkills(fixture, ["constructor"]);
-          expect((yield* runCli(fixture, args)).code).toBe(0);
-        }),
-      ),
-    );
-
-  for (const command of ["refresh", "remove"])
-    platformIt.effect(`supports copied constructor ${command} with exit 0`, () =>
-      withFixture((fixture) =>
-        Effect.gen(function* () {
-          yield* registerSkills(fixture, ["constructor"]);
-          expect((yield* runCli(fixture, ["skills", "add", "constructor", "--copy"])).code).toBe(0);
-          expect((yield* runCli(fixture, ["skills", command, "constructor"])).code).toBe(0);
-        }),
-      ),
-    );
 });

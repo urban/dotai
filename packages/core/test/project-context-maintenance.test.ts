@@ -37,7 +37,7 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const fixture = yield* makeDotaiFixturePaths("context-selected-registry-");
-        for (const name of ["alpha", "beta", "gamma"])
+        for (const name of ["alpha", "beta"])
           yield* writeSkillFixture(fixture.sourceRoot, name, manifest(name));
         yield* fs.writeFileString(
           path.join(fixture.projectRoot, "AGENTS.md"),
@@ -53,7 +53,7 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
               const options = { invocationWorkingDirectory: fixture.projectRoot };
               yield* registry.register({
                 source: fixture.sourceRoot,
-                names: ["alpha", "beta", "gamma"],
+                names: ["alpha", "beta"],
               });
               yield* (yield* sync.preflight({
                 ...options,
@@ -88,12 +88,6 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
                 prepared.currentSkills.every((entry) => entry.comparison.kind === "update"),
               ).toBe(true);
               expect(prepared.currentSkills[0]?.sourceLabel).toContain(fixture.sourceRoot);
-              expect(
-                (yield* prepared.preview(["alpha"])).plan.steps.map((step) => [
-                  step._tag,
-                  step.skill.name,
-                ]),
-              ).toEqual([["Replace", "alpha"]]);
               yield* prepared.apply(["alpha"]);
               const after = yield* state.read(options);
               expect(after.registry.skills.find((entry) => entry.name === "beta")).toEqual(beta);

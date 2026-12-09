@@ -41,6 +41,7 @@
           "@effect/platform-bun/BunTerminal",
           "@effect/platform-node-shared/NodeCrypto",
           "@effect/vitest",
+          "effect/ByteSize#toBigInt",
           "effect/FileSystem",
           "effect/Path",
           "effect/PlatformError",

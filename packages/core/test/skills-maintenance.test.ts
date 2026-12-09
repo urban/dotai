@@ -90,21 +90,12 @@ describe("registered activation maintenance", () => {
           expect(
             yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", ".hidden")),
           ).toBe("hidden");
-        }),
-      ),
-    );
-
-    it.effect("leaves current copy metadata and central generation unchanged on refresh", () =>
-      withRefreshFixture(["alpha"], "copy", (paths) =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const maintenance = yield* SkillActivationMaintenance;
           const store = yield* RegistryStore;
           const state = yield* store.read;
           const manifest = yield* fs.readFileString(paths.lockfilePath);
-          expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes[0]?.status).toBe(
-            "unchanged",
-          );
+          expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes).toEqual([
+            { name: "alpha", status: "unchanged" },
+          ]);
           expect(yield* store.read).toEqual(state);
           expect(yield* fs.readFileString(paths.lockfilePath)).toBe(manifest);
         }),
