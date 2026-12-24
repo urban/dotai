@@ -19,5 +19,5 @@ does not need a changeset or version bump.
 
 For local release preparation, `bun run release:version` applies queued changesets
 and updates the lockfile. Review the resulting files, add release notes, and
-commit before tagging. See the repository README for GitHub/npm setup and the
+commit before tagging. See the [release guide](../docs/releasing.md) for GitHub/npm setup and the
 first-release procedure.
