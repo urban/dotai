@@ -1,10 +1,58 @@
 ## Development Workflow
 
-- The git base branch is `main`
-- Use `bun` as the package manager
+- The git base branch is `main`.
+- Follow the [CLI design rules](DESIGN.md) when adding or changing commands,
+  help, terminal output, prompts or progress indicators.
+- Use Node.js 24 or later and the pnpm version pinned in `package.json`.
+  Run `pnpm install --frozen-lockfile` to reproduce the workspace. Keep exact
+  external pins in the default `pnpm-workspace.yaml` catalog and use `catalog:`
+  in each consuming package. Use `workspace:*` for the local core dependency.
+- After changes, run `pnpm check` from the root. Review automatic fixes and
+  rerun after repairs. CI rejects uncommitted fixes. Lefthook runs this same
+  check and stages repairs on already-staged paths. Keep partial edits separate
+  and resolve restoration conflicts before retrying. Hook installation is
+  explicit with `pnpm run hooks:install`.
+- `pnpm build` uses `tsc -b` and project references to build core before CLI.
+  Both packages ship ESM and declarations from `dist`. Use NodeNext-compatible
+  relative imports ending in `.js` in package source. Keep tests and tooling
+  out of the published files. `pnpm run cli --help` builds and runs the CLI.
+- `pnpm typecheck` uses TSRS in fast mode across production code, tests and
+  tooling. Keep its version compatible with the Effect wrapper and Oxlint.
+  The lint command uses the wrapper directly without patching the pnpm store.
+  Run the source guard before and after lint fixes to catch type-only imports.
+- Extend Cloudflare and Effect recommended in `oxlint.config.ts`. Keep warnings
+  fatal and apply the same safety rules in tests. `pnpm run check:diagnostics`
+  exercises broken and corrected examples without applying fixes.
+- Install Maple Local on `PATH` for the gate and pre-commit hook. See the
+  [development instructions](README.md#local-development). `pnpm run check:maple`
+  checks raw OTLP and independently retrieves success and failure traces for
+  context status and mutations, registry writes, skill mutations and repository
+  changes from a disposable offline store. Trace confirmed context application
+  through completion and check repository service failures even on exit zero.
+  Verify refused writes, failed saves and recovery across CLI restarts.
+  Use only disposable projects and local Git remotes. Keep checks bounded,
+  report trace IDs, spans, statuses and disclosure checks, and never retain raw
+  payloads.
+- The CLI owns the Node runtime and platform layers. Core stays independent
+  of the host. Preserve the public core subpaths, fixed Changesets group and
+  isolated tarball checks. Never publish as part of validation.
+- Use the branded UUID schemas in `RegistryState.ts` for registry IDs,
+  registration IDs, target IDs and registry generations. Preserve their plain
+  JSON string representation. Keep validated skill names, verified commits and
+  canonical paths branded inside core. Use `Record.toEntries` to preserve skill
+  and target keys. Check live path identity with `realPath` even after decoding
+  the stored path.
+- The CLI manifest owns the version shown by `dotai --version` and `cliVersion`.
+  Keep both packed consumers under TSRS. With the entry declaration removed
+  from a disposable installation, JavaScript must still run and TSRS must
+  diagnose the missing declaration for that package.
 
-After making changes, run `bun run check` to run all validations. This will check
-for linting errors, formatting issues, type errors, and run test.
+The [Stack standards](https://the-stack.urbanfaubion.com/docs/references/changelog.md)
+reviewed for the workspace migration were `73535241fb72250c`. The local Stack
+checkout used for linting and local tracing records `4e516a11cbea4540`.
+The package verification review used `9918047f1799ac23`.
+For CLI changes, check stdout, stderr, exit status and what survives a restart
+using disposable home and project directories.
 
 ## Code Quality Standards
 
@@ -70,6 +118,6 @@ When executing coding tasks, use repos within `.dotai/repos/` as read-only refer
 - Do not copy repository-specific product behavior, package-manager choices, or release workflow. This repository's specifications and instructions remain authoritative whenever they differ.
 - Do not edit the reference repositories or import application code from them.
 
-### Effect
+## Effect
 
-When writing Effect code, inspect `.dotai/repos/effect/` for idiomatic usage, tests, module structure, and API design. Treat `.dotai/repos/effect/LLMS.md` as authoritative for Effect patterns.
+When writing Effect code, inspect `.agents/context/repos/effect/` for idiomatic usage, tests, module structure and API design. Treat `.agents/context/repos/effect/LLMS.md` as authoritative for Effect patterns. Verify API availability against the installed version. Use the read-only `.dotai/repos/effect/` checkout to consult release-tagged tests when needed.

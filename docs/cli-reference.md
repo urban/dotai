@@ -3,6 +3,42 @@
 Detailed command behavior, ownership, storage, and recovery guidance for `dotai`.
 For setup and a quick start, see the [README](../README.md).
 
+The [CLI design guide](../DESIGN.md) documents the terminal conventions.
+The [interactive design review](./cli-experience.html) compares the earlier
+output with the proposal. Its images are snapshots. Run `dotai <group> <command> --help`
+for current usage, arguments and flags.
+
+## Reading reports
+
+Reports start with scope, counts and status. Use `--verbose` to inspect the
+evidence behind a status without changing the target.
+
+| Command                          | Additional detail                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------- |
+| `dotai registry list --verbose`  | Registered sources, current and observed fingerprints and available Git commit IDs |
+| `dotai skills list --verbose`    | Target and activation sources for links and copies                                 |
+| `dotai context status --verbose` | Manifest, synchronization state, origins and installed or available versions       |
+
+`--all` on the two list commands includes internal skills. It can be combined
+with `--verbose`. Use `NO_COLOR=1` to turn off color. Help and reports go to
+stdout. Syntax errors go to stderr with usage and a command-specific help hint.
+Human-readable labels and spacing may change between releases.
+
+In a terminal, `repos add` shows whether it is cloning or pulling. Registry
+commands show source inspection and progress for each selected skill. Skill
+changes use the same rows, with one row per affected target for
+`skills remove --all-targets`. A red down arrow means queued, a yellow spinner
+marks active work, and green and gray checks distinguish saved changes from
+unchanged items. A queue can wait while Dotai checks the rest of the selection.
+
+Context commands show separate progress for checking, preparing the preview
+and applying confirmed changes. Progress stops for selection and confirmation.
+Final reports use the same aligned `✓` rows for a single result and a batch.
+Green means a confirmed change. Gray marks unchanged items, read-only findings
+and pulls whose effect could not be verified. Multiple changes get a summary
+with separate counts for changed and unchanged items. Redirecting stdout
+omits progress frames and preserves the final report.
+
 ## Skill format
 
 Each skill is a directory containing a `SKILL.md` file with YAML frontmatter:
@@ -22,30 +58,29 @@ Each toolbox is independent. Supporting scripts, references, and assets belong i
 
 ## Run the CLI
 
-`dotai` runs on Bun. In a repo checkout:
+`dotai` runs on Node.js 24 or later. From a checkout, run
 
 ```sh
-bun install
-bun run cli -- --help
+pnpm install --frozen-lockfile
+pnpm run cli --help
 ```
 
-You can also invoke the package entrypoint directly:
+To invoke the compiled entrypoint directly, run
 
 ```sh
-bun run packages/cli/src/cli.ts --help
+pnpm build
+node packages/cli/dist/cli.js --help
 ```
 
-When installed as a package, the binary name is `dotai`.
-
-For local PATH testing with Bun's global link:
+To use `dotai` from another directory, link the built package from the
+repository root and keep pnpm’s global bin directory on your `PATH`.
 
 ```sh
-cd packages/cli
-bun link
+pnpm add --global "link:$PWD/packages/cli"
 dotai --help
 ```
 
-`bun link` creates a linked `dotai` binary that points at the CLI package entrypoint. If `dotai --help` fails while `bun run cli -- --help` works, verify that Bun is installed and available on your `PATH`.
+After editing the source, run `pnpm build` to refresh the linked CLI.
 
 ### Register a source, then activate names
 
@@ -165,6 +200,10 @@ dotai context sync ../my-project --source github:example/agent-skills#main
 
 `status` separates local snapshot health from source updates, retirement, unavailability, and identity conflicts, and reports routing, unmanaged paths, and Git tracking/ignore advisories. It never fetches, activates, or rewrites content. Direct Git provenance is reported as unverified rather than claiming the remote was checked. Registry mode reads current registered content without fetching originals. Missing sources do not invalidate otherwise readable local snapshots; corrupt ownership/routing is not treated as empty state.
 
+Declining a preview or interrupting context selection or confirmation leaves
+the project unchanged and exits with status `0`. This differs from interrupting
+a registry or skills picker, which exits with status `130`.
+
 ### Review and recover context with Git
 
 Project context owns these tracked paths in the target:
@@ -262,10 +301,40 @@ dotai repos delete effect
 dotai repos delete effect --force
 ```
 
+`repos list` reports managed checkouts as `Found` without contacting remotes.
+`repos init`, `link` and `unlink` use gray checks for an existing store,
+an existing link or an already absent link. The source path and any
+`.gitignore` change appear below the link.
+
+`repos update` checks up to four tracked branches in parallel, then pulls up
+to two checkouts at a time using fast-forward only. The list stays in name
+order. A red arrow marks a queued update, a yellow spinner marks work in
+progress and a green check marks a changed checkout. Gray checks mean the
+checkout was already current. A skipped checkout shows a reason and does
+not stop the others. The final report labels each checkout and counts
+updated, unchanged and skipped checkouts separately for multiple results.
+Redirected output contains only the final report.
+
+Repository commands report operational failures on stderr and exit with
+status `1`, including failed clones and pulls with `repos add`. A completed
+`repos update` exits with status `0` even if some checkouts were skipped.
+Inspect the reported skips before relying on every checkout being current.
+
 `repos delete` removes a managed global checkout after verifying that its Git working tree is
 clean. Use `--force` to remove a dirty checkout or one whose Git status cannot be determined. The
 command also cleans up registered project links that still target the checkout and warns about any
 links that require manual removal.
+
+`repos link`, `repos unlink` and `repos delete` take turns updating the shared
+link registry, including when they run in different projects. After five seconds
+of contention, the waiting command reports the lock and stops without changing
+links. Retry when the other command finishes.
+
+If a crash leaves `~/.dotai/repo-links.json.lock`, stop repository writers and
+verify none is active before removing the stale lock. Inspect the affected
+checkout and project links first. After a failed save, rerun `repos link NAME`
+from the project to register an existing link, or `repos unlink NAME` to clear
+an absent one. Check a partially completed deletion before retrying it.
 
 ## Files it manages
 

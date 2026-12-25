@@ -64,6 +64,8 @@ Inspect your library:
 dotai registry list
 ```
 
+Use `dotai registry list --verbose` to compare the current fingerprint with the one last recorded. For an active skill, `dotai skills list --verbose` shows its source. For project guidance, `dotai context status --verbose` shows installed and available versions.
+
 **Check your result:** `code-review` is registered, but no project has gained it. Registration does not create a global activation or change any project's `AGENTS.md`.
 
 ## 2. Try it in one project and improve it through real work
