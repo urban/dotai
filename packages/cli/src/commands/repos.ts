@@ -1,16 +1,26 @@
-import { Console, Effect, Stdio, Stream } from "effect";
+import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
+import { CliReportedError } from "./CliErrors.js";
+import { renderReposUpdate } from "../output/RepositoryUpdateOutput.js";
 import { Repos } from "@urban/dotai-core/Repos";
 import {
+  renderReposAdd,
+  renderGitAdvisory,
   renderReposDelete,
   renderReposError,
   renderReposInit,
   renderReposLink,
   renderReposList,
   renderReposUnlink,
-  renderReposUpdate,
-} from "../output/ReposOutput";
+} from "../output/ReposOutput.js";
+
+const reportFailure = (error: Parameters<typeof renderReposError>[0]) =>
+  error.pipe(
+    renderReposError,
+    Console.error,
+    Effect.andThen(CliReportedError.make({ exitCode: 1 })),
+  );
 
 const initCommand = Command.make(
   "init",
@@ -20,7 +30,7 @@ const initCommand = Command.make(
 
     yield* repos.init.pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onFailure: reportFailure,
         onSuccess: (result) => Console.log(renderReposInit(result)),
       }),
     );
@@ -37,7 +47,7 @@ const listCommand = Command.make(
 
     yield* repos.list.pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onFailure: reportFailure,
         onSuccess: (repoNames) => Console.log(renderReposList(repoNames)),
       }),
     );
@@ -52,11 +62,8 @@ const updateCommand = Command.make(
 
     yield* repos.update.pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
-        onSuccess: (results) => {
-          const output = renderReposUpdate(results);
-          return output === undefined ? Effect.void : Console.log(output);
-        },
+        onFailure: reportFailure,
+        onSuccess: (results) => Console.log(renderReposUpdate({ results })),
       }),
     );
   }),
@@ -87,24 +94,17 @@ const addCommand = Command.make(
       })
       .pipe(
         Effect.matchEffect({
-          onFailure: (error) =>
-            Effect.gen(function* () {
-              if (error._tag === "GitCommandFailedError") {
-                const stdio = yield* Stdio.Stdio;
-                if (error.stdout.length > 0)
-                  yield* Stream.make(error.stdout).pipe(Stream.run(stdio.stdout()));
-                if (error.stderr.length > 0)
-                  yield* Stream.make(error.stderr).pipe(Stream.run(stdio.stderr()));
-              }
-              yield* error.pipe(renderReposError, Console.error);
-            }),
+          onFailure: reportFailure,
           onSuccess: (result) =>
             Effect.gen(function* () {
-              const stdio = yield* Stdio.Stdio;
-              if (result.stdout.length > 0)
-                yield* Stream.make(result.stdout).pipe(Stream.run(stdio.stdout()));
-              if (result.stderr.length > 0)
-                yield* Stream.make(result.stderr).pipe(Stream.run(stdio.stderr()));
+              yield* Console.log(renderReposAdd(result));
+              // Quiet Git still emits warnings and server-side advice. Preserve both channels.
+              if (result.stdout.trim().length > 0) {
+                yield* Console.log(result.stdout.trimEnd());
+              }
+              if (result.stderr.trim().length > 0) {
+                yield* Console.error(renderGitAdvisory(result.stderr));
+              }
             }),
         }),
       );
@@ -127,7 +127,7 @@ const linkCommand = Command.make(
 
     yield* repos.link({ repoName: input.repoName }).pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onFailure: reportFailure,
         onSuccess: (result) => Console.log(renderReposLink(result)),
       }),
     );
@@ -146,7 +146,7 @@ const unlinkCommand = Command.make(
 
     yield* repos.unlink({ repoName: input.repoName }).pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onFailure: reportFailure,
         onSuccess: (result) => Console.log(renderReposUnlink(result)),
       }),
     );
@@ -173,7 +173,7 @@ const deleteCommand = Command.make(
 
     yield* repos.delete(input).pipe(
       Effect.matchEffect({
-        onFailure: (error) => error.pipe(renderReposError, Console.error),
+        onFailure: reportFailure,
         onSuccess: (result) => Console.log(renderReposDelete(result)),
       }),
     );

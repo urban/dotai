@@ -1,18 +1,18 @@
 import { Effect, Console, FileSystem, Layer, Path } from "effect";
 import { expect, layer } from "@effect/vitest";
 import { stripVTControlCharacters } from "node:util";
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import {
-  bunCoreLayer,
-  bunCliTestLayer,
+  nodeCoreLayer,
+  nodeCliTestLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   makePromptTerminalLayer,
   makeConsoleOutput,
   writeInstalledSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
-layer(bunCoreLayer)("dotai skills list", (it) => {
+layer(nodeCoreLayer)("dotai skills list", (it) => {
   it.effect(
     "lists valid global skills, ignores invalid entries and leaves user content untouched",
     () =>
@@ -43,7 +43,7 @@ layer(bunCoreLayer)("dotai skills list", (it) => {
           const captured = yield* makeConsoleOutput;
           const services = yield* Layer.build(
             makeDotaiCommandTestLayer(fixture).pipe(
-              Layer.provideMerge(Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer([], []))),
+              Layer.provideMerge(Layer.mergeAll(nodeCliTestLayer, makePromptTerminalLayer([], []))),
             ),
           );
           yield* runDotaiCli(["skills", "list", "--global"]).pipe(
@@ -51,7 +51,7 @@ layer(bunCoreLayer)("dotai skills list", (it) => {
             Effect.provideService(Console.Console, captured.console),
           );
           expect(stripVTControlCharacters(captured.stdout.join("\n")).trimEnd()).toBe(
-            `Root: ${yield* fs.realPath(fixture.homeRoot)}\n- linked-skill (unmanaged)\n- valid-skill (unmanaged)`,
+            `GLOBAL SKILLS  2\n  ${"linked-skill".padEnd(33)}Unmanaged\n    Not owned by Dotai; preserved.\n\n  ${"valid-skill".padEnd(33)}Unmanaged\n    Not owned by Dotai; preserved.`,
           );
           expect(yield* fs.readDirectory(fixture.globalSkillsRoot)).toEqual(before);
           expect(yield* fs.readFileString(path.join(broken, "SKILL.md"))).toBe("# broken\n");

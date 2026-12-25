@@ -5,6 +5,7 @@ export class CliInputError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("CliInputError", {
   reason: Schema.String,
+  retry: Schema.optionalKey(Schema.String),
 }) {
   override readonly [Runtime.errorExitCode] = 2;
   override get message(): string {

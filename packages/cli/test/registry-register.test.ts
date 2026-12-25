@@ -2,17 +2,17 @@ import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Terminal } from "effect";
 import { TestConsole } from "effect/testing";
 import { Registry } from "@urban/dotai-core/Registry";
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import {
-  bunCoreLayer,
-  bunCommandLayer,
+  nodeCoreLayer,
+  nodeCommandLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 describe("shared registry registration", () => {
-  layer(bunCoreLayer)("Bun platform", (platformIt) => {
+  layer(nodeCoreLayer)("Node platform", (platformIt) => {
     platformIt.effect(
       "exercises public registry discovery and exact-name registration commands",
       () =>
@@ -35,7 +35,7 @@ describe("shared registry registration", () => {
           });
           const runtime = ManagedRuntime.make(
             makeDotaiCommandTestLayer(paths).pipe(
-              Layer.provideMerge(Layer.mergeAll(bunCommandLayer, TestConsole.layer)),
+              Layer.provideMerge(Layer.mergeAll(nodeCommandLayer, TestConsole.layer)),
             ),
           );
           yield* Effect.promise(() =>
@@ -49,7 +49,7 @@ describe("shared registry registration", () => {
                   }),
                 );
                 expect(yield* TestConsole.logLines).toEqual([
-                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps\n  across multiple terminal\n  lines.",
+                  "AVAILABLE SKILLS  2\n✓ alpha    Found\n    Alpha\n✓ beta     Found\n    A full description that\n    wraps across multiple\n    terminal lines.",
                 ]);
                 yield* runDotaiCli(["registry", "discover", paths.sourceRoot, "--all"]).pipe(
                   Effect.provideService(Terminal.Terminal, {
@@ -58,8 +58,8 @@ describe("shared registry registration", () => {
                   }),
                 );
                 expect(yield* TestConsole.logLines).toEqual([
-                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps\n  across multiple terminal\n  lines.",
-                  "alpha\n  Alpha\n\nbeta\n  A full description that wraps across multiple terminal lines.\n\nhidden\n  Internal helper",
+                  "AVAILABLE SKILLS  2\n✓ alpha    Found\n    Alpha\n✓ beta     Found\n    A full description that\n    wraps across multiple\n    terminal lines.",
+                  "AVAILABLE SKILLS  2\n✓ alpha    Found\n    Alpha\n✓ beta     Found\n    A full description that wraps across multiple terminal lines.\n\nINTERNAL SKILLS  1\n✓ hidden    Found\n    Internal helper",
                 ]);
                 yield* runDotaiCli([
                   "registry",

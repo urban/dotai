@@ -1,29 +1,33 @@
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Terminal from "effect/Terminal";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, FileSystem, Path, Terminal } from "effect";
 import { Prompt } from "effect/cli";
 
-import { renderProjectContextVersion } from "../output/ProjectContextOutput";
-import { makeProvidePromptEnvironment } from "./PromptEnvironment";
-import { SkillSelection } from "./SkillSelection";
+import { makeProvidePromptEnvironment } from "./PromptEnvironment.js";
+import { SkillSelection } from "./SkillSelection.js";
 
 type PreparedProjectContextSync = import("@urban/dotai-core/ProjectContext").PreparedContext;
 
 const selectionChoice = (skill: PreparedProjectContextSync["currentSkills"][number]) => {
-  const labels = [skill.category, ...(skill.draft ? ["draft"] : [])];
+  const labels = [
+    ...(skill.category === "uncategorized" ? [] : [skill.category]),
+    ...(skill.draft ? ["draft"] : []),
+  ];
 
-  const versions =
-    skill.comparison.kind === "update"
-      ? "current " +
-        renderProjectContextVersion(skill.comparison.current) +
-        " -> available " +
-        renderProjectContextVersion(skill.snapshot)
-      : (skill.comparison.kind === "remove" ? "installed " : "available ") +
-        renderProjectContextVersion(skill.snapshot);
+  const version =
+    skill.comparison.kind === "update" &&
+    skill.comparison.current.kind === "git" &&
+    skill.snapshot.kind === "git"
+      ? "Revision  " +
+        skill.comparison.current.commit.slice(0, 8) +
+        " → " +
+        skill.snapshot.commit.slice(0, 8)
+      : skill.snapshot.kind === "git"
+        ? "Revision  " + skill.snapshot.commit.slice(0, 8)
+        : skill.comparison.kind === "update"
+          ? "Newer source content available."
+          : "";
   return {
-    title: skill.name + " [" + labels.join(", ") + "]",
-    description: [skill.description, skill.sourceLabel, versions].join("\n"),
+    title: skill.name + (labels.length > 0 ? " [" + labels.join(", ") + "]" : ""),
+    description: [skill.description, skill.sourceLabel, version].filter(Boolean).join("\n"),
     selected: false,
     value: skill.name,
   };
@@ -70,7 +74,14 @@ export class ProjectContextSelection extends Context.Service<
         ];
         return selection.choose({
           choices,
-          message: `Select project skills to ${prepared.mode}. Unselected entries remain unchanged.`,
+          submitLabel: "Preview",
+          guidance: "Unselected skills stay unchanged. Review the plan before applying it.",
+          message:
+            prepared.mode === "add"
+              ? "Add project guidance"
+              : prepared.mode === "remove"
+                ? "Remove project guidance"
+                : "Update project guidance",
         });
       };
 
@@ -82,8 +93,10 @@ export class ProjectContextSelection extends Context.Service<
             initial: false,
             message:
               input.deletionCount > 0
-                ? `Remove these ${input.deletionCount} selected project skills?`
-                : "Apply these selected project context changes?",
+                ? input.deletionCount === 1
+                  ? "Remove this project skill?"
+                  : `Remove these ${input.deletionCount} project skills?`
+                : "Apply these changes?",
           }).pipe(Prompt.run),
         );
 

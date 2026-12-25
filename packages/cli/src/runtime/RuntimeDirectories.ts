@@ -14,10 +14,11 @@ export const runtimeConfigLayer = Layer.succeed(
       const homeDirectory = Option.getOrElse(environment.home, () =>
         Option.getOrUndefined(environment.userProfile),
       );
-      if (homeDirectory === undefined)
+      if (homeDirectory === undefined) {
         return yield* MissingHomeDirectoryError.make({
           message: "Could not resolve the user home directory.",
         });
+      }
       return { currentWorkingDirectory: process.cwd(), homeDirectory };
     }).pipe(
       Effect.mapError(() =>

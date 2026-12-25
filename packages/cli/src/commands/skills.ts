@@ -1,11 +1,17 @@
-import { SkillSelection } from "../prompts/SkillSelection";
+import { chooseSkills } from "../prompts/SkillSelection.js";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { Registry } from "@urban/dotai-core/Registry";
-import { CliInputError } from "./CliErrors";
+import { CliInputError } from "./CliErrors.js";
 import { Skills } from "@urban/dotai-core/Skills";
-import { InteractiveInput } from "../prompts/PromptEnvironment";
-import { styleText } from "node:util";
+import { InteractiveInput } from "../prompts/PromptEnvironment.js";
+import { withActivity } from "../runtime/Activity.js";
+import { success, noChange, nameText } from "../output/Output.js";
+import {
+  renderSkillsList,
+  renderActivationReceipt,
+  renderAllTargets,
+} from "../output/SkillsOutput.js";
 
 type ActivationState = import("@urban/dotai-core/Skills").ActivationListEntry["state"];
 const isHealthyActivation = (state: ActivationState) =>
@@ -38,6 +44,10 @@ const listCommand = Command.make(
   "list",
   {
     ...targetOptions,
+    verbose: Flag.Boolean("verbose").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Show target paths and registered sources"),
+    ),
     all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Include internal activations"),
@@ -47,26 +57,15 @@ const listCommand = Command.make(
     const { global } = yield* skillsRootCommand;
     const result = yield* (yield* Skills).list({
       global,
-      ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
+      ...(Option.isSome(input.target) ? { target: input.target.value } : undefined),
     });
-    const visible = result.entries.filter((entry) => input.all || !entry.internal);
     yield* Console.log(
-      `Root: ${result.target.rootPath}${result.reconciled ? "\nReconciled verified moved target location in the shared registry." : ""}\n${
-        visible.length === 0
-          ? "No activated skills."
-          : visible
-              .map((entry) =>
-                entry.mode === "unmanaged"
-                  ? `- ${entry.name} (${styleText("red", "unmanaged", { validateStream: false })})`
-                  : [
-                      `- ${entry.name} (${entry.mode}): ${entry.state}`,
-                      ...[entry.description, entry.detail]
-                        .filter((line) => line.length > 0)
-                        .map((line) => `  ${line}`),
-                    ].join("\n"),
-              )
-              .join("\n")
-      }`,
+      renderSkillsList({
+        result,
+        all: input.all,
+        verbose: input.verbose,
+        explicitTarget: Option.isSome(input.target),
+      }),
     );
   }),
 ).pipe(
@@ -108,35 +107,54 @@ const addCommand = Command.make(
   },
   Effect.fnUntraced(function* (input) {
     const { global } = yield* skillsRootCommand;
-    if (global && Option.isSome(input.target))
+    if (global && Option.isSome(input.target)) {
       return yield* CliInputError.make({
-        reason: "--target and --global are mutually exclusive.",
+        reason: "--target and --global cannot be used together.",
       });
-    if (input.copy && input.link)
+    }
+    if (input.copy && input.link) {
       return yield* CliInputError.make({
-        reason: "--copy and --link are mutually exclusive.",
+        reason: "--copy and --link cannot be used together.",
       });
-    if (input.all && input.names.length > 0)
+    }
+    if (input.all && input.names.length > 0) {
       return yield* CliInputError.make({
-        reason: "--all and explicit names are mutually exclusive.",
+        reason: "--all and explicit names cannot be used together.",
       });
+    }
+    let empty = false;
     let names: ReadonlyArray<string> = input.names;
     if (input.all || names.length === 0) {
-      const choices = (yield* (yield* Registry).list)
+      const choices = (yield* (yield* Registry).list.pipe(withActivity("Checking registrations…")))
         .filter((entry) => entry.state !== "unmanaged")
         .filter((entry) => entry.state === "unavailable" || !entry.skill.internal);
-      if (input.all || choices.length === 0)
+      empty = choices.length === 0;
+      if (input.all || choices.length === 0) {
         names = choices.flatMap((entry) => (entry.state === "available" ? [entry.skill.name] : []));
-      else {
-        if (input.nonInteractive || !(yield* InteractiveInput))
+      } else {
+        if (input.nonInteractive || !(yield* InteractiveInput)) {
           return yield* CliInputError.make({
-            reason:
-              "Choose registered names or use --all; selection input is unavailable. Example: dotai skills add NAME --non-interactive",
+            reason: "Choose registered names or use --all. Selection input is unavailable.",
+            retry: "dotai skills add NAME --non-interactive",
           });
-        names = yield* (yield* SkillSelection).choose({
-          message: "Select registered skills to add:",
+        }
+        names = yield* chooseSkills({
+          submitLabel: input.copy ? "Copy" : "Link",
+          message:
+            (input.copy ? "Copy" : "Link") +
+            " skills " +
+            (global
+              ? "globally"
+              : Option.isSome(input.target)
+                ? "to " + input.target.value
+                : "to this project"),
+          guidance: input.copy
+            ? "Copies stay independent. Refresh them to pick up new changes."
+            : "Linked skills share edits with the source. Use " +
+              success("--copy") +
+              " for independent files.",
           choices: choices.map((entry) => {
-            if (entry.state === "unavailable")
+            if (entry.state === "unavailable") {
               return {
                 title: entry.name,
                 description: "",
@@ -149,10 +167,16 @@ const addCommand = Command.make(
                 selected: false,
                 disabled: true,
               };
+            }
             const skill = entry.skill;
             return {
-              title: `${skill.name}${skill.name === skill.snapshot.skillName ? "" : ` (source name: ${skill.snapshot.skillName})`} (${input.copy ? "copy" : "link"}; ${skill.backing === "local" ? "live local" : "managed Git"})`,
-              description: `${skill.description}\n${skill.snapshot.kind === "local" ? skill.snapshot.path : skill.snapshot.url}`,
+              title: skill.name,
+              description:
+                skill.description +
+                "\n" +
+                (skill.snapshot.kind === "local"
+                  ? "Local folder: " + skill.snapshot.path
+                  : "Managed Git: " + skill.snapshot.url),
               value: skill.name,
               selected: false,
             };
@@ -160,29 +184,23 @@ const addCommand = Command.make(
         });
       }
     }
-    const result = yield* (yield* Skills).add({
-      global,
-      ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
-      names,
-      mode: input.copy ? "copy" : "link",
-    });
+    const result = yield* (yield* Skills)
+      .add({
+        global,
+        ...(Option.isSome(input.target) ? { target: input.target.value } : undefined),
+        names,
+        mode: input.copy ? "copy" : "link",
+      })
+      .pipe(withActivity({ label: "Checking skills…", action: input.copy ? "copy" : "link" }));
     yield* Console.log(
-      result.outcomes.length === 0
-        ? "No skills selected; nothing changed."
-        : result.outcomes
-            .map((entry) => `${entry.name}: ${entry.status} (${entry.mode})`)
-            .join("\n"),
+      empty && result.outcomes.length === 0
+        ? noChange(
+            "No skills available. Run " +
+              nameText("dotai registry list") +
+              " to check your sources.",
+          )
+        : renderActivationReceipt({ result, action: "add" }),
     );
-    if (result.reconciled)
-      yield* Console.log("Reconciled verified moved target location in the shared registry.");
-    if (result.outcomes.some((entry) => entry.mode === "link" && entry.status === "added"))
-      yield* Console.log(
-        "Linked edits affect shared source content. Links are machine-specific; agents may need to reload instructions.",
-      );
-    if (result.outcomes.some((entry) => entry.mode === "copy" && entry.status === "added"))
-      yield* Console.log("Copies are independent snapshots; refresh explicitly to advance them.");
-    for (const entry of result.retained)
-      yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
   }),
 ).pipe(
   Command.withShortDescription("Activate selected registered names without fetching"),
@@ -215,7 +233,7 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
               ),
             ),
           }
-        : {}),
+        : undefined),
       names: Argument.String("name").pipe(
         Argument.variadic(),
         Argument.withDescription(
@@ -236,26 +254,31 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
     Effect.fnUntraced(function* (input) {
       const { global } = yield* skillsRootCommand;
       const allTargets = "allTargets" in input && input.allTargets === true;
-      if (allTargets && (global || Option.isSome(input.target)))
+      if (allTargets && (global || Option.isSome(input.target))) {
         return yield* CliInputError.make({
           reason: "--all-targets cannot be combined with --target or --global.",
         });
-      if (global && Option.isSome(input.target))
+      }
+      if (global && Option.isSome(input.target)) {
         return yield* CliInputError.make({
-          reason: "--target and --global are mutually exclusive.",
+          reason: "--target and --global cannot be used together.",
         });
-      if (input.all && input.names.length > 0)
+      }
+      if (input.all && input.names.length > 0) {
         return yield* CliInputError.make({
-          reason: "--all and explicit names are mutually exclusive.",
+          reason: "--all and explicit names cannot be used together.",
         });
+      }
       const target = {
         global,
-        ...(Option.isSome(input.target) ? { target: input.target.value } : {}),
+        ...(Option.isSome(input.target) ? { target: input.target.value } : undefined),
       };
       let names: ReadonlyArray<string> = input.names;
       if (input.all || names.length === 0) {
         const skills = yield* Skills;
-        const listed = allTargets ? yield* skills.listAllTargets : [yield* skills.list(target)];
+        const listed = allTargets
+          ? yield* skills.listAllTargets.pipe(withActivity("Checking targets…"))
+          : [yield* skills.list(target).pipe(withActivity("Checking skills…"))];
         const choices = listed
           .flatMap((result) => result.entries)
           .filter(
@@ -275,23 +298,43 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
           })
           .sort((a, b) => a.name.localeCompare(b.name));
         if (choices.length === 0) {
-          yield* Console.log(`No eligible target skills to ${action}.`);
+          yield* Console.log(
+            noChange(
+              action === "refresh"
+                ? "No eligible copies to refresh."
+                : "No active skills to remove.",
+            ),
+          );
           return;
         }
-        if (input.all) names = choices.map((entry) => entry.name);
-        else {
-          if (input.nonInteractive || !(yield* InteractiveInput))
+        if (input.all) {
+          names = choices.map((entry) => entry.name);
+        } else {
+          if (input.nonInteractive || !(yield* InteractiveInput)) {
             return yield* CliInputError.make({
-              reason: `Choose owned target names or use --all; selection input is unavailable. Example: dotai skills ${action} NAME --non-interactive`,
+              reason: `Choose owned target names or use --all. Selection input is unavailable.`,
+              retry: `dotai skills ${action} NAME --non-interactive`,
             });
-          names = yield* (yield* SkillSelection).choose({
-            message: allTargets
-              ? "Select skills to remove from all known targets:"
-              : `Select target skills to ${action}:`,
+          }
+          names = yield* chooseSkills({
+            guidance:
+              action === "refresh"
+                ? "Update independent copies. Back up local edits first."
+                : "Only activations are removed. The registry is unchanged.",
+            submitLabel: action === "refresh" ? "Refresh" : "Remove",
+            message:
+              (action === "refresh" ? "Refresh copies " : "Remove skills ") +
+              (allTargets
+                ? "across all known targets"
+                : global
+                  ? "globally"
+                  : Option.isSome(input.target)
+                    ? "in " + input.target.value
+                    : "in this project"),
             choices: choices.map((entry) => ({
-              title: entry.state === "available" ? `${entry.name} (available)` : entry.name,
+              title: entry.state === "available" ? `${entry.name} (update available)` : entry.name,
               ...(isHealthyActivation(entry.state)
-                ? {}
+                ? undefined
                 : {
                     issue: { label: entry.state, detail: entry.detail },
                   }),
@@ -319,31 +362,20 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
       }
       const maintenance = yield* Skills;
       if (allTargets) {
-        if (names.length === 0) return yield* Console.log("No skills selected; nothing changed.");
-        const results = yield* maintenance.removeAllTargets(names);
-        if (results.length === 0)
-          return yield* Console.log("No matching skills in known targets; nothing changed.");
-        for (const result of results) {
-          yield* Console.log(
-            `Target: ${result.target.rootPath} (${result.target.kind})\n${result.outcomes.map((entry) => `${entry.name}: ${entry.status}`).join("\n")}`,
-          );
-          for (const entry of result.retained)
-            yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
+        if (names.length === 0) {
+          return yield* Console.log(noChange("No skills selected."));
         }
-        return;
+        const results = yield* maintenance
+          .removeAllTargets(names)
+          .pipe(withActivity({ label: "Checking targets…", action: "removeTargets" }));
+        return yield* Console.log(renderAllTargets(results));
       }
-      const result = yield* action === "refresh"
-        ? maintenance.refresh({ ...target, names })
-        : maintenance.remove({ ...target, names });
-      yield* Console.log(
-        result.outcomes.length === 0
-          ? "No skills selected; nothing changed."
-          : result.outcomes.map((entry) => `${entry.name}: ${entry.status}`).join("\n"),
-      );
-      if (result.reconciled)
-        yield* Console.log("Reconciled verified moved target location in the shared registry.");
-      for (const entry of result.retained)
-        yield* Console.log(`Retained material: ${entry.path} (${entry.reason})`);
+      const result = yield* (
+        action === "refresh"
+          ? maintenance.refresh({ ...target, names })
+          : maintenance.remove({ ...target, names })
+      ).pipe(withActivity({ label: "Checking skills…", action }));
+      yield* Console.log(renderActivationReceipt({ result, action }));
     }),
   ).pipe(
     Command.withShortDescription(

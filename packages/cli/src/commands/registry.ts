@@ -1,10 +1,17 @@
-import { SkillSelection } from "../prompts/SkillSelection";
 import { Console, Effect, Option, Terminal } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { Registry } from "@urban/dotai-core/Registry";
-import { CliInputError } from "./CliErrors";
-import { InteractiveInput } from "../prompts/PromptEnvironment";
-import { renderRegistryDiscovery } from "../output/RegistryOutput";
+import { nameText } from "../output/Output.js";
+import { withActivity } from "../runtime/Activity.js";
+import { chooseSkills } from "../prompts/SkillSelection.js";
+import { CliInputError } from "./CliErrors.js";
+import { InteractiveInput } from "../prompts/PromptEnvironment.js";
+import {
+  renderRegistryDiscovery,
+  renderRegistryList,
+  renderRegistryMaintenance,
+  renderRegistrations,
+} from "../output/RegistryOutput.js";
 
 const discover = Command.make(
   "discover",
@@ -19,15 +26,12 @@ const discover = Command.make(
   },
   Effect.fnUntraced(function* (input) {
     const registry = yield* Registry;
-    const skills = yield* registry.discover(input.source);
+    const skills = yield* registry.discover(input.source).pipe(withActivity("Inspecting source…"));
     const visible = skills.filter((skill) => input.all || !skill.internal);
     const terminal = yield* Terminal.Terminal;
     yield* Console.log(
       renderRegistryDiscovery({
-        skills: visible.map((skill) => ({
-          name: skill.name,
-          description: skill.description,
-        })),
+        skills: visible,
         columns: yield* terminal.columns,
       }),
     );
@@ -63,10 +67,11 @@ const register = Command.make(
   },
   Effect.fnUntraced(function* (input) {
     const registry = yield* Registry;
-    if (input.all && input.names.length > 0)
+    if (input.all && input.names.length > 0) {
       return yield* CliInputError.make({
-        reason: "--all and explicit names are mutually exclusive.",
+        reason: "--all and explicit names cannot be used together.",
       });
+    }
     const renames: Record<string, string> = {};
     for (const mapping of input.rename) {
       const parts = mapping.split("=");
@@ -79,31 +84,39 @@ const register = Command.make(
         original.length === 0 ||
         name.length === 0 ||
         Object.hasOwn(renames, original)
-      )
+      ) {
         return yield* CliInputError.make({
           reason: "Use one --rename SOURCE_NAME=NAME mapping per selected managed Git skill.",
         });
+      }
       renames[original] = name;
     }
     let names: ReadonlyArray<string> = input.names;
     if (input.all) {
-      names = (yield* registry.discover(input.source))
+      names = (yield* registry.discover(input.source).pipe(withActivity("Inspecting source…")))
         .filter((skill) => !skill.internal)
         .map((skill) => skill.name);
     } else if (names.length === 0) {
-      const choices = (yield* registry.registrationChoices({
-        source: input.source,
-        renames,
-      })).filter((skill) => !skill.internal);
+      const choices = (yield* registry
+        .registrationChoices({
+          source: input.source,
+          renames,
+        })
+        .pipe(withActivity("Inspecting source…"))).filter((skill) => !skill.internal);
       if (choices.length > 0) {
-        if (input.nonInteractive || !(yield* InteractiveInput))
+        if (input.nonInteractive || !(yield* InteractiveInput)) {
           return yield* CliInputError.make({
-            reason: "Select explicit source names or use --all; selection input is unavailable.",
+            reason: "Interactive selection is unavailable. Supply skill names or use --all.",
           });
-        names = yield* (yield* SkillSelection).choose({
-          message: "Select independent skills to register:",
+        }
+        names = yield* chooseSkills({
+          submitLabel: "Register",
+          message: "Register skills from " + nameText(input.source),
+          guidance: choices.every((skill) => skill.origin.kind === "local")
+            ? "Dotai uses the original files. Keep this folder in place for linked projects."
+            : "Dotai stores a local Git snapshot. Run dotai registry update to fetch changes.",
           choices: choices.map((skill) => ({
-            title: `${skill.name} (${skill.origin.kind === "local" ? "live local" : "managed Git"})`,
+            title: skill.name,
             description: `${skill.description}\n${skill.origin.kind === "local" ? skill.origin.path : skill.origin.url}`,
             value: skill.name,
             selected: false,
@@ -112,17 +125,15 @@ const register = Command.make(
               ? {
                   issue: { label: "blocked", detail: skill.availability.reason },
                 }
-              : {}),
+              : undefined),
           })),
         });
       }
     }
-    const outcomes = yield* registry.register({ source: input.source, names, renames });
-    yield* Console.log(
-      outcomes.length === 0
-        ? "No skills selected; nothing changed."
-        : outcomes.map((result) => `${result.name}: ${result.status}`).join("\n"),
-    );
+    const outcomes = yield* registry
+      .register({ source: input.source, names, renames })
+      .pipe(withActivity({ label: "Inspecting source…", action: "register" }));
+    yield* Console.log(renderRegistrations(outcomes));
   }),
 ).pipe(
   Command.withShortDescription("Register selected independent toolboxes without activation"),
@@ -145,6 +156,10 @@ const register = Command.make(
 const list = Command.make(
   "list",
   {
+    verbose: Flag.Boolean("verbose").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Include source paths, commits and content fingerprints"),
+    ),
     all: Flag.Boolean("all").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Include internal registrations"),
@@ -155,19 +170,7 @@ const list = Command.make(
     const visible = entries.filter(
       (entry) => input.all || entry.state !== "available" || !entry.skill.internal,
     );
-    yield* Console.log(
-      visible.length === 0
-        ? "No registered skills."
-        : visible
-            .map((entry) =>
-              entry.state === "unmanaged"
-                ? `${entry.name}: ${entry.reason}`
-                : entry.state === "unavailable"
-                  ? `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"}): unavailable or invalid — ${entry.reason}\n  ${entry.origin.kind === "local" ? entry.origin.path : entry.origin.url}`
-                  : `${entry.skill.name}${entry.skill.name === entry.skill.snapshot.skillName ? "" : ` (source name: ${entry.skill.snapshot.skillName})`}${entry.skill.internal ? " [internal]" : ""} (${entry.skill.backing === "local" ? "live local" : "managed Git"}): ${entry.changed ? "source changed since last observation" : "current"}\n  ${entry.skill.description}\n  ${entry.skill.snapshot.kind === "local" ? entry.skill.snapshot.path : entry.skill.snapshot.url}\n  current ${entry.skill.snapshot.digest.sha256}; last observed ${entry.lastObserved?.sha256 ?? "unavailable"}${entry.skill.snapshot.kind === "git" ? `; commit ${entry.skill.snapshot.commit}` : ""}\n  Known links: ${entry.knownLinks}; copies: ${entry.knownCopies}`,
-            )
-            .join("\n"),
-    );
+    yield* Console.log(renderRegistryList({ entries: visible, verbose: input.verbose }));
   }),
 ).pipe(
   Command.withShortDescription("Report registered content, availability, and known usage"),
@@ -182,40 +185,53 @@ const selectRegisteredNames = Effect.fnUntraced(function* (
     readonly all: boolean;
     readonly nonInteractive: boolean;
   },
-  action: string,
+  action: "update" | "unregister",
 ) {
-  if (input.all && input.names.length > 0)
+  if (input.all && input.names.length > 0) {
     return yield* CliInputError.make({
-      reason: "--all and explicit names are mutually exclusive.",
+      reason: "--all and explicit names cannot be used together.",
     });
-  if (input.names.length > 0) return input.names;
-  const entries = (yield* (yield* Registry).list)
+  }
+  if (input.names.length > 0) {
+    return input.names;
+  }
+  const entries = (yield* (yield* Registry).list.pipe(withActivity("Checking registrations…")))
     .filter((entry) => entry.state !== "unmanaged")
     .filter((entry) => entry.state === "unavailable" || !entry.skill.internal);
-  if (entries.length === 0) return [];
+  if (entries.length === 0) {
+    return [];
+  }
   const choices = entries.map((entry) =>
     entry.state === "available"
       ? {
-          title: `${entry.skill.name}${entry.skill.name === entry.skill.snapshot.skillName ? "" : ` (source name: ${entry.skill.snapshot.skillName})`} (${entry.skill.backing === "local" ? "live local" : "managed Git"})`,
+          title: `${entry.skill.name}${entry.skill.name === entry.skill.snapshot.skillName ? "" : ` (source name: ${entry.skill.snapshot.skillName})`}`,
           description: `${entry.skill.description}\n${entry.skill.snapshot.kind === "local" ? entry.skill.snapshot.path : entry.skill.snapshot.url}`,
           value: entry.skill.name,
           selected: false,
         }
       : {
-          title: `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`} (${entry.backing === "local" ? "live local" : "managed Git"})`,
+          title: `${entry.name}${entry.name === entry.origin.skillName ? "" : ` (source name: ${entry.origin.skillName})`}`,
           description: entry.origin.kind === "local" ? entry.origin.path : entry.origin.url,
           issue: { label: "unavailable", detail: entry.reason },
           value: entry.name,
           selected: false,
         },
   );
-  if (input.all) return choices.map((choice) => choice.value);
-  if (input.nonInteractive || !(yield* InteractiveInput))
+  if (input.all) {
+    return choices.map((choice) => choice.value);
+  }
+  if (input.nonInteractive || !(yield* InteractiveInput)) {
     return yield* CliInputError.make({
-      reason: "Select explicit registered names or use --all; selection input is unavailable.",
+      reason: "Interactive selection is unavailable. Supply registered names or use --all.",
     });
-  return yield* (yield* SkillSelection).choose({
-    message: `Select independent skills to ${action}:`,
+  }
+  return yield* chooseSkills({
+    message: action === "update" ? "Update registered skills" : "Unregister skills",
+    submitLabel: action === "update" ? "Update" : "Unregister",
+    guidance:
+      action === "update"
+        ? "Check local files or fetch Git updates. Existing copies stay unchanged."
+        : "Active links block removal. Original local files and copies stay in place.",
     choices,
   });
 });
@@ -258,31 +274,37 @@ const update = Command.make(
     if (
       Option.isSome(input.path) &&
       (input.all || input.names.length !== 1 || input.discardLocalChanges)
-    )
+    ) {
       return yield* CliInputError.make({
         reason:
-          "--path requires exactly one explicit registered name; it cannot use --all, a picker, multiple names, or --discard-local-changes.",
+          "--path requires exactly one explicit registered name. It cannot use --all, a picker, multiple names, or --discard-local-changes.",
       });
-    if (input.discardLocalChanges && (input.all || input.names.length === 0))
+    }
+    if (input.discardLocalChanges && (input.all || input.names.length === 0)) {
       return yield* CliInputError.make({
         reason:
           "--discard-local-changes requires explicit managed Git names and cannot use --all or a picker.",
       });
+    }
     const names = yield* selectRegisteredNames(input, "update");
-    const outcomes = yield* (yield* Registry).update({
-      names,
-      discardLocalChanges: input.discardLocalChanges,
-      ...(Option.isSome(input.path) ? { path: input.path.value } : {}),
-    });
+    const outcomes = yield* (yield* Registry)
+      .update({
+        names,
+        discardLocalChanges: input.discardLocalChanges,
+        ...(Option.isSome(input.path) ? { path: input.path.value } : undefined),
+      })
+      .pipe(
+        withActivity({
+          label: Option.isSome(input.path) ? "Checking new source…" : "Checking registrations…",
+          action: Option.isSome(input.path) ? "relocate" : "update",
+        }),
+      );
     yield* Console.log(
-      outcomes.length === 0
-        ? "No skills selected; nothing changed."
-        : outcomes
-            .map(
-              (entry) =>
-                `${entry.name}: ${entry.status}\n  Known linked targets: ${entry.knownLinks}; copied snapshots: ${entry.knownCopies} unchanged.${entry.retained.length > 0 ? `\n  Prior content retained: ${entry.retained.map((material) => `${material.path} (${material.reason})`).join(", ")}` : ""}`,
-            )
-            .join("\n"),
+      renderRegistryMaintenance({
+        outcomes,
+        action: "update",
+        path: Option.getOrUndefined(input.path),
+      }),
     );
   }),
 ).pipe(
@@ -302,17 +324,10 @@ const unregister = Command.make(
   selectionOptions,
   Effect.fnUntraced(function* (input) {
     const names = yield* selectRegisteredNames(input, "unregister");
-    const outcomes = yield* (yield* Registry).unregister(names);
-    yield* Console.log(
-      outcomes.length === 0
-        ? "No skills selected; nothing changed."
-        : outcomes
-            .map(
-              (entry) =>
-                `${entry.name}: ${entry.status}${entry.retained.length > 0 ? `\n  Private prior revision retained: ${entry.retained.map((material) => `${material.path} (${material.reason})`).join(", ")}` : ""}`,
-            )
-            .join("\n"),
-    );
+    const outcomes = yield* (yield* Registry)
+      .unregister(names)
+      .pipe(withActivity({ label: "Checking registrations…", action: "unregister" }));
+    yield* Console.log(renderRegistryMaintenance({ outcomes, action: "unregister" }));
   }),
 ).pipe(
   Command.withShortDescription("Remove registrations after ownership and known-link checks"),

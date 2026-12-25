@@ -1,27 +1,33 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
-import * as BunRuntime from "@effect/platform-bun/BunRuntime";
-import * as BunServices from "@effect/platform-bun/BunServices";
-import { Effect, Layer, ManagedRuntime, Stdio } from "effect";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
+import { Console, Effect, Layer, ManagedRuntime, Stdio } from "effect";
 
-import { MainLayer, SelectionLayer } from "./MainLayer";
-import { runDotaiCli } from "./commands/root";
+import { MainLayer, SelectionLayer } from "./MainLayer.js";
+import { CliReportedError } from "./commands/CliErrors.js";
+import { runDotaiCli } from "./commands/root.js";
+import { problem } from "./output/Output.js";
+import { localTracing } from "./runtime/LocalTracing.js";
 
-const appLayer = Layer.mergeAll(MainLayer, SelectionLayer);
+const appLayer = Layer.mergeAll(MainLayer, SelectionLayer, localTracing);
 
 const main = Stdio.Stdio.use(({ args }) => Effect.flatMap(args, runDotaiCli)).pipe(Effect.scoped);
 
 const runtime = ManagedRuntime.make(
   appLayer.pipe(
     Layer.provideMerge(
-      Layer.mergeAll(BunServices.layer, BunCrypto.layerDigest, BunCrypto.layerSecureRandom),
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom),
     ),
   ),
 );
 
-BunRuntime.runMain(
+NodeRuntime.runMain(
   runtime.contextEffect.pipe(
+    Effect.catchTag("InvalidMaplePort", (error) =>
+      Console.error(problem(error.message)).pipe(
+        Effect.andThen(CliReportedError.make({ exitCode: 2 })),
+      ),
+    ),
     Effect.flatMap((context) => Effect.provideContext(main, context)),
     Effect.ensuring(runtime.disposeEffect),
   ),

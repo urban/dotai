@@ -1,11 +1,12 @@
-import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import * as BunPath from "@effect/platform-bun/BunPath";
-import * as BunStdio from "@effect/platform-bun/BunStdio";
-import * as BunTerminal from "@effect/platform-bun/BunTerminal";
 import {
-  Cause,
+  NodeChildProcessSpawner,
+  NodeCrypto,
+  NodeFileSystem,
+  NodePath,
+  NodeStdio,
+  NodeTerminal,
+} from "@effect/platform-node";
+import {
   Console,
   Effect,
   FileSystem,
@@ -15,26 +16,28 @@ import {
   Queue,
   Stdio,
   Terminal,
+  Predicate,
 } from "effect";
 import { dual } from "effect/Function";
-import * as Predicate from "effect/Predicate";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { makeProgressLayer, SelectionLayer } from "../src/MainLayer";
+import { makeProgressLayer, SelectionLayer } from "../src/MainLayer.js";
 import { makeCoreLayer } from "@urban/dotai-core/CoreLayer";
 import { CoreConfig } from "@urban/dotai-core/CoreConfig";
-import { InteractiveInput } from "../src/prompts/PromptEnvironment";
+import { InteractiveInput } from "../src/prompts/PromptEnvironment.js";
+
+type Done = import("effect/Cause").Done;
+
+const capture =
+  (chunks: Array<string>) =>
+  (...values: ReadonlyArray<unknown>) => {
+    chunks.push(values.map(String).join(" "));
+  };
 
 export const makeConsoleOutput = Effect.gen(function* () {
   const current = yield* Console.Console;
   const stdout: Array<string> = [];
   const stderr: Array<string> = [];
-  const capture =
-    (chunks: Array<string>) =>
-    (...values: ReadonlyArray<unknown>) => {
-      chunks.push(values.map(String).join(" "));
-    };
   return {
     console: {
       assert: current.assert.bind(current),
@@ -64,7 +67,7 @@ export const makeConsoleOutput = Effect.gen(function* () {
 
 type MainLayerOptions<Requirements = never> = {
   readonly workIndicatorLayer?: Layer.Layer<
-    import("../src/runtime/WorkIndicator").WorkIndicator,
+    import("../src/runtime/WorkIndicator.js").WorkIndicator,
     never,
     Requirements
   >;
@@ -100,20 +103,20 @@ export const makeDotaiFixturePaths = (prefix: string) =>
     };
   });
 
-export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
+export const nodeCoreLayer = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
-      BunCrypto.layerDigest,
-      BunCrypto.layerSecureRandom,
-      BunFileSystem.layer,
-      BunPath.layer,
+      NodeCrypto.layerDigest,
+      NodeCrypto.layerSecureRandom,
+      NodeFileSystem.layer,
+      NodePath.layer,
     ),
   ),
 );
 
-export const bunCommandLayer = Layer.mergeAll(bunCoreLayer, BunStdio.layer, BunTerminal.layer);
+export const nodeCommandLayer = Layer.mergeAll(nodeCoreLayer, NodeStdio.layer, NodeTerminal.layer);
 
-export const bunCliTestLayer = Layer.mergeAll(bunCoreLayer, Stdio.layerTest({}));
+export const nodeCliTestLayer = Layer.mergeAll(nodeCoreLayer, Stdio.layerTest({}));
 
 type DotaiTestPaths = {
   readonly homeRoot: string;
@@ -136,7 +139,7 @@ const makeDotaiTestLayerImpl = <WorkIndicatorRequirements = never>(
         platform: process.platform,
       }),
     ),
-    Layer.provide(bunCoreLayer),
+    Layer.provide(nodeCoreLayer),
   );
 
 export const makeDotaiTestLayer: {
@@ -157,7 +160,7 @@ const makeDotaiCommandTestLayerImpl = <WorkIndicatorRequirements = never>(
 ) => {
   const dotaiLayer = makeDotaiTestLayer(paths, options);
 
-  return Layer.mergeAll(dotaiLayer, SelectionLayer);
+  return Layer.mergeAll(dotaiLayer, SelectionLayer, options?.workIndicatorLayer ?? Layer.empty);
 };
 
 export const makeDotaiCommandTestLayer: {
@@ -204,7 +207,7 @@ const makePromptTerminalLayerImpl = (
     Layer.effect(
       Terminal.Terminal,
       Effect.gen(function* () {
-        const queue = yield* Queue.unbounded<Terminal.UserInput, Cause.Done>();
+        const queue = yield* Queue.unbounded<Terminal.UserInput, Done>();
 
         yield* Queue.offerAll(queue, inputs);
         yield* Queue.end(queue);
@@ -212,7 +215,7 @@ const makePromptTerminalLayerImpl = (
         return Terminal.make({
           columns: Effect.succeed(80),
           size: Effect.acquireRelease(
-            Queue.sliding<Terminal.Size, Cause.Done>(1).pipe(
+            Queue.sliding<Terminal.Size, Done>(1).pipe(
               Effect.tap((queue) => Queue.offer(queue, { columns: 80, rows: 24 })),
             ),
             Queue.end,
@@ -339,7 +342,7 @@ export const runCommand = (options: RunCommandOptions) =>
 const runGit = (arguments_: ReadonlyArray<string>, cwd?: string) =>
   runCommand({
     arguments: arguments_,
-    ...(cwd === undefined ? {} : { cwd }),
+    ...(cwd === undefined ? undefined : { cwd }),
     executable: "git",
   });
 

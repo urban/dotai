@@ -1,3 +1,16 @@
+import { styleText } from "node:util";
+import { renderCompletedBatch } from "./ProgressOutput.js";
+import {
+  heading,
+  nameText,
+  warn,
+  indent,
+  detail,
+  printableName,
+  problem,
+  renderPlatformFailureReason,
+} from "./Output.js";
+
 export const reposAgentsGuidance = [
   "## External Libraries",
   "",
@@ -12,8 +25,6 @@ export const reposAgentsGuidance = [
   "- Do not edit files under `.dotai/repos/`",
   "- Do not import from `.dotai/repos/` - application code should continue importing from normal package dependencies",
 ].join("\n");
-
-import { renderPlatformFailureReason } from "./Output";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 type GitCommandFailedError = import("@urban/dotai-core/Repos").GitCommandFailedError;
@@ -30,12 +41,13 @@ type ManagedRepoDirtyError = import("@urban/dotai-core/Repos").ManagedRepoDirtyE
 type ManagedRepoStatusUnavailableError =
   import("@urban/dotai-core/Repos").ManagedRepoStatusUnavailableError;
 type ReposDirectoryMissingError = import("@urban/dotai-core/Repos").ReposDirectoryMissingError;
+type ReposAddResult = import("@urban/dotai-core/Repos").ReposAddResult;
 type ReposDeleteResult = import("@urban/dotai-core/Repos").ReposDeleteResult;
 type ReposInitResult = import("@urban/dotai-core/Repos").ReposInitResult;
 type ReposLinkResult = import("@urban/dotai-core/Repos").ReposLinkResult;
 type ReposUnlinkResult = import("@urban/dotai-core/Repos").ReposUnlinkResult;
-type ReposUpdateResult = import("@urban/dotai-core/Repos").ReposUpdateResult;
 type MissingHomeDirectoryError = import("@urban/dotai-core/CoreConfig").MissingHomeDirectoryError;
+type CompletedEntry = import("./ProgressOutput.js").CompletedEntry;
 
 type ReposCommandError =
   | PlatformError
@@ -55,79 +67,146 @@ type ReposCommandError =
 export const renderReposError = (error: ReposCommandError): string => {
   switch (error._tag) {
     case "PlatformError":
-      return `error: ${renderPlatformFailureReason(error)}`;
+      return error.pipe(renderPlatformFailureReason, problem);
     case "MissingHomeDirectoryError":
-      return `error: ${error.message}`;
+      return problem(error.message);
     case "ReposDirectoryMissingError":
-      return `error: ${error.path} does not exist`;
+      return problem({
+        reason: `Repository store missing at ${error.path}.`,
+        retry: "dotai repos init",
+      });
     case "InvalidManagedRepoNameError":
-      return "error: repo name must be a single directory name";
+      return problem("Use a single directory name for the repository.");
     case "ManagedRepoNotFoundError":
-      return `error: ${error.path} does not exist`;
+      return problem({ reason: `Checkout missing at ${error.path}.`, retry: "dotai repos list" });
     case "ManagedRepoInvalidTargetError":
-      return `error: ${error.path} is not a managed Git checkout`;
+      return problem(`${error.path} is not a managed Git checkout.`);
     case "ManagedRepoDirtyError":
-      return `error: ${error.path} has uncommitted changes; use --force to delete it`;
+      return problem(
+        `${error.path} has uncommitted changes. Save them before deleting this checkout. Use --force only to discard them.`,
+      );
     case "ManagedRepoStatusUnavailableError":
-      return `error: could not determine Git status for ${error.path}; use --force to delete it`;
+      return problem(
+        `Could not determine Git status for ${error.path}. Check for local edits before using --force.`,
+      );
     case "LocalReposPathNotDirectoryError":
-      return `error: ${error.path} exists and is not a directory`;
+      return problem(`${error.path} exists and is not a directory.`);
     case "LocalRepoAlreadyLinkedElsewhereError":
-      return `error: ${error.path} already links to ${error.target}`;
+      return problem(`${error.path} already links to ${error.target}.`);
     case "LocalRepoAlreadyExistsError":
-      return `error: ${error.path} already exists and is not a symlink`;
+      return problem(
+        `${error.path} exists and is not a link. Inspect it before moving or renaming it.`,
+      );
     case "GitCommandFailedError":
-      return `error: git ${error.command.toLowerCase()} failed for ${error.path}`;
+      return problem(
+        [
+          `Git ${error.command.toLowerCase()} failed for ${error.path}.`,
+          error.stderr.trim(),
+          error.stdout.trim(),
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
     case "RepoTrackingError":
-      return `error: ${error.reason}`;
-    default: {
-      const _exhaustive: never = error;
-
-      return _exhaustive;
-    }
+      return problem(error.reason);
   }
+};
+
+export const renderGitAdvisory = (message: string): string => {
+  const stream = process.stderr;
+  return (
+    "\n" +
+    indent({
+      text: styleText("yellow", message.trimEnd(), { stream }),
+      spaces: 2,
+      columns: stream.columns || 0,
+    })
+  );
+};
+
+const singleResult = (scope: string, entry: CompletedEntry) =>
+  [heading({ label: scope, count: 1 }), renderCompletedBatch({ entries: [entry] })].join("\n");
+
+export const renderReposAdd = (result: ReposAddResult): string => {
+  const action =
+    result.action === "Cloned"
+      ? "Cloned"
+      : result.changed === undefined
+        ? "Pull completed"
+        : result.changed
+          ? "Updated"
+          : "Already up to date";
+  const changed = result.action === "Cloned" || result.changed === true;
+  return singleResult("Shared checkout", {
+    name: result.repoName,
+    changed,
+    label: action,
+    details: [detail(printableName(result.repoPath))],
+  });
 };
 
 export const renderReposInit = (result: ReposInitResult): string =>
   [
-    result.created ? "~/.dotai/repos created" : "~/.dotai/repos already exists",
-    "Add the following to your AGENTS.md file:",
+    singleResult("Repository store", {
+      name: "~/.dotai/repos",
+      changed: result.created,
+      label: result.created ? "Created" : "Already exists",
+    }),
+    "",
+    heading("Next step"),
+    indent("Add this guidance to AGENTS.md if needed."),
     "",
     reposAgentsGuidance,
-    "",
   ].join("\n");
 
 export const renderReposList = (repoNames: ReadonlyArray<string>): string =>
-  repoNames.length === 0 ? "no repos found" : repoNames.join("\n");
-
-export const renderReposUpdate = (results: ReadonlyArray<ReposUpdateResult>): string | undefined =>
-  results.length === 0
-    ? undefined
-    : results
-        .map((result) =>
-          result.status === "Ok"
-            ? `ok ${result.name}`
-            : `SKIP ${result.name} (not ff or no remote)`,
-        )
-        .join("\n");
-
-export const renderReposLink = (result: ReposLinkResult): string =>
   [
-    ...(result.gitignoreUpdated ? ["added /.dotai/repos/ to .gitignore"] : []),
-    result.linked
-      ? `linked .dotai/repos/${result.repoName} -> ${result.repoPath}`
-      : `.dotai/repos/${result.repoName} already linked`,
+    heading({ label: "Repositories", count: repoNames.length }),
+    repoNames.length > 0
+      ? renderCompletedBatch({
+          entries: repoNames.map((name) => ({ name, changed: false, label: "Found" })),
+        })
+      : indent("Clone a repository with " + nameText("dotai repos add REPO") + "."),
   ].join("\n");
 
+export const renderReposLink = (result: ReposLinkResult): string =>
+  singleResult("Project link", {
+    name: ".dotai/repos/" + result.repoName,
+    changed: result.linked,
+    label: result.linked ? "Linked" : "Already linked",
+    details: [
+      detail("Source  " + printableName(result.repoPath)),
+      ...(result.gitignoreUpdated ? [detail("Added /.dotai/repos/ to .gitignore.")] : []),
+    ],
+  });
+
 export const renderReposUnlink = (result: ReposUnlinkResult): string =>
-  result.removed
-    ? `unlinked .dotai/repos/${result.repoName}`
-    : `.dotai/repos/${result.repoName} already unlinked`;
+  singleResult("Project link", {
+    name: ".dotai/repos/" + result.repoName,
+    changed: result.removed,
+    label: result.removed ? "Unlinked" : "Already absent",
+    details: [detail("The shared checkout is unchanged.")],
+  });
 
 export const renderReposDelete = (result: ReposDeleteResult): string =>
   [
-    `deleted ${result.repoPath}`,
-    ...result.failedLinkPaths.map(
-      (failedPath) => `warning: could not remove registered link ${failedPath}; remove it manually`,
-    ),
+    singleResult("Shared checkout", { name: result.repoPath, changed: true, label: "Deleted" }),
+    ...(result.failedLinkPaths.length > 0
+      ? [
+          "",
+          warn(heading("Link cleanup required")),
+          indent(
+            result.failedLinkPaths.length === 1
+              ? "Dotai could not remove this project link."
+              : "Dotai could not remove these project links.",
+          ),
+          ...result.failedLinkPaths.map((path) => detail(nameText(printableName(path)))),
+          "",
+          indent(
+            result.failedLinkPaths.length === 1
+              ? "If this link still points to the deleted checkout, remove it manually."
+              : "Verify each link still points to the deleted checkout, then remove it manually.",
+          ),
+        ]
+      : []),
   ].join("\n");

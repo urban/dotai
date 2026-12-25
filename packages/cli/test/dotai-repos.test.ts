@@ -1,13 +1,13 @@
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { describe, expect, layer } from "@effect/vitest";
 
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import { Repos } from "@urban/dotai-core/Repos";
-import { WorkIndicator } from "../src/runtime/WorkIndicator";
+import { WorkIndicator } from "../src/runtime/WorkIndicator.js";
 import {
-  bunCliTestLayer,
-  bunCommandLayer,
-  bunCoreLayer,
+  nodeCliTestLayer,
+  nodeCommandLayer,
+  nodeCoreLayer,
   createBareGitSkillSource,
   initializeGitRepository,
   makeDotaiCommandTestLayer,
@@ -15,7 +15,7 @@ import {
   makePromptTerminalLayer,
   runCommand,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 const captureConsole = (run: () => Promise<void>, method: "error" | "log") => {
   const output: Array<string> = [];
@@ -24,7 +24,7 @@ const captureConsole = (run: () => Promise<void>, method: "error" | "log") => {
   return Effect.acquireUseRelease(
     Effect.sync(() => {
       console[method] = (...args: ReadonlyArray<unknown>) => {
-        output.push(args.map((value) => String(value)).join(" "));
+        output.push(args.map(String).join(" "));
       };
     }),
     () => Effect.promise(run).pipe(Effect.as(output)),
@@ -35,8 +35,14 @@ const captureConsole = (run: () => Promise<void>, method: "error" | "log") => {
   ).pipe(Effect.map((lines) => lines.join("\n")));
 };
 
+const expectRepoFailure = (args: ReadonlyArray<string>) =>
+  runDotaiCli(args).pipe(
+    Effect.flip,
+    Effect.map((error) => expect(error.exitCode).toBe(1)),
+  );
+
 describe("dotai repos", () => {
-  layer(bunCoreLayer)("Bun platform", (platformIt) => {
+  layer(nodeCoreLayer)("Node platform", (platformIt) => {
     platformIt.effect("initializes the global repos directory and prints AGENTS.md guidance", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -44,7 +50,7 @@ describe("dotai repos", () => {
 
         const fixturePaths = yield* makeDotaiFixturePaths("dotai-repos-init-");
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         const rendered = yield* captureConsole(
@@ -55,8 +61,8 @@ describe("dotai repos", () => {
         expect(yield* fileSystem.exists(path.join(fixturePaths.homeRoot, ".dotai", "repos"))).toBe(
           true,
         );
-        expect(rendered).toContain("~/.dotai/repos created");
-        expect(rendered).toContain("Add the following to your AGENTS.md file:");
+        expect(rendered).toContain("✓ ~/.dotai/repos    Created");
+        expect(rendered).toContain("Add this guidance to AGENTS.md if needed.");
         expect(rendered).toContain(
           "This project vendors external repositories under `.dotai/repos/`",
         );
@@ -77,7 +83,7 @@ describe("dotai repos", () => {
         yield* fileSystem.writeFileString(path.join(reposRoot, ".DS_Store"), "metadata\n");
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         yield* Effect.promise(() =>
@@ -113,7 +119,7 @@ describe("dotai repos", () => {
         yield* fileSystem.makeDirectory(reposRoot, { recursive: true });
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         yield* Effect.promise(() =>
@@ -151,17 +157,15 @@ describe("dotai repos", () => {
           }
 
           const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
           );
 
           const rendered = yield* captureConsole(
-            () => runtime.runPromise(runDotaiCli(["repos", "unlink", "effect"])),
+            () => runtime.runPromise(expectRepoFailure(["repos", "unlink", "effect"])),
             "error",
           );
 
-          expect(rendered).toContain(
-            "error: .dotai/repos/effect already exists and is not a symlink",
-          );
+          expect(rendered).toContain("ERROR\n  .dotai/repos/effect exists and is not a link.");
           expect((yield* fileSystem.stat(localRepoPath)).type === "SymbolicLink").toBe(false);
         }
       }),
@@ -187,14 +191,16 @@ describe("dotai repos", () => {
           );
 
           const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
           );
           const rendered = yield* captureConsole(
-            () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect"])),
+            () => runtime.runPromise(expectRepoFailure(["repos", "delete", "effect"])),
             "error",
           );
 
-          expect(rendered).toContain("has uncommitted changes; use --force to delete it");
+          expect(rendered).toContain(
+            "has uncommitted changes. Save them before deleting this checkout. Use --force only to discard them.",
+          );
           expect(yield* fileSystem.exists(managedRepoPath)).toBe(true);
         }
       }),
@@ -229,19 +235,19 @@ describe("dotai repos", () => {
               );
             } else {
               const runtime = ManagedRuntime.make(
-                makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+                makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
               );
               const rendered = yield* captureConsole(
-                () => runtime.runPromise(runDotaiCli(["repos", "delete", "effect"])),
+                () => runtime.runPromise(expectRepoFailure(["repos", "delete", "effect"])),
                 "error",
               );
 
-              expect(rendered).toContain("could not determine Git status");
+              expect(rendered).toContain("Could not determine Git status");
               expect(yield* fileSystem.exists(managedRepoPath)).toBe(true);
             }
 
             const runtime = ManagedRuntime.make(
-              makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+              makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
             );
 
             yield* Effect.promise(() =>
@@ -273,12 +279,12 @@ describe("dotai repos", () => {
         yield* fileSystem.symlink(externalRepo, linkedRepo);
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         for (const repoName of ["directory", "file", "linked"]) {
           const rendered = yield* captureConsole(
-            () => runtime.runPromise(runDotaiCli(["repos", "delete", repoName, "--force"])),
+            () => runtime.runPromise(expectRepoFailure(["repos", "delete", repoName, "--force"])),
             "error",
           );
 
@@ -286,16 +292,17 @@ describe("dotai repos", () => {
         }
 
         const invalidNameError = yield* captureConsole(
-          () => runtime.runPromise(runDotaiCli(["repos", "delete", "../external", "--force"])),
+          () =>
+            runtime.runPromise(expectRepoFailure(["repos", "delete", "../external", "--force"])),
           "error",
         );
         const missingError = yield* captureConsole(
-          () => runtime.runPromise(runDotaiCli(["repos", "delete", "missing", "--force"])),
+          () => runtime.runPromise(expectRepoFailure(["repos", "delete", "missing", "--force"])),
           "error",
         );
 
-        expect(invalidNameError).toContain("repo name must be a single directory name");
-        expect(missingError).toContain(`${path.join(reposPath, "missing")} does not exist`);
+        expect(invalidNameError).toContain("Use a single directory name for the repository.");
+        expect(missingError).toContain(`Checkout missing at ${path.join(reposPath, "missing")}.`);
         expect(yield* fileSystem.exists(directoryWithoutGit)).toBe(true);
         expect(yield* fileSystem.readFileString(regularFile, "utf8")).toBe("not a checkout\n");
         expect(yield* fileSystem.readLink(linkedRepo)).toBe(externalRepo);
@@ -363,7 +370,7 @@ describe("dotai repos", () => {
         });
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         const rendered = yield* captureConsole(
@@ -371,7 +378,15 @@ describe("dotai repos", () => {
           "log",
         );
 
-        expect(rendered).toContain(`ok ${managedRepoName}`);
+        expect(rendered).toBe(`REPOSITORY UPDATES  1\n✓ ${managedRepoName}    Updated`);
+        expect(yield* fileSystem.readFileString(path.join(managedRepoPath, "UPDATE.md"))).toBe(
+          "remote update\n",
+        );
+        const replay = yield* captureConsole(
+          () => runtime.runPromise(runDotaiCli(["repos", "update"])),
+          "log",
+        );
+        expect(replay).toBe(`REPOSITORY UPDATES  1\n✓ ${managedRepoName}    Already up to date`);
       }),
     );
 
@@ -391,7 +406,7 @@ describe("dotai repos", () => {
         yield* initializeGitRepository(managedRepoPath);
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         const rendered = yield* captureConsole(
@@ -399,7 +414,7 @@ describe("dotai repos", () => {
           "log",
         );
 
-        expect(rendered).toContain("SKIP local-only (not ff or no remote)");
+        expect(rendered).toContain("! local-only    Skipped · no remote");
       }),
     );
 
@@ -420,7 +435,7 @@ describe("dotai repos", () => {
         });
 
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(fixturePaths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
 
         yield* Effect.promise(() =>
@@ -439,7 +454,7 @@ describe("dotai repos", () => {
           "log",
         );
 
-        expect(rendered).toContain("SKIP alpha (not ff or no remote)");
+        expect(rendered).toContain("! alpha    Skipped · no remote");
         expect(rendered).not.toContain(".DS_Store");
       }),
     );
@@ -454,23 +469,33 @@ describe("dotai repos", () => {
           const fixturePaths = yield* makeDotaiFixturePaths("dotai-repos-update-");
           const terminalOutput: Array<string> = [];
 
-          for (const repoName of ["alpha", "beta"]) {
-            const managedRepoPath = path.join(fixturePaths.homeRoot, ".dotai", "repos", repoName);
-
-            yield* fileSystem.makeDirectory(managedRepoPath, { recursive: true });
-            yield* fileSystem.writeFileString(
-              path.join(managedRepoPath, "README.md"),
-              `# ${repoName}\n`,
-            );
-            yield* initializeGitRepository(managedRepoPath);
+          const source = fixturePaths.sourceRoot;
+          yield* fileSystem.writeFileString(path.join(source, "README.md"), "before");
+          yield* initializeGitRepository(source);
+          const root = path.join(fixturePaths.homeRoot, ".dotai", "repos");
+          yield* fileSystem.makeDirectory(root, { recursive: true });
+          for (const name of ["alpha", "beta", "gamma"]) {
+            yield* runCommand({
+              executable: "git",
+              arguments: ["clone", source, path.join(root, name)],
+            });
           }
+          yield* runCommand({
+            executable: "git",
+            cwd: source,
+            arguments: ["commit", "--allow-empty", "-m", "update"],
+          });
+          yield* runCommand({
+            executable: "git",
+            arguments: ["clone", source, path.join(root, "current")],
+          });
 
           const runtime = ManagedRuntime.make(
             makeDotaiCommandTestLayer(fixturePaths, {
               workIndicatorLayer: WorkIndicator.layer,
             }).pipe(
               Layer.provideMerge(
-                Layer.mergeAll(bunCliTestLayer, makePromptTerminalLayer([], terminalOutput)),
+                Layer.mergeAll(nodeCliTestLayer, makePromptTerminalLayer([], terminalOutput)),
               ),
             ),
           );
@@ -480,11 +505,23 @@ describe("dotai repos", () => {
             "log",
           );
 
-          expect(terminalOutput).toContain("\r⠋ Updating alpha...");
-          expect(terminalOutput).toContain("\r⠋ Updating beta...");
-          expect(terminalOutput.filter((text) => text === "\r\u001B[2K\r")).toHaveLength(2);
-          expect(rendered).toContain("SKIP alpha (not ff or no remote)");
-          expect(rendered).toContain("SKIP beta (not ff or no remote)");
+          expect(terminalOutput[0]).toContain(
+            "○ alpha\n○ beta\n○ current\n○ gamma\n\nChecking repos…  0/4",
+          );
+          expect(terminalOutput.some((frame) => frame.includes("3 updates available"))).toBe(true);
+          expect(
+            terminalOutput.some((frame) =>
+              /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] alpha +updating\n[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] beta +updating\n✓ current\n↓ gamma +queued/.test(
+                frame,
+              ),
+            ),
+          ).toBe(true);
+          expect(terminalOutput.some((frame) => frame.includes("2 of 3 updated"))).toBe(true);
+          expect(terminalOutput.at(-1)).toBe("\r\u001B[5A\u001B[J");
+          expect(rendered).toMatch(
+            /✓ alpha +Updated\n✓ beta +Updated\n✓ current +Already up to date\n✓ gamma +Updated/,
+          );
+          expect(rendered).toContain("3 updated  ·  1 unchanged");
         }),
     );
   });

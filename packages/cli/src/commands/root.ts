@@ -1,12 +1,13 @@
 import { Console, Effect, Runtime } from "effect";
-import { CliParseError, CliReportedError } from "./CliErrors";
-import { CliConfig, Command, GlobalFlag } from "effect/cli";
+import { CliParseError, CliReportedError } from "./CliErrors.js";
+import { CliOutput, CliConfig, Command, GlobalFlag } from "effect/cli";
 
-import { commandRepos } from "./repos";
-import { commandContext } from "./context";
-import { commandSkills } from "./skills";
-import { cliVersion } from "../output/Output";
-import { commandRegistry } from "./registry";
+import { commandRepos } from "./repos.js";
+import { commandContext } from "./context.js";
+import { commandSkills } from "./skills.js";
+import { presenter } from "../output/Help.js";
+import { problem, cliVersion } from "../output/Output.js";
+import { commandRegistry } from "./registry.js";
 
 export const commandRoot = Command.make("dotai").pipe(
   Command.withSubcommands([commandRegistry, commandSkills, commandRepos, commandContext]),
@@ -16,6 +17,7 @@ export const runDotaiCli = (args: ReadonlyArray<string>) =>
   Command.runWith(commandRoot, {
     version: cliVersion,
   })(args).pipe(
+    Effect.provideService(CliOutput.Presenter, presenter),
     Effect.provideService(
       CliConfig.CliConfig,
       CliConfig.make({
@@ -27,7 +29,21 @@ export const runDotaiCli = (args: ReadonlyArray<string>) =>
     ),
     Effect.catch((error) =>
       Effect.gen(function* () {
-        if (Runtime.getErrorReported(error)) yield* Console.error(`Error: ${error.message}`);
+        if (Runtime.getErrorReported(error)) {
+          const reason =
+            error._tag === "RegistryError" && error.path !== undefined
+              ? error.reason + "\nPath  " + error.path
+              : error.message;
+          const retry =
+            error._tag === "CliInputError"
+              ? error.retry
+              : error._tag === "RegistryInputError" && error.missingFrom !== undefined
+                ? error.missingFrom === "registry"
+                  ? "dotai registry list"
+                  : "dotai registry discover SOURCE"
+                : undefined;
+          yield* Console.error(problem({ reason, retry }));
+        }
         return yield* CliReportedError.make({
           exitCode:
             error._tag === "RegistryInputError" || Runtime.getErrorExitCode(error) === 2 ? 2 : 1,

@@ -1,21 +1,20 @@
+import { cancelled, noChange } from "../output/Output.js";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { ProjectContextSelection } from "../prompts/ProjectContextSelection";
-import { ProjectContext } from "@urban/dotai-core/ProjectContext";
-import { ProjectContextPreflightError } from "@urban/dotai-core/ProjectContext";
-import { CliInputError, CliReportedError } from "./CliErrors";
-import { InteractiveInput } from "../prompts/PromptEnvironment";
+import { ProjectContextSelection } from "../prompts/ProjectContextSelection.js";
+import { ProjectContext, ProjectContextPreflightError } from "@urban/dotai-core/ProjectContext";
+import { CliInputError, CliReportedError } from "./CliErrors.js";
+import { InteractiveInput } from "../prompts/PromptEnvironment.js";
+import { withActivity } from "../runtime/Activity.js";
 import {
-  renderProjectContextCancelled,
   renderProjectContextDeclined,
   renderProjectContextError,
   renderProjectContextNoop,
   renderProjectContextPreview,
   renderProjectContextReceipt,
   renderProjectContextStatus,
-  renderProjectContextStatusError,
-} from "../output/ProjectContextOutput";
+} from "../output/ProjectContextOutput.js";
 
 type PreparedProjectContextSync = import("@urban/dotai-core/ProjectContext").PreparedContext;
 type Scope = import("effect/Scope").Scope;
@@ -28,32 +27,36 @@ const runContextWorkflow = (
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const prepared = yield* prepare;
+      const prepared = yield* prepare.pipe(withActivity("Checking project context…"));
       const selection = yield* ProjectContextSelection;
       if (prepared.currentSkills.length === 0) {
-        for (const diagnostic of prepared.diagnostics)
-          yield* Console.log("Blocked/unavailable: " + diagnostic.name + ": " + diagnostic.reason);
-        return yield* Console.log(renderProjectContextNoop(prepared.target));
+        return yield* Console.log(renderProjectContextNoop(prepared));
       }
-      if (!(yield* InteractiveInput))
+      if (!(yield* InteractiveInput)) {
         return yield* ProjectContextPreflightError.make({
           operation: "select context",
           path: prepared.target.rootPath,
           reason:
             "Interactive selection is unavailable. Run this context command in a terminal for selection, preview, and confirmation.",
         });
+      }
       const names = yield* selection.chooseDesiredSkills(prepared);
-      const preview = yield* prepared.preview(names);
+      const preview = yield* prepared.preview(names).pipe(withActivity("Preparing preview…"));
+      if (preview.noOp) {
+        return yield* Console.log(noChange("No changes selected."));
+      }
       yield* Console.log(renderProjectContextPreview({ prepared, preview }));
-      if (preview.noOp) return yield* Console.log(renderProjectContextNoop(prepared.target));
       const confirmed = yield* selection.confirmSynchronization({
         deletionCount: preview.changes.removed.length,
       });
-      if (!confirmed) return yield* Console.log(renderProjectContextDeclined(prepared.target));
-      return yield* Console.log(renderProjectContextReceipt(yield* prepared.apply(names)));
+      if (!confirmed) {
+        return yield* Console.log(renderProjectContextDeclined(prepared.target));
+      }
+      const receipt = yield* prepared.apply(names).pipe(withActivity("Applying context changes…"));
+      return yield* Console.log(renderProjectContextReceipt(receipt));
     }),
   ).pipe(
-    Effect.catchTag("QuitError", () => Console.log(renderProjectContextCancelled())),
+    Effect.catchTag("QuitError", () => Console.log(cancelled)),
     Effect.catch((error) =>
       Effect.gen(function* () {
         yield* error.pipe(renderProjectContextError, Console.error);
@@ -86,10 +89,11 @@ const membershipCommand = (mode: "add" | "sync") =>
       ),
     },
     Effect.fnUntraced(function* (input) {
-      if (input.registry === Option.isSome(input.source))
+      if (input.registry === Option.isSome(input.source)) {
         return yield* CliInputError.make({
           reason: "Exactly one of --registry and --source SOURCE is required.",
         });
+      }
       const sync = yield* ProjectContext;
       yield* runContextWorkflow(
         sync.prepare({
@@ -97,7 +101,7 @@ const membershipCommand = (mode: "add" | "sync") =>
           catalog: Option.isSome(input.source)
             ? { kind: "source", source: input.source.value }
             : { kind: "registry" },
-          ...(Option.isNone(input.target) ? {} : { target: input.target.value }),
+          ...(Option.isNone(input.target) ? undefined : { target: input.target.value }),
         }),
       );
     }),
@@ -127,7 +131,7 @@ const removeCommand = Command.make(
     yield* runContextWorkflow(
       sync.prepare({
         mode: "remove",
-        ...(Option.isNone(input.target) ? {} : { target: input.target.value }),
+        ...(Option.isNone(input.target) ? undefined : { target: input.target.value }),
       }),
     );
   }),
@@ -141,6 +145,10 @@ const removeCommand = Command.make(
 const statusCommand = Command.make(
   "status",
   {
+    verbose: Flag.Boolean("verbose").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Include source locations and full snapshot versions"),
+    ),
     target: Argument.String("target").pipe(
       Argument.optional,
       Argument.withDescription("Existing project directory; defaults to the invocation directory"),
@@ -152,10 +160,12 @@ const statusCommand = Command.make(
     yield* Effect.scoped(
       status.status(Option.isNone(input.target) ? {} : { target: input.target.value }),
     ).pipe(
-      Effect.flatMap((report) => Console.log(renderProjectContextStatus(report))),
+      Effect.flatMap((report) =>
+        Console.log(renderProjectContextStatus({ report, verbose: input.verbose })),
+      ),
       Effect.catch((error) =>
         Effect.gen(function* () {
-          yield* error.pipe(renderProjectContextStatusError, Console.error);
+          yield* error.pipe(renderProjectContextError, Console.error);
           return yield* CliReportedError.make({ exitCode: 1 });
         }),
       ),

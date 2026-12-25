@@ -1,17 +1,17 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import {
-  bunCoreLayer,
-  bunCommandLayer,
+  nodeCoreLayer,
+  nodeCommandLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 describe("registry maintenance", () => {
-  layer(bunCoreLayer)("Bun platform", (platformIt) => {
+  layer(nodeCoreLayer)("Node platform", (platformIt) => {
     platformIt.effect("runs list/update/unregister CLI and rejects invalid discard selection", () =>
       Effect.gen(function* () {
         const paths = yield* makeDotaiFixturePaths("registry-maintenance-cli-");
@@ -21,7 +21,7 @@ describe("registry maintenance", () => {
           description: "alpha",
         });
         const runtime = ManagedRuntime.make(
-          makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
         );
         yield* Effect.promise(() =>
           runtime.runPromise(
@@ -57,7 +57,7 @@ describe("registry maintenance", () => {
           });
           const destination = path.join(paths.fixtureRoot, "moved/alpha");
           const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -73,12 +73,13 @@ describe("registry maintenance", () => {
                   ["alpha", "beta"],
                   ["alpha", "alpha"],
                   ["alpha", "--discard-local-changes"],
-                ])
+                ]) {
                   expect(
                     (yield* Effect.flip(
                       runDotaiCli(["registry", "update", ...selection, "--path", destination]),
                     )).exitCode,
                   ).toBe(2);
+                }
                 yield* runDotaiCli([
                   "registry",
                   "update",

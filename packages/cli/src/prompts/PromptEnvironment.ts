@@ -1,8 +1,6 @@
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Terminal from "effect/Terminal";
-import { Context, Effect } from "effect";
-import { Prompt } from "effect/cli";
+import { FileSystem, Path, Terminal, Context, Effect } from "effect";
+
+type PromptEnvironment = import("effect/cli/Prompt").Environment;
 
 export class InteractiveInput extends Context.Reference<boolean>(
   "@urban/dotai/cli/InteractiveInput",
@@ -17,7 +15,7 @@ export interface PromptEnvironmentServices {
 
 export const makeProvidePromptEnvironment =
   (services: PromptEnvironmentServices) =>
-  <A, E>(effect: Effect.Effect<A, E, Prompt.Environment>): Effect.Effect<A, E> =>
+  <A, E>(effect: Effect.Effect<A, E, PromptEnvironment>): Effect.Effect<A, E> =>
     effect.pipe(
       Effect.provideService(FileSystem.FileSystem, services.fileSystem),
       Effect.provideService(Path.Path, services.path),

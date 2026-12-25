@@ -1,18 +1,18 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime } from "effect";
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import { Registry } from "@urban/dotai-core/Registry";
 
 import {
-  bunCommandLayer,
-  bunCoreLayer,
+  nodeCommandLayer,
+  nodeCoreLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 describe("registered target activation", () => {
-  layer(bunCoreLayer)("Bun platform", (it) => {
+  layer(nodeCoreLayer)("Node platform", (it) => {
     it.effect(
       "routes registered names through add/list CLI and rejects source grammar and ambiguous flags",
       () =>
@@ -29,7 +29,7 @@ describe("registered target activation", () => {
             internal: true,
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -46,14 +46,14 @@ describe("registered target activation", () => {
                 try {
                   yield* runDotaiCli(["skills", "add", "--all", "--non-interactive"]);
                   yield* runDotaiCli(["skills", "list"]);
-                  expect(output.join("\n")).toContain("alpha: added (link)");
+                  expect(output.join("\n")).toMatch(/✓ alpha +Linked/);
                   expect(output.join("\n")).not.toContain("hidden");
                   yield* runDotaiCli(["skills", "add", "hidden", "--copy", "--non-interactive"]);
                   output.length = 0;
                   yield* runDotaiCli(["skills", "list"]);
                   expect(output.join("\n")).not.toContain("hidden");
                   yield* runDotaiCli(["skills", "list", "--all"]);
-                  expect(output.join("\n")).toContain("hidden (copy): current");
+                  expect(output.join("\n")).toMatch(/hidden \[internal\] +Copied +Current/);
                   expect(
                     (yield* Effect.flip(
                       runDotaiCli(["skills", "add", paths.sourceRoot, "--non-interactive"]),

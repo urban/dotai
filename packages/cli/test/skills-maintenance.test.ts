@@ -1,16 +1,16 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
-import { runDotaiCli } from "../src/commands/root";
+import { runDotaiCli } from "../src/commands/root.js";
 import { Registry } from "@urban/dotai-core/Registry";
 
 import { Skills as SkillActivations } from "@urban/dotai-core/Skills";
 import {
-  bunCommandLayer,
-  bunCoreLayer,
+  nodeCommandLayer,
+  nodeCoreLayer,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 const runWithServices = <A, E, R>(
   services: Layer.Layer<R, never>,
@@ -23,7 +23,7 @@ const runWithServices = <A, E, R>(
 };
 
 describe("registered activation maintenance", () => {
-  layer(bunCoreLayer)("Bun platform", (it) => {
+  layer(nodeCoreLayer)("Node platform", (it) => {
     it.effect("explains a replaced link without exposing storage or platform errors", () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -40,7 +40,7 @@ describe("registered activation maintenance", () => {
             description: "alpha",
           });
           yield* runWithServices(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
             Effect.gen(function* () {
               yield* (yield* Registry).register({ source: paths.sourceRoot, names: ["alpha"] });
               yield* (yield* SkillActivations).add({ names: ["alpha"], mode: "link" });
@@ -88,17 +88,18 @@ describe("registered activation maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-maintenance-cli-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "hidden"])
+          for (const name of ["alpha", "hidden"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               internal: name === "hidden",
               extraFiles: { "resource.txt": "one" },
             });
+          }
           yield* runWithServices(
             makeDotaiCommandTestLayer(paths).pipe(
-              Layer.provideMerge(bunCommandLayer),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCommandLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               yield* (yield* Registry).register({
@@ -106,8 +107,9 @@ describe("registered activation maintenance", () => {
                 names: ["alpha", "hidden"],
               });
               yield* (yield* SkillActivations).add({ names: ["alpha", "hidden"], mode: "copy" });
-              for (const name of ["alpha", "hidden"])
+              for (const name of ["alpha", "hidden"]) {
                 yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
+              }
               yield* runDotaiCli(["skills", "refresh", "--all", "--non-interactive"]);
               expect(
                 yield* fs.readFileString(path.join(paths.localSkillsRoot, "alpha", "resource.txt")),
@@ -132,13 +134,14 @@ describe("registered activation maintenance", () => {
       Effect.gen(function* () {
         const paths = yield* makeDotaiFixturePaths("dotai-remove-all-targets-cli-");
         const fs = yield* FileSystem.FileSystem;
-        for (const name of ["alpha", "beta"])
+        for (const name of ["alpha", "beta"]) {
           yield* writeSkillFixture(paths.sourceRoot, name, {
             name,
             description: name,
           });
+        }
         yield* runWithServices(
-          makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+          makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
           Effect.gen(function* () {
             const registry = yield* Registry;
             const skills = yield* SkillActivations;
@@ -166,14 +169,15 @@ describe("registered activation maintenance", () => {
           const path = yield* Path.Path;
           const other = path.join(paths.fixtureRoot, "other-project");
           yield* fs.makeDirectory(other);
-          for (const name of ["alpha", "beta", "hidden"])
+          for (const name of ["alpha", "beta", "hidden"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               internal: name === "hidden",
             });
+          }
           yield* runWithServices(
-            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(bunCommandLayer)),
+            makeDotaiCommandTestLayer(paths).pipe(Layer.provideMerge(nodeCommandLayer)),
             Effect.gen(function* () {
               const skills = yield* SkillActivations;
               yield* (yield* Registry).register({
