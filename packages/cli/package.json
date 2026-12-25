@@ -1,0 +1,51 @@
+{
+  "name": "@urban/dotai",
+  "version": "0.1.0",
+  "description": "CLI for agent skill and project-context management",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/urban/dotai.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "dotai": "./dist/cli.js"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "cli": "pnpm -w run cli",
+    "check": "pnpm -w run check",
+    "typecheck": "pnpm -w run typecheck",
+    "format": "oxfmt -c ../../oxfmt.config.ts .",
+    "lint": "pnpm -w run lint"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@urban/dotai-core": "workspace:*",
+    "effect": "catalog:",
+    "wrap-ansi": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

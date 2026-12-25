@@ -1,54 +1,50 @@
 {
-  "name": "@urban/dotai",
+  "name": "@urban/dotai-mono",
   "version": "0.0.0",
-  "bin": {
-    "dotai": "./src/cli.ts"
-  },
-  "files": [
-    "src/**/*.ts"
-  ],
+  "private": true,
+  "description": "Monorepo for reusable dotai services and CLI",
   "type": "module",
-  "exports": {
-    "./package.json": "./package.json",
-    ".": "./src/index.ts"
-  },
   "scripts": {
-    "check": "bun run lint && bun run typecheck && bun run test",
-    "cli": "bun run src/cli.ts",
-    "lint": "oxfmt && oxlint --fix",
-    "prepare": "effect-language-service patch",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
-  },
-  "dependencies": {
-    "@effect/platform-bun": "4.0.0-beta.68"
+    "build": "tsc -b packages/cli",
+    "check": "pnpm run check:static-analysis && pnpm run check:diagnostics && pnpm run format && pnpm run lint && pnpm run check:static-analysis && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run check:maple && pnpm run check:distribution",
+    "check:diagnostics": "TSRS_FAST=1 node scripts/check-diagnostics.ts",
+    "check:maple": "pnpm run build && node scripts/check-maple.ts",
+    "check:static-analysis": "node scripts/static-analysis-source.ts",
+    "changeset": "changeset",
+    "cli": "pnpm run build && node packages/cli/dist/cli.js",
+    "format": "oxfmt -c ./oxfmt.config.ts",
+    "lint": "pnpm run build && TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-aware --fix --tsconfig tsconfig.json -c ./oxlint.config.ts .",
+    "hooks:install": "lefthook install",
+    "test": "pnpm run build && vitest run",
+    "test:coverage": "pnpm run build && vitest run --coverage",
+    "test:watch": "pnpm run build && vitest",
+    "typecheck": "pnpm run build && tsrs --noEmit --fast -p packages/core/tsconfig.json && tsrs --noEmit --fast -p packages/core/tsconfig.test.json && tsrs --noEmit --fast -p packages/cli/tsconfig.json && tsrs --noEmit --fast -p packages/cli/tsconfig.test.json && tsrs --noEmit --fast -p tsconfig.tools.json",
+    "check:distribution": "pnpm run build && node scripts/check-distribution.ts",
+    "release:version": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile",
+    "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
+    "release:pack": "pnpm run check:distribution --out-dir dist/release"
   },
   "devDependencies": {
-    "@changesets/cli": "2.31.0",
-    "@effect/language-service": "0.86.1",
-    "@effect/vitest": "4.0.0-beta.68",
-    "@types/bun": "1.3.14",
-    "@types/node": "^25.9.1",
-    "effect": "4.0.0-beta.68",
-    "husky": "9.1.7",
-    "lint-staged": "17.0.5",
-    "oxfmt": "0.51.0",
-    "oxlint": "1.66.0",
-    "typescript": "6.0.3",
-    "vitest": "4.1.6"
-  },
-  "lint-staged": {
-    "*.{ts,tsx}": [
-      "oxfmt",
-      "oxlint --fix"
-    ],
-    "*.{css,html,json,jsonc,md,mdx,yml,yaml}": [
-      "oxfmt"
-    ]
+    "@changesets/cli": "catalog:",
+    "@cloudflare/oxlint-config": "catalog:",
+    "@effect/language-service": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/tsgo": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@urban/dotai-core": "workspace:*",
+    "@vitest/coverage-v8": "catalog:",
+    "effect": "catalog:",
+    "lefthook": "catalog:",
+    "oxc-parser": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": {
-    "bun": ">= 1.3.5"
+    "node": ">=24.0.0"
   },
-  "packageManager": "bun@1.3.5"
+  "packageManager": "pnpm@12.30.1"
 }
