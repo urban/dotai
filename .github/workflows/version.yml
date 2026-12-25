@@ -36,7 +36,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           # Validate here because PRs created by GITHUB_TOKEN do not trigger CI.
-          version-script: pnpm run release:version && pnpm check
+          version-script: pnpm run release:version:ci
           commit-message: "chore: version packages"
           pr-title: "chore: version packages"
           create-github-releases: false
