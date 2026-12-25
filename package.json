@@ -3,61 +3,48 @@
   "version": "0.0.0",
   "private": true,
   "description": "Monorepo for reusable dotai services and CLI",
-  "workspaces": {
-    "packages": [
-      "packages/*"
-    ],
-    "catalog": {
-      "@effect/platform-bun": "4.2.0",
-      "@effect/vitest": "4.2.0",
-      "@types/node": "26.6.11",
-      "effect": "4.2.0",
-      "@effect/platform-node-shared": "4.2.0"
-    }
-  },
   "type": "module",
   "scripts": {
-    "check": "bun run check:static-analysis && bun run format && bun run lint && bun run typecheck && bun run test && bun run check:distribution",
-    "check:static-analysis": "bun run scripts/static-analysis-source.ts",
+    "build": "tsc -b packages/cli",
+    "check": "pnpm run check:static-analysis && pnpm run check:diagnostics && pnpm run format && pnpm run lint && pnpm run check:static-analysis && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run check:maple && pnpm run check:distribution",
+    "check:diagnostics": "TSRS_FAST=1 node scripts/check-diagnostics.ts",
+    "check:maple": "pnpm run build && node scripts/check-maple.ts",
+    "check:static-analysis": "node scripts/static-analysis-source.ts",
     "changeset": "changeset",
-    "cli": "bun run packages/cli/src/cli.ts",
+    "cli": "pnpm run build && node packages/cli/dist/cli.js",
     "format": "oxfmt -c ./oxfmt.config.ts",
-    "lint": "oxlint --fix --tsconfig tsconfig.json -c ./oxlint.config.ts .",
+    "lint": "pnpm run build && TSRS_FAST=1 effect-tsgo --tsrs-lint oxlint --type-aware --fix --tsconfig tsconfig.json -c ./oxlint.config.ts .",
     "hooks:install": "lefthook install",
-    "prepare": "effect-tsgo patch --oxlint",
-    "setup": "bun run prepare && bun run hooks:install",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
-    "test:watch": "vitest",
-    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/core/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.json --noEmit --composite false --incremental false && tsc -p packages/cli/tsconfig.test.json --noEmit --composite false --incremental false && tsc -p tsconfig.tools.json --noEmit --composite false --incremental false",
-    "check:distribution": "bun run scripts/check-distribution.ts",
-    "release:version": "changeset version && bun install --lockfile-only",
+    "test": "pnpm run build && vitest run",
+    "test:coverage": "pnpm run build && vitest run --coverage",
+    "test:watch": "pnpm run build && vitest",
+    "typecheck": "pnpm run build && tsrs --noEmit --fast -p packages/core/tsconfig.json && tsrs --noEmit --fast -p packages/core/tsconfig.test.json && tsrs --noEmit --fast -p packages/cli/tsconfig.json && tsrs --noEmit --fast -p packages/cli/tsconfig.test.json && tsrs --noEmit --fast -p tsconfig.tools.json",
+    "check:distribution": "pnpm run build && node scripts/check-distribution.ts",
+    "release:version": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile",
     "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
-    "release:pack": "bun run scripts/check-distribution.ts --out-dir dist/release"
+    "release:pack": "pnpm run check:distribution --out-dir dist/release"
   },
   "devDependencies": {
-    "@changesets/cli": "3.1.0",
-    "@effect/language-service": "0.87.5",
-    "@effect/platform-bun": "catalog:",
-    "@effect/tsgo": "0.74.1",
+    "@changesets/cli": "catalog:",
+    "@cloudflare/oxlint-config": "catalog:",
+    "@effect/language-service": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@urban/dotai-core": "workspace:*",
-    "@vitest/coverage-v8": "5.1.2",
+    "@vitest/coverage-v8": "catalog:",
     "effect": "catalog:",
-    "lefthook": "2.2.4",
-    "oxc-parser": "0.160.0",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2",
-    "vitest": "5.1.2"
-  },
-  "overrides": {
-    "@effect/platform-node-shared": "4.2.0"
+    "lefthook": "catalog:",
+    "oxc-parser": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": {
-    "bun": ">=1.4.0"
+    "node": ">=24.0.0"
   },
-  "packageManager": "bun@1.4.0"
+  "packageManager": "pnpm@12.30.1"
 }

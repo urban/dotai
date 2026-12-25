@@ -3,7 +3,8 @@
   "compilerOptions": {
     "composite": true,
     "types": ["node"],
-    "tsBuildInfoFile": "./dist/tsconfig.tools.tsbuildinfo"
+    "tsBuildInfoFile": "./dist/tsconfig.tools.tsbuildinfo",
+    "allowImportingTsExtensions": true
   },
   "files": [],
   "include": [

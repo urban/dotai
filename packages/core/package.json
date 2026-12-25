@@ -8,17 +8,40 @@
     "directory": "packages/core"
   },
   "files": [
-    "src/**/*.ts"
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
   ],
   "type": "module",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./Registry": "./src/Registry.ts",
-    "./Skills": "./src/Skills.ts",
-    "./ProjectContext": "./src/ProjectContext.ts",
-    "./Repos": "./src/Repos.ts",
-    "./CoreConfig": "./src/CoreConfig.ts",
-    "./CoreLayer": "./src/CoreLayer.ts",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./Registry": {
+      "types": "./dist/Registry.d.ts",
+      "import": "./dist/Registry.js"
+    },
+    "./Skills": {
+      "types": "./dist/Skills.d.ts",
+      "import": "./dist/Skills.js"
+    },
+    "./ProjectContext": {
+      "types": "./dist/ProjectContext.d.ts",
+      "import": "./dist/ProjectContext.js"
+    },
+    "./Repos": {
+      "types": "./dist/Repos.d.ts",
+      "import": "./dist/Repos.js"
+    },
+    "./CoreConfig": {
+      "types": "./dist/CoreConfig.d.ts",
+      "import": "./dist/CoreConfig.js"
+    },
+    "./CoreLayer": {
+      "types": "./dist/CoreLayer.d.ts",
+      "import": "./dist/CoreLayer.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -27,5 +50,14 @@
   },
   "dependencies": {
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

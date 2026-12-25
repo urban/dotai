@@ -4,8 +4,17 @@
     "composite": true,
     "types": ["node"],
     "rootDir": "./src",
-    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
+    "noEmit": false,
+    "noEmitOnError": true,
+    "declaration": true,
+    "outDir": "./dist"
   },
   "files": [],
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../core"
+    }
+  ]
 }

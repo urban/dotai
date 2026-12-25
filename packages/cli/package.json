@@ -8,35 +8,44 @@
     "directory": "packages/cli"
   },
   "bin": {
-    "dotai": "./src/cli.ts"
+    "dotai": "./dist/cli.js"
   },
   "files": [
-    "src/**/*.ts"
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
   ],
   "type": "module",
+  "types": "./dist/index.d.ts",
   "exports": {
     "./package.json": "./package.json",
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
   },
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "check": "bun run format && bun run lint && bun run typecheck",
-    "cli": "bun run src/cli.ts",
+    "cli": "pnpm -w run cli",
+    "check": "pnpm -w run check",
+    "typecheck": "pnpm -w run typecheck",
     "format": "oxfmt -c ../../oxfmt.config.ts .",
-    "lint": "oxlint --fix --tsconfig ../../tsconfig.json -c ../../oxlint.config.ts .",
-    "typecheck": "tsc -p tsconfig.json --noEmit --composite false --incremental false && tsc -p tsconfig.test.json --noEmit --composite false --incremental false"
+    "lint": "pnpm -w run lint"
   },
   "dependencies": {
-    "@effect/platform-bun": "catalog:",
-    "@effect/platform-node-shared": "catalog:",
+    "@effect/platform-node": "catalog:",
     "@urban/dotai-core": "workspace:*",
     "effect": "catalog:",
-    "wrap-ansi": "10.0.2"
+    "wrap-ansi": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vitest": "catalog:"
   },
   "engines": {
-    "bun": ">=1.4.0"
+    "node": ">=24.0.0"
   }
 }

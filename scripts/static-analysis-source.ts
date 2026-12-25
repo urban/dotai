@@ -1,13 +1,12 @@
 /**
- * Scans authored TypeScript and JavaScript for forbidden diagnostic directives and coverage gaps.
+ * Scans authored TypeScript and JavaScript for import, diagnostic and coverage violations.
  * This exists so inline bypasses fail before formatting, linting, typechecking, or tests can pass.
- * Use through `bun run check:static-analysis` or execute this script directly with Bun.
+ * Use through `pnpm check:static-analysis` or execute this script directly with Node.
  */
-import * as BunRuntime from "@effect/platform-bun/BunRuntime";
-import * as BunServices from "@effect/platform-bun/BunServices";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, ManagedRuntime, Path, Runtime, Schema, Stdio, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { findSourceViolations } from "./static-analysis-source-core";
+import { findSourceViolations } from "./static-analysis-source-core.ts";
 
 class SourceCheckFailed extends Schema.TaggedError<
   SourceCheckFailed,
@@ -23,7 +22,7 @@ const main = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
   const root = yield* path.fromFileUrl(new URL("../", import.meta.url));
   const gitFiles = yield* spawner.spawn(
-    ChildProcess.make("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
+    ChildProcess.make("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
       cwd: root,
       stdin: "ignore",
       stdout: "pipe",
@@ -38,7 +37,7 @@ const main = Effect.gen(function* () {
     },
     { concurrency: "unbounded" },
   );
-  const authoredPaths = result.output.split("\n").filter((entry) => entry.length > 0);
+  const authoredPaths = result.output.split("\0").filter((entry) => entry.length > 0);
   const existingAuthoredPaths = yield* Effect.filter(authoredPaths, (entry) =>
     fs.exists(path.join(root, entry)),
   );
@@ -69,9 +68,9 @@ const main = Effect.gen(function* () {
   }
 }).pipe(Effect.scoped);
 
-const runtime = ManagedRuntime.make(BunServices.layer);
+const runtime = ManagedRuntime.make(NodeServices.layer);
 
-BunRuntime.runMain(
+NodeRuntime.runMain(
   runtime.contextEffect.pipe(
     Effect.flatMap((context) => Effect.provideContext(main, context)),
     Effect.ensuring(runtime.disposeEffect),

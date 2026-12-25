@@ -1,4 +1,5 @@
 pre-commit:
   commands:
     check:
-      run: bun run check
+      run: pnpm check
+      stage_fixed: true
