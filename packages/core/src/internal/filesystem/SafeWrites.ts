@@ -1,11 +1,10 @@
 import { SecureRandom } from "effect/crypto";
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { PathEvidence } from "./PathEvidence";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { PathEvidence } from "./PathEvidence.js";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
-type PathIdentity = import("./PathEvidence").PathIdentity;
+type PathIdentity = import("./PathEvidence.js").PathIdentity;
 export class SafeWriteError extends Schema.TaggedError<
   SafeWriteError,
   { readonly brand: unique symbol }
@@ -90,13 +89,14 @@ export class SafeWrites extends Context.Service<
         const code = yield* processes.exitCode(
           ChildProcess.make("rmdir", ["--", directory], { stderr: "pipe" }),
         );
-        if (code !== 0)
+        if (code !== 0) {
           return yield* SafeWriteError.make({
             destination: directory,
             retained: directory,
             reason:
               "Cannot safely remove the empty owned directory; unexpected contents or replacement may require inspection",
           });
+        }
       });
       const removeDirectory = (directory: string, expected: PathIdentity) =>
         Effect.gen(function* () {
@@ -106,12 +106,13 @@ export class SafeWrites extends Context.Service<
             !actual.isDirectory() ||
             actual.dev !== expected.dev ||
             actual.ino !== expected.ino
-          )
+          ) {
             return yield* SafeWriteError.make({
               destination: directory,
               retained: directory,
               reason: "Owned directory identity changed; cleanup refused",
             });
+          }
           yield* fs.remove(directory, { recursive: true });
         }).pipe(
           Effect.mapError((error) =>

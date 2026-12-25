@@ -1,22 +1,45 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { expectTypeOf } from "vitest";
-import { SourceWorkspace } from "../src/internal/source/SourceWorkspace";
-import { ProvenanceSchema, skillProvenanceFromStage } from "../src/internal/source/SkillSnapshot";
-type SkillProvenance = import("../src/internal/source/SkillSnapshot").SkillProvenance;
-type GitProvenance = Extract<SkillProvenance, { readonly kind: "git" }>;
+import { SourceWorkspace } from "../src/internal/source/SourceWorkspace.js";
 import {
-  bunCoreLayer,
+  ProvenanceSchema,
+  SkillNameSchema,
+  skillProvenanceFromStage,
+} from "../src/internal/source/SkillSnapshot.js";
+import {
+  nodeCoreLayer,
   createBareGitSkillSource,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
-layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
-  platformIt.effect("requires a verified commit for Git provenance", () =>
+} from "./dotai-test-kit.js";
+
+type StagedSource = import("../src/internal/source/Source.js").StagedSource;
+type VerifiedCommit = import("../src/internal/source/Source.js").VerifiedCommit;
+type CanonicalPath = import("../src/internal/source/SkillSnapshot.js").CanonicalPath;
+type SkillName = typeof SkillNameSchema.Type;
+type SkillProvenance = typeof ProvenanceSchema.Type;
+type GitProvenance = Extract<SkillProvenance, { readonly kind: "git" }>;
+type LocalProvenance = Extract<SkillProvenance, { readonly kind: "local" }>;
+type CommitRef = Extract<GitProvenance["requestedRef"], { readonly kind: "commit" }>;
+
+expectTypeOf<VerifiedCommit>().not.toExtend<SkillName | CanonicalPath>();
+expectTypeOf<SkillName>().not.toExtend<VerifiedCommit | CanonicalPath>();
+expectTypeOf<CanonicalPath>().not.toExtend<VerifiedCommit | SkillName>();
+expectTypeOf<string>().not.toExtend<VerifiedCommit | SkillName | CanonicalPath>();
+expectTypeOf<
+  Extract<StagedSource, { readonly commit: string }>["commit"]
+>().toEqualTypeOf<VerifiedCommit>();
+expectTypeOf<GitProvenance["commit"]>().toEqualTypeOf<VerifiedCommit>();
+expectTypeOf<CommitRef["value"]>().toEqualTypeOf<VerifiedCommit>();
+expectTypeOf<Omit<GitProvenance, "commit">>().not.toExtend<SkillProvenance>();
+expectTypeOf<SkillProvenance["skillName"]>().toEqualTypeOf<SkillName>();
+expectTypeOf<LocalProvenance["path"]>().toEqualTypeOf<CanonicalPath>();
+
+layer(nodeCoreLayer)("portable skill provenance", (platformIt) => {
+  platformIt.effect("round-trips both full Git commit lengths and rejects unverified commits", () =>
     Effect.gen(function* () {
-      expectTypeOf<GitProvenance>().toExtend<{ readonly commit: string }>();
-      expectTypeOf<Omit<GitProvenance, "commit">>().not.toExtend<SkillProvenance>();
       const origin = {
         kind: "git",
         url: "https://example.com/library.git",
@@ -26,6 +49,10 @@ layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
         skillName: "alpha",
       };
       const decode = Schema.decodeUnknownEffect(ProvenanceSchema);
+      for (const commit of ["a".repeat(40), "b".repeat(64)]) {
+        const pinned = { ...origin, commit, requestedRef: { kind: "commit", value: commit } };
+        expect(yield* Schema.encodeEffect(ProvenanceSchema)(yield* decode(pinned))).toEqual(pinned);
+      }
       expect((yield* decode(origin).pipe(Effect.flip))._tag).toBe("SchemaError");
       expect((yield* decode({ ...origin, commit: "main" }).pipe(Effect.flip))._tag).toBe(
         "SchemaError",
@@ -58,10 +85,11 @@ layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
                     URL: url,
                     subpath: "namespace",
                   });
+                  const name = SkillNameSchema.make("alpha");
                   const origin = yield* skillProvenanceFromStage(
                     staged,
                     path.join(staged.selectionPath, "skills", "alpha"),
-                    "alpha",
+                    name,
                   );
                   expect(origin.kind).toBe("git");
                   if (origin.kind === "git") {
@@ -73,7 +101,7 @@ layer(bunCoreLayer)("portable skill provenance", (platformIt) => {
                   const outside = yield* skillProvenanceFromStage(
                     staged,
                     yield* fs.realPath(fixture.projectRoot),
-                    "alpha",
+                    name,
                   ).pipe(Effect.flip);
                   expect(outside._tag).toBe("SchemaError");
                 }),

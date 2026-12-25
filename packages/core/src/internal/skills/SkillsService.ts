@@ -1,15 +1,15 @@
 import { Effect, Layer } from "effect";
-import { SkillActivations } from "./SkillActivations";
-import { SkillActivationMaintenance } from "./SkillActivationMaintenance";
-import { RegistryError } from "../registry/RegistryError";
-import { Skills } from "../../Skills";
-import { makeSkillTargetRemoval } from "./SkillTargetRemoval";
-type SkillTargetInput = import("../../Skills").SkillTargetInput;
-type AddSkillsInput = import("../../Skills").AddSkillsInput;
-type MaintainSkillsInput = import("../../Skills").MaintainSkillsInput;
-type ListSkillsResult = import("../../Skills").ListSkillsResult;
-type AddSkillsResult = import("../../Skills").AddSkillsResult;
-type MaintainSkillsResult = import("../../Skills").MaintainSkillsResult;
+import { SkillActivations } from "./SkillActivations.js";
+import { SkillActivationMaintenance } from "./SkillActivationMaintenance.js";
+import { RegistryError } from "../registry/RegistryError.js";
+import { Skills } from "../../Skills.js";
+import { makeSkillTargetRemoval } from "./SkillTargetRemoval.js";
+type SkillTargetInput = import("../../Skills.js").SkillTargetInput;
+type AddSkillsInput = import("../../Skills.js").AddSkillsInput;
+type MaintainSkillsInput = import("../../Skills.js").MaintainSkillsInput;
+type ListSkillsResult = import("../../Skills.js").ListSkillsResult;
+type AddSkillsResult = import("../../Skills.js").AddSkillsResult;
+type MaintainSkillsResult = import("../../Skills.js").MaintainSkillsResult;
 export const skillsLayer = Layer.effect(
   Skills,
   Effect.gen(function* () {
@@ -39,6 +39,7 @@ export const skillsLayer = Layer.effect(
             ? error
             : RegistryError.make({ reason: error.message }),
         ),
+        Effect.withSpan("Skills.add"),
       );
     const refresh = (input: MaintainSkillsInput) =>
       maintenance.refresh(input).pipe(
@@ -51,6 +52,7 @@ export const skillsLayer = Layer.effect(
             ? error
             : RegistryError.make({ reason: error.message }),
         ),
+        Effect.withSpan("Skills.refresh"),
       );
     const remove = (input: MaintainSkillsInput) =>
       maintenance.remove(input).pipe(
@@ -63,6 +65,7 @@ export const skillsLayer = Layer.effect(
             ? error
             : RegistryError.make({ reason: error.message }),
         ),
+        Effect.withSpan("Skills.remove"),
       );
     const listAllTargets = allTargets.list.pipe(
       Effect.map((results): ReadonlyArray<ListSkillsResult> =>
@@ -89,6 +92,7 @@ export const skillsLayer = Layer.effect(
                     : "Could not verify all selected target projects. Check that they are accessible and their skill installation records are consistent before retrying. No skills were removed.",
               }),
         ),
+        Effect.withSpan("Skills.removeAllTargets"),
       );
     return Skills.of({ list, listAllTargets, add, refresh, remove, removeAllTargets });
   }),

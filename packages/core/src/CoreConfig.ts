@@ -33,10 +33,40 @@ export class CoreConfig extends Context.Service<
     );
 }
 
+type RepositoryUpdateProgress = import("./Repos.js").RepositoryUpdateProgress;
+type Scope = import("effect/Scope").Scope;
+
+export type BatchItemState =
+  | "Checking"
+  | "Fetching"
+  | "Preparing"
+  | "Queued"
+  | "Applying"
+  | "Unchanged"
+  | "Changed"
+  | "Observed";
+
+/** Observe one selection in its original order, without changing its write boundaries. */
+export class BatchProgress extends Context.Reference<
+  (
+    names: ReadonlyArray<string>,
+  ) => Effect.Effect<(name: string, state: BatchItemState) => Effect.Effect<void>>
+>("@urban/dotai-core/CoreConfig/BatchProgress", {
+  defaultValue: () => () => Effect.succeed(() => Effect.void),
+}) {}
+
 /** Optional operation decoration, supplied by adapters (for example terminal progress). */
 export class OperationProgress extends Context.Service<
   OperationProgress,
   {
+    readonly repositoryTransfer?: (
+      name: string,
+      action: "Clone" | "Pull",
+    ) => Effect.Effect<void, never, Scope>;
+    /** Open one observer per invocation. Its resources close before the results are returned. */
+    readonly repositoryUpdates?: (
+      names: ReadonlyArray<string>,
+    ) => Effect.Effect<(row: RepositoryUpdateProgress) => Effect.Effect<void>, never, Scope>;
     readonly aroundRepositoryUpdate: <A, E, R>(
       effect: Effect.Effect<A, E, R>,
       repository: string,

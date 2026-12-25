@@ -1,6 +1,6 @@
 import { dual } from "effect/Function";
-import { sameDigest } from "../toolbox/Toolbox";
-type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
+import { sameDigest } from "../toolbox/Toolbox.js";
+type ProjectSkillRegistryEntry = import("./ProjectContextRegistry.js").ProjectSkillRegistryEntry;
 export type ProjectContextPlanStep =
   | { readonly _tag: "Add"; readonly skill: ProjectSkillRegistryEntry }
   | {
@@ -28,7 +28,7 @@ export const contextEntryNeedsUpdate: {
 export const planProjectContext = (input: {
   readonly mode: "add" | "sync" | "remove";
   readonly eligibleSkills: ReadonlyArray<ProjectSkillRegistryEntry>;
-  readonly selectedSkillNames: ReadonlyArray<string>;
+  readonly selectedSkillNames: ReadonlyArray<ProjectSkillRegistryEntry["name"]>;
   readonly registry: { readonly skills: ReadonlyArray<ProjectSkillRegistryEntry> };
 }): ProjectContextPlan => {
   const current = new Map(input.eligibleSkills.map((entry) => [entry.name, entry]));
@@ -38,13 +38,17 @@ export const planProjectContext = (input: {
     .flatMap((name): ReadonlyArray<ProjectContextPlanStep> => {
       const available = current.get(name);
       const previous = owned.get(name);
-      if (input.mode === "remove")
+      if (input.mode === "remove") {
         return previous === undefined ? [] : [{ _tag: "Delete", skill: previous }];
-      if (available === undefined) return [];
-      if (input.mode === "add")
+      }
+      if (available === undefined) {
+        return [];
+      }
+      if (input.mode === "add") {
         return previous === undefined
           ? [{ _tag: "Add", skill: available }]
           : [{ _tag: "Noop", skill: previous }];
+      }
       return previous !== undefined && contextEntryNeedsUpdate(previous, available)
         ? [{ _tag: "Replace", previous, skill: available }]
         : [{ _tag: "Noop", skill: previous ?? available }];

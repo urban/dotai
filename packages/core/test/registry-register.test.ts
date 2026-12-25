@@ -1,20 +1,25 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
 
-import { makeMainLayer } from "./internal-layer";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryStore } from "../src/internal/registry/RegistryStore";
+import { makeMainLayer } from "./internal-layer.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { SkillNameSchema } from "../src/internal/registry/RegistryState.js";
+import { RegistryStore } from "../src/internal/registry/RegistryStore.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   createBareGitSkillSource,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
+
+const alphaName = SkillNameSchema.make("alpha");
+const otherAlphaName = SkillNameSchema.make("other-alpha");
+const pinnedAlphaName = SkillNameSchema.make("pinned-alpha");
 
 describe("shared registry registration", () => {
-  layer(bunCoreLayer)("Bun platform", (platformIt) => {
+  layer(nodeCoreLayer)("Node platform", (platformIt) => {
     platformIt.effect(
       "registers root-level Git toolboxes without clone administration and verifies a full commit pin",
       () =>
@@ -33,15 +38,15 @@ describe("shared registry registration", () => {
               }),
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
               Effect.gen(function* () {
                 const registry = yield* Registry;
                 yield* registry.register({ source: locator, names: ["alpha"] });
-                const view = yield* registry.inspect("alpha");
-                const reference = yield* registry.reference("alpha");
+                const view = yield* registry.inspect(alphaName);
+                const reference = yield* registry.reference(alphaName);
                 expect(yield* fs.exists(path.join(reference, ".git"))).toBe(false);
                 expect(yield* fs.readFileString(path.join(reference, ".resource"))).toBe("hidden");
                 if (view.snapshot.kind === "git") {
@@ -51,13 +56,16 @@ describe("shared registry registration", () => {
                     names: ["alpha"],
                     renames: { alpha: "pinned-alpha" },
                   });
-                  const pinned = yield* registry.inspect("pinned-alpha");
-                  if (pinned.snapshot.kind === "git")
+                  const pinned = yield* registry.inspect(pinnedAlphaName);
+                  if (pinned.snapshot.kind === "git") {
                     expect(pinned.snapshot.requestedRef).toEqual({
                       kind: "commit",
                       value: view.snapshot.commit,
                     });
-                } else expect.fail("Expected Git provenance.");
+                  }
+                } else {
+                  expect.fail("Expected Git provenance.");
+                }
               }),
             ),
           ).pipe(Effect.ensuring(Effect.promise(() => runtime.dispose())));
@@ -71,8 +79,9 @@ describe("shared registry registration", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-registry-partial-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "beta", "gamma"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+          }
           let saves = 0;
           const failing = FileSystem.FileSystem.of({
             ...fs,
@@ -96,7 +105,7 @@ describe("shared registry registration", () => {
             }),
           ).pipe(
             Layer.provideMerge(
-              Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
+              Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
             ),
             ManagedRuntime.make,
           );
@@ -152,7 +161,7 @@ describe("shared registry registration", () => {
             internal: true,
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -167,7 +176,7 @@ describe("shared registry registration", () => {
                   yield* registry.register({ source: paths.sourceRoot, names: ["alpha"] }),
                 ).toEqual([{ name: "alpha", status: "registered" }]);
                 const before = yield* store.read;
-                const reference = yield* registry.reference("alpha");
+                const reference = yield* registry.reference(alphaName);
                 expect(yield* fs.readFileString(path.join(reference, "resource.txt"))).toBe("one");
                 yield* fs.writeFileString(
                   path.join(paths.sourceRoot, "alpha", "resource.txt"),
@@ -202,7 +211,7 @@ describe("shared registry registration", () => {
             description: "Alpha",
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -275,7 +284,7 @@ describe("shared registry registration", () => {
               }),
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -288,7 +297,7 @@ describe("shared registry registration", () => {
                     renames: { alpha: "other-alpha" },
                   }),
                 ).toEqual([{ name: "other-alpha", status: "registered" }]);
-                const view = yield* registry.inspect("other-alpha");
+                const view = yield* registry.inspect(otherAlphaName);
                 expect(view.snapshot.kind).toBe("git");
                 if (view.snapshot.kind === "git") {
                   expect(view.snapshot.commit).toMatch(/^[0-9a-f]{40}$/u);
@@ -299,7 +308,7 @@ describe("shared registry registration", () => {
                 expect(yield* registry.register({ source: locator, names: ["alpha"] })).toEqual([
                   { name: "other-alpha", status: "unchanged" },
                 ]);
-                const reference = yield* registry.reference("other-alpha");
+                const reference = yield* registry.reference(otherAlphaName);
                 expect(yield* fs.readFileString(path.join(reference, "SKILL.md"))).toContain(
                   "name: other-alpha",
                 );
@@ -334,7 +343,7 @@ describe("shared registry registration", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-registry-state-");
           const fs = yield* FileSystem.FileSystem;
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(

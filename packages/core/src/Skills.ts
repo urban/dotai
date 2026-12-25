@@ -1,7 +1,9 @@
-import { Context, Effect } from "effect";
+import { Context } from "effect";
 
-type RegistryError = import("./Registry").RegistryError;
-type RegistryInputError = import("./Registry").RegistryInputError;
+type Effect<A, E = never, R = never> = import("effect/Effect").Effect<A, E, R>;
+
+type RegistryError = import("./Registry.js").RegistryError;
+type RegistryInputError = import("./Registry.js").RegistryInputError;
 
 export interface ActivationListEntry {
   readonly name: string;
@@ -69,22 +71,22 @@ export class Skills extends Context.Service<
   {
     readonly list: (
       input: SkillTargetInput,
-    ) => Effect.Effect<ListSkillsResult, RegistryError | RegistryInputError>;
-    readonly listAllTargets: Effect.Effect<
+    ) => Effect<ListSkillsResult, RegistryError | RegistryInputError>;
+    readonly listAllTargets: Effect<
       ReadonlyArray<ListSkillsResult>,
       RegistryError | RegistryInputError
     >;
     readonly add: (
       input: AddSkillsInput,
-    ) => Effect.Effect<AddSkillsResult, RegistryError | RegistryInputError>;
+    ) => Effect<AddSkillsResult, RegistryError | RegistryInputError>;
     readonly refresh: (
       input: MaintainSkillsInput,
-    ) => Effect.Effect<MaintainSkillsResult, RegistryError | RegistryInputError>;
+    ) => Effect<MaintainSkillsResult, RegistryError | RegistryInputError>;
     readonly remove: (
       input: MaintainSkillsInput,
-    ) => Effect.Effect<MaintainSkillsResult, RegistryError | RegistryInputError>;
+    ) => Effect<MaintainSkillsResult, RegistryError | RegistryInputError>;
     readonly removeAllTargets: (
       names: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<MaintainSkillsResult>, RegistryError | RegistryInputError>;
+    ) => Effect<ReadonlyArray<MaintainSkillsResult>, RegistryError | RegistryInputError>;
   }
 >()("@urban/dotai-core/Skills") {}

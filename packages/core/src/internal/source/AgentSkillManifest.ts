@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import * as Yaml from "effect/encoding/Yaml";
+import { Yaml } from "effect/encoding";
 
 const AgentSkillFrontmatterSchema = Schema.Struct({
   description: Schema.String,
@@ -33,7 +33,7 @@ export class AgentSkillManifestDecodeError extends Schema.TaggedError<
 const extractFrontmatter = (
   content: string,
 ): Effect.Effect<string, AgentSkillManifestDecodeError> => {
-  const normalized = content.replace(/\r\n/g, "\n");
+  const normalized = content.replaceAll("\r\n", "\n");
 
   if (!normalized.startsWith("---\n")) {
     return Effect.fail(

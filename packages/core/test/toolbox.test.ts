@@ -1,9 +1,9 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Deferred, Effect, Fiber, FileSystem, Layer, ManagedRuntime, Path } from "effect";
-import { digestToolbox, sameDigest, Toolbox } from "../src/internal/toolbox/Toolbox";
-import { CoreConfig } from "../src/CoreConfig";
-import { PathEvidence } from "../src/internal/filesystem/PathEvidence";
-import { bunCoreLayer } from "./dotai-test-kit";
+import { digestToolbox, sameDigest, Toolbox } from "../src/internal/toolbox/Toolbox.js";
+import { CoreConfig } from "../src/CoreConfig.js";
+import { PathEvidence } from "../src/internal/filesystem/PathEvidence.js";
+import { nodeCoreLayer } from "./dotai-test-kit.js";
 
 const toolboxDependencies = PathEvidence.layer.pipe(
   Layer.provide(
@@ -13,7 +13,7 @@ const toolboxDependencies = PathEvidence.layer.pipe(
       platform: process.platform,
     }),
   ),
-  Layer.provideMerge(bunCoreLayer),
+  Layer.provideMerge(nodeCoreLayer),
 );
 const toolboxLayer = Toolbox.layer.pipe(Layer.provideMerge(toolboxDependencies));
 
@@ -201,7 +201,7 @@ describe("complete toolbox fingerprints and capture", () => {
             ),
           ),
           Layer.provideMerge(
-            Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, changing)),
+            Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, changing)),
           ),
         );
         const runtime = ManagedRuntime.make(layer);

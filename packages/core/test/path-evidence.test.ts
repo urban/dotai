@@ -1,8 +1,8 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option } from "effect";
-import { CoreConfig } from "../src/CoreConfig";
-import { PathEvidence } from "../src/internal/filesystem/PathEvidence";
-import { bunCoreLayer } from "./dotai-test-kit";
+import { CoreConfig } from "../src/CoreConfig.js";
+import { PathEvidence } from "../src/internal/filesystem/PathEvidence.js";
+import { nodeCoreLayer } from "./dotai-test-kit.js";
 
 type Metadata = Pick<FileSystem.File.Info, "dev" | "ino">;
 
@@ -28,7 +28,7 @@ const inspectWithMetadata = (metadata: Metadata) =>
             }),
           ),
           Layer.provideMerge(
-            Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, filesystem)),
+            Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, filesystem)),
           ),
         ),
       );
@@ -38,12 +38,12 @@ const inspectWithMetadata = (metadata: Metadata) =>
     }),
   );
 
-layer(bunCoreLayer)("filesystem ownership identity", (it) => {
+layer(nodeCoreLayer)("filesystem ownership identity", (it) => {
   it.effect("preserves exact device and inode values beyond the safe integer range", () =>
     Effect.gen(function* () {
       const identity = yield* inspectWithMetadata({
-        dev: 9007199254740993n,
-        ino: Option.some(18446744073709551615n),
+        dev: 9_007_199_254_740_993n,
+        ino: Option.some(18_446_744_073_709_551_615n),
       });
       expect(identity.dev).toBe("9007199254740993");
       expect(identity.ino).toBe("18446744073709551615");

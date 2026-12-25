@@ -1,24 +1,36 @@
+import { activationFailure } from "./ActivationFailure.js";
 import { SecureRandom } from "effect/crypto";
-import * as Records from "effect/Record";
-import { Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
-import { TargetOwnership, TargetOwnershipError } from "../activation-ownership/TargetOwnership";
-import { PathEvidence } from "../filesystem/PathEvidence";
-import { SafeWrites } from "../filesystem/SafeWrites";
-import { Registry } from "../registry/Registry";
-import { manualRecovery, RegistryError, RegistryInputError } from "../registry/RegistryError";
-import { sameOrigin, SkillNameSchema } from "../registry/RegistryState";
-import { RegistryStore } from "../registry/RegistryStore";
-import { sameDigest, Toolbox } from "../toolbox/Toolbox";
-import { ActivationTarget } from "./ActivationTarget";
-import { SkillRemovalError } from "./SkillRemovalError";
+import { BatchProgress } from "../../CoreConfig.js";
+import {
+  Record as Records,
+  Context,
+  Effect,
+  Equal,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+import { TargetOwnership, TargetOwnershipError } from "../activation-ownership/TargetOwnership.js";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
+import { SafeWrites } from "../filesystem/SafeWrites.js";
+import { Registry } from "../registry/Registry.js";
+import { manualRecovery, RegistryError, RegistryInputError } from "../registry/RegistryError.js";
+import { sameOrigin, SkillNameSchema } from "../registry/RegistryState.js";
+import { RegistryStore } from "../registry/RegistryStore.js";
+import { sameDigest, Toolbox } from "../toolbox/Toolbox.js";
+import { ActivationTarget } from "./ActivationTarget.js";
+import { SkillRemovalError } from "./SkillRemovalError.js";
 
-type ActivationTargetInput = import("./ActivationTarget").ActivationTargetInput;
-type Activation = import("../activation-ownership/TargetOwnership").Activation;
-type OwnedPath = import("../activation-ownership/TargetOwnership").OwnedPath;
-type TargetManifest = import("../activation-ownership/TargetOwnership").TargetManifest;
-type RegisteredSkill = import("../registry/Registry").RegisteredSkill;
-type PathIdentity = import("../filesystem/PathEvidence").PathIdentity;
-type ToolboxDigest = import("../toolbox/Toolbox").ToolboxDigest;
+type SkillName = typeof SkillNameSchema.Type;
+type ActivationTargetInput = import("./ActivationTarget.js").ActivationTargetInput;
+type Activation = import("../activation-ownership/TargetOwnership.js").Activation;
+type OwnedPath = import("../activation-ownership/TargetOwnership.js").OwnedPath;
+type TargetManifest = import("../activation-ownership/TargetOwnership.js").TargetManifest;
+type RegisteredSkill = import("../registry/Registry.js").RegisteredSkill;
+type PathIdentity = import("../filesystem/PathEvidence.js").PathIdentity;
+type ToolboxDigest = import("../toolbox/Toolbox.js").ToolboxDigest;
 type CopyActivation = Extract<Activation, { readonly kind: "copy" }>;
 type LinkActivation = Extract<Activation, { readonly kind: "link" }>;
 type CopyPath = Extract<OwnedPath, { readonly kind: "copy" | "missing" }>;
@@ -26,7 +38,7 @@ export interface ActivationMaintenanceInput extends ActivationTargetInput {
   readonly names: ReadonlyArray<string>;
 }
 export interface ActivationMaintenanceOutcome {
-  readonly name: string;
+  readonly name: SkillName;
   readonly status: "refreshed" | "removed" | "unchanged" | "absent";
 }
 export interface ActivationMaintenanceRetained {
@@ -34,36 +46,36 @@ export interface ActivationMaintenanceRetained {
   readonly reason: string;
 }
 type Prepared =
-  | { readonly kind: "absent"; readonly name: string }
+  | { readonly kind: "absent"; readonly name: SkillName }
   | {
       readonly kind: "remove-missing-link";
-      readonly name: string;
+      readonly name: SkillName;
       readonly activation: LinkActivation;
       readonly observed: Extract<OwnedPath, { readonly kind: "missing" }>;
     }
   | {
       readonly kind: "remove-link";
-      readonly name: string;
+      readonly name: SkillName;
       readonly activation: LinkActivation;
       readonly observed: Extract<OwnedPath, { readonly kind: "link" }>;
       readonly reference: string;
     }
   | {
       readonly kind: "remove-copy";
-      readonly name: string;
+      readonly name: SkillName;
       readonly activation: CopyActivation;
       readonly observed: CopyPath;
     }
   | {
       readonly kind: "current-copy";
-      readonly name: string;
+      readonly name: SkillName;
       readonly activation: CopyActivation;
       readonly observed: Extract<OwnedPath, { readonly kind: "copy" }>;
       readonly skill: RegisteredSkill;
     }
   | {
       readonly kind: "refresh-copy";
-      readonly name: string;
+      readonly name: SkillName;
       readonly activation: CopyActivation;
       readonly observed: CopyPath;
       readonly skill: RegisteredSkill;
@@ -93,11 +105,12 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
       if (
         preparation !== undefined &&
         !Equal.equals(initialManifest, Option.some(preparation.manifest))
-      )
+      ) {
         return yield* TargetOwnershipError.make({
           path: target.manifestPath,
           reason: "Target ownership changed since bulk removal was planned; retry before removal.",
         });
+      }
       const initialState = yield* store.read;
       const moved = yield* targets.checkIdentity(target, initialManifest, initialState);
       const locations = yield* store.locations;
@@ -118,11 +131,16 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
       let failed = "preflight";
       let published = false;
       const perform = Effect.gen(function* () {
-        for (const name of new Set(input.names)) {
-          failed = name;
-          yield* Schema.decodeEffect(SkillNameSchema)(name).pipe(
+        const names = [...new Set(input.names)];
+        // Bulk removal owns one row per project throughout both passes.
+        const report =
+          preparation === undefined ? yield* (yield* BatchProgress)(names) : () => Effect.void;
+        for (const requested of names) {
+          failed = requested;
+          yield* report(requested, "Checking");
+          const name = yield* Schema.decodeEffect(SkillNameSchema)(requested).pipe(
             Effect.mapError(() =>
-              RegistryInputError.make({ reason: `Invalid target skill name ${name}.` }),
+              RegistryInputError.make({ reason: `Invalid target skill name ${requested}.` }),
             ),
           );
           const activation = Option.isSome(initialManifest)
@@ -130,46 +148,53 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             : undefined;
           const destination = path.join(target.skillsPath, name);
           if (activation === undefined) {
-            if (Option.isSome(yield* evidence.optional(destination)))
+            if (Option.isSome(yield* evidence.optional(destination))) {
               return yield* TargetOwnershipError.make({
                 path: destination,
                 reason:
                   "Unmanaged destination is not an owned activation; it will not be removed or refreshed.",
               });
-            if (action === "refresh")
+            }
+            if (action === "refresh") {
               return yield* RegistryInputError.make({
                 reason: `Unknown owned copy ${name}. Run dotai skills list.`,
               });
+            }
             prepared.push({ kind: "absent", name });
+            yield* report(name, "Unchanged");
             continue;
           }
           const observed = yield* ownership.inspect(target, name, activation);
           if (activation.kind === "link") {
-            if (action === "refresh")
+            if (action === "refresh") {
               return yield* RegistryInputError.make({
-                reason: `${name} is a link. Use dotai registry update ${name} for shared content; only copies can be refreshed.`,
+                reason: `${name} is a link. Use dotai registry update ${name} for shared content. Only copies can be refreshed.`,
               });
+            }
             if (observed.kind === "missing") {
               prepared.push({ kind: "remove-missing-link", name, activation, observed });
+              yield* report(name, "Queued");
               continue;
             }
             const registration = Option.isSome(initialState)
               ? Option.getOrUndefined(Records.get(initialState.value.entries, name))
               : undefined;
-            if (registration === undefined || observed.kind !== "link")
+            if (registration === undefined || observed.kind !== "link") {
               return yield* TargetOwnershipError.make({
                 path: destination,
                 reason:
                   "Owned link is missing or lacks matching registry authority; reconcile its ownership before removal.",
               });
+            }
             const owned = yield* registry.ownedReference(name, registration);
-            if (observed.target !== owned.reference)
+            if (observed.target !== owned.reference) {
               return yield* TargetOwnershipError.make({
                 path: destination,
                 reason:
                   "Owned link destination was replaced; preserve it and reconcile before removal.",
                 issue: "replaced",
               });
+            }
             prepared.push({
               kind: "remove-link",
               name,
@@ -177,34 +202,39 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
               observed,
               reference: owned.reference,
             });
+            yield* report(name, "Queued");
             continue;
           }
           if (
             observed.kind === "link" ||
             (observed.kind === "copy" && !sameDigest(observed.digest, activation.snapshot.digest))
-          )
+          ) {
             return yield* TargetOwnershipError.make({
               path: destination,
               reason:
-                "Owned copy has local edits or was replaced. Preserve edits and reconcile before refresh/removal.",
+                "This copy has local edits or was replaced. Back up your edits and restore the managed copy first.",
               issue: "edited",
             });
+          }
           if (action === "remove") {
             prepared.push({ kind: "remove-copy", name, activation, observed });
+            yield* report(name, "Queued");
             continue;
           }
           const skill = yield* registry.inspect(name);
-          if (!(yield* registry.matchesSource(name, activation.snapshot)))
+          if (!(yield* registry.matchesSource(name, activation.snapshot))) {
             return yield* TargetOwnershipError.make({
               path: destination,
               reason:
                 "Registered name now belongs to a different original source; refresh cannot retarget an owned snapshot.",
             });
+          }
           if (
             observed.kind === "copy" &&
             sameDigest(activation.snapshot.digest, skill.snapshot.digest)
           ) {
             prepared.push({ kind: "current-copy", name, activation, observed, skill });
+            yield* report(name, "Unchanged");
             continue;
           }
           if (stagingParent === undefined) {
@@ -217,12 +247,14 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             yield* fs.makeDirectory(directory, { mode: 0o700 });
             stagingParent = { path: directory, identity: yield* evidence.inspect(directory) };
           }
+          yield* report(name, "Preparing");
           const captured = yield* registry.capture(name, stagingParent.path);
-          if (!(yield* registry.matchesSource(name, activation.snapshot)))
+          if (!(yield* registry.matchesSource(name, activation.snapshot))) {
             return yield* TargetOwnershipError.make({
               path: destination,
               reason: "Source identity changed during capture; no refresh publication performed.",
             });
+          }
           staging.push({
             path: captured.path,
             identity: yield* evidence.inspect(captured.path),
@@ -236,107 +268,121 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             skill: captured.skill,
             staged: captured.path,
           });
+          yield* report(name, "Queued");
         }
-        if (prepared.length === 0)
+        if (prepared.length === 0) {
           return { target, reconciled: false, outcomes: completed, retained };
+        }
         return yield* store.withWriter(
           Option.map(initialState, (state) => state.generation),
           (current) =>
             Effect.gen(function* () {
               const currentManifest = yield* ownership.read(target);
-              if (!Equal.equals(initialManifest, currentManifest))
+              if (!Equal.equals(initialManifest, currentManifest)) {
                 return yield* TargetOwnershipError.make({
                   path: target.manifestPath,
                   reason: "Target ownership changed during preparation; retry before publication.",
                 });
+              }
               yield* targets.checkIdentity(target, currentManifest, Option.some(current));
               // Revalidate the whole selected batch before changing its first live path.
               for (const entry of prepared) {
                 const destination = path.join(target.skillsPath, entry.name);
                 if (entry.kind === "absent") {
-                  if (Option.isSome(yield* evidence.optional(destination)))
+                  if (Option.isSome(yield* evidence.optional(destination))) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "An unmanaged path appeared during preparation; preserved.",
                     });
+                  }
                   continue;
                 }
                 const observed = yield* ownership.inspect(target, entry.name, entry.activation);
                 if (entry.observed.kind === "missing") {
-                  if (observed.kind !== "missing")
+                  if (observed.kind !== "missing") {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason:
                         "Missing owned activation was replaced during preparation; preserved.",
                       issue: "changed",
                     });
+                  }
                 } else if (
                   observed.kind === "missing" ||
                   observed.kind !== entry.observed.kind ||
                   observed.identity.dev !== entry.observed.identity.dev ||
                   observed.identity.ino !== entry.observed.identity.ino
-                )
+                ) {
                   return yield* TargetOwnershipError.make({
                     path: destination,
                     reason: "Owned path identity changed during preparation; preserved.",
                     issue: "changed",
                   });
-                if (entry.kind === "remove-missing-link") continue;
+                }
+                if (entry.kind === "remove-missing-link") {
+                  continue;
+                }
                 if (entry.kind === "remove-link") {
                   const registration = Option.getOrUndefined(
                     Records.get(current.entries, entry.name),
                   );
-                  if (registration === undefined)
+                  if (registration === undefined) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Matching registration disappeared before removal.",
                     });
+                  }
                   const owned = yield* registry.ownedReference(entry.name, registration);
                   if (
                     observed.kind !== "link" ||
                     observed.target !== entry.reference ||
                     owned.reference !== entry.reference
-                  )
+                  ) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Owned link destination changed before removal.",
                       issue: "changed",
                     });
+                  }
                 } else {
                   if (
                     observed.kind === "copy" &&
                     !sameDigest(observed.digest, entry.activation.snapshot.digest)
-                  )
+                  ) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Owned copy bytes changed during preparation; preserved.",
                       issue: "edited",
                     });
+                  }
                   if (entry.kind !== "remove-copy") {
                     const available = yield* registry.inspect(entry.name);
                     if (
                       available.registrationId !== entry.skill.registrationId ||
                       !sameOrigin(available.snapshot, entry.skill.snapshot) ||
                       !sameDigest(available.snapshot.digest, entry.skill.snapshot.digest)
-                    )
+                    ) {
                       return yield* TargetOwnershipError.make({
                         path: destination,
                         reason:
                           "Registered source changed during preparation; retry before refresh publication.",
                       });
+                    }
                     if (
                       entry.kind === "refresh-copy" &&
                       !sameDigest(yield* toolbox.digest(entry.staged), entry.skill.snapshot.digest)
-                    )
+                    ) {
                       return yield* TargetOwnershipError.make({
                         path: entry.staged,
                         reason: "Prepared snapshot changed before publication.",
                       });
+                    }
                   }
                 }
               }
-              if (preparation?.validateOnly === true)
+              if (preparation?.validateOnly === true) {
                 return { target, reconciled: false, outcomes: completed, retained };
+              }
               let state = current;
               let authority = initialState;
               let manifest: TargetManifest | undefined = Option.getOrUndefined(currentManifest);
@@ -350,11 +396,13 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                   });
                   continue;
                 }
-                if (manifest === undefined)
+                yield* report(entry.name, "Applying");
+                if (manifest === undefined) {
                   return yield* TargetOwnershipError.make({
                     path: target.manifestPath,
                     reason: "Owned activation manifest is unavailable.",
                   });
+                }
                 const destination = path.join(target.skillsPath, entry.name);
                 let backup:
                   | {
@@ -371,12 +419,13 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                     actual.target !== entry.reference ||
                     actual.identity.ino !== entry.observed.identity.ino ||
                     actual.identity.dev !== entry.observed.identity.dev
-                  )
+                  ) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Owned link changed immediately before unlink; preserved.",
                       issue: "changed",
                     });
+                  }
                   yield* fs.remove(destination);
                 } else if (entry.kind !== "remove-missing-link" && entry.observed.kind === "copy") {
                   const actual = yield* ownership.inspect(target, entry.name, entry.activation);
@@ -385,28 +434,32 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                     actual.identity.ino !== entry.observed.identity.ino ||
                     actual.identity.dev !== entry.observed.identity.dev ||
                     !sameDigest(actual.digest, entry.activation.snapshot.digest)
-                  )
+                  ) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Owned copy changed immediately before retention; preserved.",
                       issue: "changed",
                     });
+                  }
                   const retainedPath = yield* writes.retain(destination);
                   backup = { path: retainedPath, identity: actual.identity, digest: actual.digest };
                   backups.push(backup);
-                } else if (Option.isSome(yield* evidence.optional(destination)))
+                } else if (Option.isSome(yield* evidence.optional(destination))) {
                   return yield* TargetOwnershipError.make({
                     path: destination,
                     reason:
                       "Missing activation destination appeared before publication; preserved.",
                     issue: "changed",
                   });
+                }
                 const nextSkills = { ...manifest.skills };
                 if (entry.kind === "refresh-copy") {
                   yield* fs.makeDirectory(target.skillsPath, { recursive: true });
                   yield* fs.rename(entry.staged, destination);
                   nextSkills[entry.name] = { kind: "copy", snapshot: entry.skill.snapshot };
-                } else delete nextSkills[entry.name];
+                } else {
+                  delete nextSkills[entry.name];
+                }
                 manifest = yield* targets.save(target, { ...manifest, skills: nextSkills });
                 const recorded = state.targets[manifest.targetId];
                 if (entry.kind === "refresh-copy") {
@@ -447,18 +500,21 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                   if (
                     actual.kind !== "copy" ||
                     !sameDigest(actual.digest, entry.skill.snapshot.digest)
-                  )
+                  ) {
                     return yield* TargetOwnershipError.make({
                       path: destination,
                       reason: "Refreshed copy could not be verified.",
                     });
-                } else if (Option.isSome(yield* evidence.optional(destination)))
+                  }
+                } else if (Option.isSome(yield* evidence.optional(destination))) {
                   return yield* TargetOwnershipError.make({
                     path: destination,
                     reason:
                       "Removed path unexpectedly reappeared; preserve it and inspect ownership.",
                   });
+                }
                 yield* targets.verifySaved(target, manifest, authority);
+                yield* report(entry.name, "Changed");
                 completed.push({
                   name: entry.name,
                   status: entry.kind === "refresh-copy" ? "refreshed" : "removed",
@@ -467,11 +523,12 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                 if (backup !== undefined) {
                   const prior = backup;
                   yield* Effect.gen(function* () {
-                    if (!sameDigest(yield* toolbox.digest(prior.path), prior.digest))
+                    if (!sameDigest(yield* toolbox.digest(prior.path), prior.digest)) {
                       return yield* TargetOwnershipError.make({
                         path: prior.path,
                         reason: "Retained prior copy changed; preserve it.",
                       });
+                    }
                     yield* writes.removeDirectory(prior.path, prior.identity);
                     backups = backups.filter((entry) => entry.path !== prior.path);
                   }).pipe(
@@ -485,7 +542,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
               }
               if (moved && !changed && manifest !== undefined) {
                 const recorded = state.targets[manifest.targetId];
-                if (recorded !== undefined)
+                if (recorded !== undefined) {
                   yield* store.save({
                     ...state,
                     targets: {
@@ -493,6 +550,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                       [manifest.targetId]: { ...recorded, path: target.rootPath },
                     },
                   });
+                }
               }
               return { target, reconciled: moved, outcomes: completed, retained };
             }),
@@ -501,9 +559,11 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
       return yield* perform.pipe(
         Effect.onExit(() =>
           Effect.gen(function* () {
-            for (const entry of staging)
+            for (const entry of staging) {
               yield* Effect.gen(function* () {
-                if (Option.isNone(yield* evidence.optional(entry.path))) return;
+                if (Option.isNone(yield* evidence.optional(entry.path))) {
+                  return;
+                }
                 if (!sameDigest(yield* toolbox.digest(entry.path), entry.digest)) {
                   retained.push({
                     path: entry.path,
@@ -519,16 +579,18 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                   }),
                 ),
               );
+            }
             if (stagingParent !== undefined) {
               const parent = stagingParent;
               yield* Effect.gen(function* () {
-                if ((yield* fs.readDirectory(parent.path)).length === 0)
+                if ((yield* fs.readDirectory(parent.path)).length === 0) {
                   yield* writes.removeDirectory(parent.path, parent.identity);
-                else
+                } else {
                   retained.push({
                     path: parent.path,
                     reason: "Contains retained material; preserved.",
                   });
+                }
               }).pipe(
                 Effect.catch((error) =>
                   Effect.sync(() => {
@@ -550,7 +612,9 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
             : Effect.void,
         ),
         Effect.mapError((error) => {
-          if (error._tag === "RegistryInputError" && !published) return error;
+          if (error._tag === "RegistryInputError" && !published) {
+            return error;
+          }
           if (action === "remove") {
             const issue = error._tag === "TargetOwnershipError" ? error.issue : undefined;
             const detail =
@@ -562,12 +626,12 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                     ? "The installation changed during removal. Its replacement was preserved; check it before retrying."
                     : "The installation could not be safely checked or updated. Check its files, installation records, and write permissions before retrying.";
             return SkillRemovalError.make({
-              reason: `Could not remove ${failed === "preflight" ? "the selected skills" : failed}. ${detail} Completed: ${completed.map((entry) => `${entry.name} (${entry.status})`).join(", ") || "none"}. Failed: ${failed}; later skills were not completed. ${published ? "Removal may be incomplete. Inspect the remaining installations before retrying." : "No skills were removed from this target."}`,
+              reason: `Could not remove ${failed === "preflight" ? "the selected skills" : failed}. ${detail} ${activationFailure({ completed, failed, published })} ${published ? "Removal may be incomplete. Inspect the remaining installations before retrying." : "No skills were removed from this target."}`,
             });
           }
           return RegistryError.make({
-            path: target.manifestPath,
-            reason: `${String(error)} Completed: ${completed.map((entry) => `${entry.name} (${entry.status})`).join(", ") || "none"}. Failed: ${failed}; later skills were not completed. ${published ? manualRecovery([locations.state, target.manifestPath, ...prepared.map((entry) => path.join(target.skillsPath, entry.name)), ...backups.map((entry) => entry.path), ...retained.map((entry) => entry.path)]) : "No activation publication performed."}${backups.length > 0 ? ` Prior copies retained where still present: ${backups.map((entry) => entry.path).join(", ")}. Verify baseline bytes before repair.` : ""}${retained.length > 0 ? ` Retained: ${retained.map((entry) => `${entry.path}: ${entry.reason}`).join("; ")}` : ""}`,
+            path: error._tag === "TargetOwnershipError" ? error.path : target.manifestPath,
+            reason: `${error._tag === "TargetOwnershipError" ? error.reason : error.message} ${activationFailure({ completed, failed, published })} ${published ? manualRecovery([locations.state, target.manifestPath, ...prepared.map((entry) => path.join(target.skillsPath, entry.name)), ...backups.map((entry) => entry.path), ...retained.map((entry) => entry.path)]) : "No changes were saved to the selected skills."}${backups.length > 0 ? ` Prior copies retained where still present: ${backups.map((entry) => entry.path).join(", ")}. Verify baseline bytes before repair.` : ""}${retained.length > 0 ? ` Retained: ${retained.map((entry) => `${entry.path}: ${entry.reason}`).join("; ")}` : ""}`,
           });
         }),
       );

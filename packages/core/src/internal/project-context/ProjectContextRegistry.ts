@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { DescriptionSchema, SkillNameSchema, SnapshotSchema } from "../source/SkillSnapshot";
+import { DescriptionSchema, SkillNameSchema, SnapshotSchema } from "../source/SkillSnapshot.js";
 
 export const PROJECT_CONTEXT_REGISTRY_VERSION = 2;
 export const ProjectSkillNameSchema = SkillNameSchema;
@@ -33,19 +33,21 @@ export class ProjectContextRegistryInvalidError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ProjectContextRegistryInvalidError", { reason: Schema.String }) {}
 export const contextRecreationGuidance =
-  "Only context v2 is supported. Preserve local edits and a Git/other backup; inspect and explicitly clear only old owned context toolboxes, the old manifest, and managed route section. Preserve unrelated AGENTS.md content and unmanaged files, then recreate with dotai context add. No automatic conversion is performed.";
+  "Only context v2 is supported. Preserve local edits and make a backup. Inspect the old managed context, manifest and routes. Clear only those owned entries before recreating them with dotai context add. Keep unrelated files and AGENTS.md content intact. Automatic conversion is unavailable.";
 const validate = Effect.fnUntraced(function* (registry: ProjectContextRegistry) {
-  const names = new Set<string>();
+  const names = new Set<typeof SkillNameSchema.Type>();
   for (const skill of registry.skills) {
-    if (names.has(skill.name))
+    if (names.has(skill.name)) {
       return yield* ProjectContextRegistryInvalidError.make({
         reason: `Duplicate project skill name: ${skill.name}.`,
       });
+    }
     names.add(skill.name);
-    if (skill.snapshot.kind === "local" && skill.name !== skill.snapshot.skillName)
+    if (skill.snapshot.kind === "local" && skill.name !== skill.snapshot.skillName) {
       return yield* ProjectContextRegistryInvalidError.make({
         reason: `Local project skill ${skill.name} differs from original name ${skill.snapshot.skillName}.`,
       });
+    }
   }
   return ProjectContextRegistrySchema.make({
     version: 2,
@@ -55,9 +57,9 @@ const validate = Effect.fnUntraced(function* (registry: ProjectContextRegistry) 
 const json = Schema.fromJsonString(ProjectContextRegistrySchema, { space: 2 });
 export const decodeProjectContextRegistry = (input: string) =>
   Schema.decodeEffect(json, { onExcessProperty: "error" })(input).pipe(
-    Effect.mapError((error) =>
+    Effect.mapError(() =>
       ProjectContextRegistryInvalidError.make({
-        reason: `${error.message} ${contextRecreationGuidance}`,
+        reason: contextRecreationGuidance,
       }),
     ),
     Effect.flatMap(validate),

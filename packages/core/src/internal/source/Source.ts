@@ -20,7 +20,8 @@ export type NormalizedSource = typeof NormalizedSourceSchema.Type;
 
 export const VerifiedCommitSchema = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
-);
+).pipe(Schema.brand("VerifiedCommit"));
+export type VerifiedCommit = typeof VerifiedCommitSchema.Type;
 
 interface SourceLocation {
   readonly sourceLocator: string;
@@ -32,5 +33,5 @@ interface SourceLocation {
 export type StagedSource = SourceLocation &
   (
     | { readonly normalizedSource: LocalSource }
-    | { readonly normalizedSource: GitSource; readonly commit: string }
+    | { readonly normalizedSource: GitSource; readonly commit: VerifiedCommit }
   );

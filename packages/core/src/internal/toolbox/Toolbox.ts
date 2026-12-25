@@ -1,10 +1,9 @@
 import { Hex } from "effect/encoding";
 import { Digest } from "effect/crypto";
-import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Equal } from "effect";
 import { dual } from "effect/Function";
-import { Equal } from "effect";
 
-import { PathEvidence } from "../filesystem/PathEvidence";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 
@@ -51,7 +50,9 @@ const compareUtf8 = (left: string, right: string): number => {
   for (let index = 0; index < Math.min(a.length, b.length); index++) {
     const x = a[index];
     const y = b[index];
-    if (x !== undefined && y !== undefined && x !== y) return x - y;
+    if (x !== undefined && y !== undefined && x !== y) {
+      return x - y;
+    }
   }
   return a.length - b.length;
 };
@@ -66,16 +67,17 @@ const concatenate = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
   return result;
 };
 
+const encodeHeader = (header: ReadonlyArray<string | number>) =>
+  Schema.encodeEffect(
+    Schema.fromJsonString(Schema.Union([Schema.String, Schema.Finite]).pipe(Schema.Array)),
+  )(header).pipe(
+    Effect.mapError((error) => ToolboxError.make({ path: "<inventory>", reason: error.message })),
+  );
+
 export const digestToolbox = Effect.fnUntraced(function* (entries: ReadonlyArray<ToolboxEntry>) {
   const encoder = new TextEncoder();
   const chunks: Array<Uint8Array> = [encoder.encode("dotai-toolbox-v1\n")];
   const paths = new Set<string>();
-  const encodeHeader = (header: ReadonlyArray<string | number>) =>
-    Schema.encodeEffect(
-      Schema.fromJsonString(Schema.Union([Schema.String, Schema.Finite]).pipe(Schema.Array)),
-    )(header).pipe(
-      Effect.mapError((error) => ToolboxError.make({ path: "<inventory>", reason: error.message })),
-    );
   for (const entry of entries.toSorted((a, b) => compareUtf8(a.path, b.path))) {
     yield* Schema.decodeEffect(RelativeToolboxPathSchema)(entry.path).pipe(
       Effect.mapError(() =>
@@ -90,8 +92,9 @@ export const digestToolbox = Effect.fnUntraced(function* (entries: ReadonlyArray
     }
     paths.add(entry.path);
     if (entry.kind === "file") {
-      if (!Number.isSafeInteger(entry.content.byteLength))
+      if (!Number.isSafeInteger(entry.content.byteLength)) {
         return yield* invalid(entry.path, "Invalid file length.");
+      }
       chunks.push(
         encoder.encode(
           `${yield* encodeHeader([entry.path, "file", (entry.mode & 0o111) === 0 ? 0 : 1, entry.content.byteLength])}\n`,
@@ -100,8 +103,9 @@ export const digestToolbox = Effect.fnUntraced(function* (entries: ReadonlyArray
         encoder.encode("\n"),
       );
     } else if (entry.kind === "symlink") {
-      if (!faithfulUtf8(entry.target))
+      if (!faithfulUtf8(entry.target)) {
         return yield* invalid(entry.path, "Link target is not valid UTF-8.");
+      }
       chunks.push(
         encoder.encode(`${yield* encodeHeader([entry.path, "symlink", entry.target])}\n`),
       );
@@ -162,14 +166,17 @@ export class Toolbox extends Context.Service<
       ): Effect.fn.Return<ReadonlyArray<ToolboxEntry>, ToolboxError | PlatformError> {
         const canonical = yield* fs.realPath(root);
         const rootInfo = yield* pathIdentity(canonical);
-        if (!rootInfo.isDirectory()) return yield* invalid(root, "Expected a toolbox directory.");
+        if (!rootInfo.isDirectory()) {
+          return yield* invalid(root, "Expected a toolbox directory.");
+        }
         const walk = Effect.fnUntraced(function* (
           directory: string,
           relative: string,
         ): Effect.fn.Return<ReadonlyArray<ToolboxEntry>, ToolboxError | PlatformError> {
           const names = yield* fs.readDirectory(directory);
-          if (new Set(names).size !== names.length)
+          if (new Set(names).size !== names.length) {
             return yield* invalid(directory, "Ambiguous or invalid UTF-8 filenames.");
+          }
           const entries: Array<ToolboxEntry> = [];
           for (const name of names) {
             const relativePath = relative.length === 0 ? name : `${relative}/${name}`;
@@ -188,11 +195,12 @@ export class Toolbox extends Context.Service<
                     ToolboxError.make({ path: absolute, reason: String(error) }),
                   ),
                 );
-              if (!faithfulUtf8(target) || target.includes("\0") || path.isAbsolute(target))
+              if (!faithfulUtf8(target) || target.includes("\0") || path.isAbsolute(target)) {
                 return yield* invalid(
                   absolute,
                   "Only valid internal relative resource links are supported.",
                 );
+              }
               const resolved = yield* fs.realPath(absolute).pipe(
                 Effect.mapError(() =>
                   ToolboxError.make({
@@ -201,32 +209,41 @@ export class Toolbox extends Context.Service<
                   }),
                 ),
               );
-              if (!contained(canonical, resolved))
+              if (!contained(canonical, resolved)) {
                 return yield* invalid(absolute, "Resource link escapes its toolbox.");
+              }
               entries.push({ kind: "symlink", path: relativePath, target });
             } else if (info.isDirectory()) {
-              if ((yield* fs.realPath(absolute)) !== path.join(canonical, relativePath))
+              if ((yield* fs.realPath(absolute)) !== path.join(canonical, relativePath)) {
                 return yield* invalid(absolute, "Toolbox directory identity changed.");
-              entries.push({ kind: "directory", path: relativePath });
-              entries.push(...(yield* walk(absolute, relativePath)));
+              }
+              entries.push(
+                { kind: "directory", path: relativePath },
+                ...(yield* walk(absolute, relativePath)),
+              );
             } else if (info.isFile()) {
-              if (info.size > BigInt(Number.MAX_SAFE_INTEGER))
+              if (info.size > BigInt(Number.MAX_SAFE_INTEGER)) {
                 return yield* invalid(absolute, "File length is outside the supported range.");
-              if ((yield* fs.realPath(absolute)) !== path.join(canonical, relativePath))
+              }
+              if ((yield* fs.realPath(absolute)) !== path.join(canonical, relativePath)) {
                 return yield* invalid(absolute, "Toolbox file identity changed.");
+              }
               const content = yield* fs.readFile(absolute);
-              if (BigInt(content.byteLength) !== info.size)
+              if (BigInt(content.byteLength) !== info.size) {
                 return yield* invalid(
                   absolute,
                   "File changed while reading; retry after source edits finish.",
                 );
+              }
               entries.push({
                 kind: "file",
                 path: relativePath,
                 content,
                 mode: Number(info.mode & 0o777n),
               });
-            } else return yield* invalid(absolute, "Unsupported special file in toolbox.");
+            } else {
+              return yield* invalid(absolute, "Unsupported special file in toolbox.");
+            }
           }
           return entries.toSorted((a, b) => compareUtf8(a.path, b.path));
         });
@@ -236,8 +253,9 @@ export class Toolbox extends Context.Service<
           rootInfo.dev !== after.dev ||
           rootInfo.ino !== after.ino ||
           (yield* fs.realPath(root)) !== canonical
-        )
+        ) {
           return yield* invalid(root, "Toolbox root identity changed.");
+        }
         return entries;
       });
 
@@ -256,12 +274,13 @@ export class Toolbox extends Context.Service<
             Effect.fnUntraced(function* (staged: string) {
               for (const entry of before) {
                 const destination = path.join(staged, entry.path);
-                if (entry.kind === "directory")
+                if (entry.kind === "directory") {
                   yield* fs.makeDirectory(destination, { recursive: true });
-                else {
+                } else {
                   yield* fs.makeDirectory(path.dirname(destination), { recursive: true });
-                  if (entry.kind === "symlink") yield* fs.symlink(entry.target, destination);
-                  else {
+                  if (entry.kind === "symlink") {
+                    yield* fs.symlink(entry.target, destination);
+                  } else {
                     yield* fs.writeFile(destination, entry.content);
                     yield* fs.chmod(destination, entry.mode);
                   }
@@ -279,8 +298,9 @@ export class Toolbox extends Context.Service<
                 identity.ino === afterIdentity.ino &&
                 sameDigest(beforeDigest, stagedDigest) &&
                 sameDigest(beforeDigest, afterDigest)
-              )
+              ) {
                 return Option.some({ path: staged, digest: stagedDigest });
+              }
               return Option.none();
             }),
             (staged, exit) =>
@@ -288,7 +308,9 @@ export class Toolbox extends Context.Service<
                 ? Effect.void
                 : fs.remove(staged, { recursive: true }),
           );
-          if (Option.isSome(captured)) return captured.value;
+          if (Option.isSome(captured)) {
+            return captured.value;
+          }
         }
         return yield* invalid(
           root,

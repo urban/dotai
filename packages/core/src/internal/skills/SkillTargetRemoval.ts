@@ -1,15 +1,16 @@
-import { Effect, Option, Schema } from "effect";
-import { TargetOwnership } from "../activation-ownership/TargetOwnership";
-import { RegistryInputError } from "../registry/RegistryError";
-import { SkillNameSchema } from "../registry/RegistryState";
-import { RegistryStore } from "../registry/RegistryStore";
-import { SkillActivations } from "./SkillActivations";
-import { SkillActivationMaintenance } from "./SkillActivationMaintenance";
-import { SkillRemovalError } from "./SkillRemovalError";
+import { Effect, Option, Record as Records, Schema } from "effect";
+import { BatchProgress } from "../../CoreConfig.js";
+import { TargetOwnership } from "../activation-ownership/TargetOwnership.js";
+import { RegistryInputError } from "../registry/RegistryError.js";
+import { SkillNameSchema } from "../registry/RegistryState.js";
+import { RegistryStore } from "../registry/RegistryStore.js";
+import { SkillActivations } from "./SkillActivations.js";
+import { SkillActivationMaintenance } from "./SkillActivationMaintenance.js";
+import { SkillRemovalError } from "./SkillRemovalError.js";
 
-type TargetLocation = import("../activation-ownership/TargetOwnership").TargetLocation;
-type SkillTargetInput = import("../../Skills").SkillTargetInput;
-type MaintainSkillsResult = import("../../Skills").MaintainSkillsResult;
+type TargetLocation = import("../activation-ownership/TargetOwnership.js").TargetLocation;
+type SkillTargetInput = import("../../Skills.js").SkillTargetInput;
+type MaintainSkillsResult = import("../../Skills.js").MaintainSkillsResult;
 
 const targetInput = (target: TargetLocation): SkillTargetInput =>
   target.kind === "global" ? { global: true } : { target: target.rootPath };
@@ -23,12 +24,16 @@ export const makeSkillTargetRemoval = Effect.gen(function* () {
 
   const list = Effect.gen(function* () {
     const state = yield* store.read;
-    if (Option.isNone(state)) return [];
+    if (Option.isNone(state)) {
+      return [];
+    }
     const results = [];
-    for (const [targetId, recorded] of Object.entries(state.value.targets).sort(([, a], [, b]) =>
+    for (const [targetId, recorded] of Records.toEntries(state.value.targets).sort(([, a], [, b]) =>
       a.path.localeCompare(b.path),
     )) {
-      if (Object.keys(recorded.skills).length === 0) continue;
+      if (Records.isEmptyRecord(recorded.skills)) {
+        continue;
+      }
       const { target } = yield* ownership.resolveKnown({ targetId, targetPath: recorded.path });
       results.push(yield* activations.list(targetInput(target)));
     }
@@ -44,32 +49,46 @@ export const makeSkillTargetRemoval = Effect.gen(function* () {
       ),
     );
     const state = yield* store.read;
-    if (Option.isNone(state) || names.length === 0) return [];
+    if (Option.isNone(state) || names.length === 0) {
+      return [];
+    }
     const prepared = [];
     // Preflight every affected target before any activation is detached.
-    for (const [targetId, recorded] of Object.entries(state.value.targets).sort(([, a], [, b]) =>
-      a.path.localeCompare(b.path),
-    )) {
-      const selectedNames = names.filter((name) => Object.hasOwn(recorded.skills, name));
-      if (selectedNames.length === 0) continue;
+    const affected = Records.toEntries(state.value.targets)
+      .map(([targetId, recorded]) => ({
+        targetId,
+        path: recorded.path,
+        selectedNames: names.filter((name) => Records.has(recorded.skills, name)),
+      }))
+      .filter((entry) => entry.selectedNames.length > 0)
+      .sort((a, b) => a.path.localeCompare(b.path));
+    const report = yield* (yield* BatchProgress)(affected.map((entry) => entry.path));
+    for (const { targetId, path, selectedNames } of affected) {
+      yield* report(path, "Checking");
       const { target, manifest } = yield* ownership.resolveKnown({
         targetId,
-        targetPath: recorded.path,
+        targetPath: path,
       });
       const { execute } = yield* maintenance.prepareRemove(
         { ...targetInput(target), names: selectedNames },
         manifest,
       );
-      prepared.push({ target, execute });
+      prepared.push({ target, execute, path });
+      yield* report(path, "Queued");
     }
     const completed: Array<MaintainSkillsResult> = [];
     for (const entry of prepared) {
+      yield* report(entry.path, "Applying");
       const result = yield* entry.execute.pipe(
         Effect.mapError((error) =>
           SkillRemovalError.make({
             reason: `Removal stopped in ${entry.target.rootPath}. ${error.message} Completed targets: ${completed.map((result) => result.target.rootPath).join(", ") || "none"}. Later targets were not processed; registrations were preserved.`,
           }),
         ),
+      );
+      yield* report(
+        entry.path,
+        result.outcomes.some((item) => item.status === "removed") ? "Changed" : "Unchanged",
       );
       completed.push({
         ...result,

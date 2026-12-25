@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { dual } from "effect/Function";
-import { ToolboxDigestSchema } from "../toolbox/Toolbox";
-import { VerifiedCommitSchema } from "../source/Source";
+import { ToolboxDigestSchema } from "../toolbox/Toolbox.js";
+import { VerifiedCommitSchema } from "../source/Source.js";
 import {
   LocalOriginSchema,
   GitOriginSchema,
@@ -10,8 +10,8 @@ import {
   SnapshotSchema,
   originOf,
   sameOrigin,
-} from "../source/SkillSnapshot";
-export { VerifiedCommitSchema } from "../source/Source";
+} from "../source/SkillSnapshot.js";
+export { VerifiedCommitSchema } from "../source/Source.js";
 export {
   SkillNameSchema,
   DescriptionSchema,
@@ -24,18 +24,26 @@ export {
   SnapshotSchema,
   originOf,
   sameOrigin,
-} from "../source/SkillSnapshot";
-export type SkillOrigin = import("../source/SkillSnapshot").SkillOrigin;
-export type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
-const UuidSchema = Schema.String.check(Schema.isUUID());
+} from "../source/SkillSnapshot.js";
+export type SkillOrigin = import("../source/SkillSnapshot.js").SkillOrigin;
+export type SkillSnapshot = import("../source/SkillSnapshot.js").SkillSnapshot;
+
+// Branding keeps the four roles distinct while preserving the UUID strings on disk.
+const uuid = Schema.String.check(Schema.isUUID());
+export const RegistryIdSchema = uuid.pipe(Schema.brand("RegistryId"));
+export const RegistrationIdSchema = uuid.pipe(Schema.brand("RegistrationId"));
+export const TargetIdSchema = uuid.pipe(Schema.brand("TargetId"));
+export const RegistryGenerationSchema = uuid.pipe(Schema.brand("RegistryGeneration"));
+export type TargetId = typeof TargetIdSchema.Type;
+
 const LocalRegistrationV1Schema = Schema.Struct({
   ...LocalOriginSchema.fields,
-  registrationId: UuidSchema,
+  registrationId: RegistrationIdSchema,
   observedDigest: ToolboxDigestSchema,
 });
 const GitRegistrationSchema = Schema.Struct({
   ...GitOriginSchema.fields,
-  registrationId: UuidSchema,
+  registrationId: RegistrationIdSchema,
   commit: VerifiedCommitSchema,
   sourceDigest: ToolboxDigestSchema,
   digest: ToolboxDigestSchema,
@@ -51,16 +59,19 @@ export const RegistrationSchema = Schema.Union([
 export type Registration = typeof RegistrationSchema.Type;
 export const CentralStateSchema = Schema.Struct({
   version: Schema.Literal(2),
-  registryId: UuidSchema,
-  generation: UuidSchema,
+  registryId: RegistryIdSchema,
+  generation: RegistryGenerationSchema,
   entries: Schema.Record(SkillNameSchema, RegistrationSchema),
   targets: Schema.Record(
-    UuidSchema,
+    TargetIdSchema,
     Schema.Struct({
       path: CanonicalPathSchema,
       skills: Schema.Record(
         SkillNameSchema,
-        Schema.Struct({ mode: Schema.Literals(["link", "copy"]), registrationId: UuidSchema }),
+        Schema.Struct({
+          mode: Schema.Literals(["link", "copy"]),
+          registrationId: RegistrationIdSchema,
+        }),
       ),
     }),
   ),

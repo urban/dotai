@@ -1,23 +1,23 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
-import { makeMainLayer } from "./internal-layer";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
-import { RegistryStore } from "../src/internal/registry/RegistryStore";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-import { SkillActivationMaintenance } from "../src/internal/skills/SkillActivationMaintenance";
-import { SkillActivations } from "../src/internal/skills/SkillActivations";
+import { makeMainLayer } from "./internal-layer.js";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
+import { RegistryStore } from "../src/internal/registry/RegistryStore.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import { SkillActivationMaintenance } from "../src/internal/skills/SkillActivationMaintenance.js";
+import { SkillActivations } from "../src/internal/skills/SkillActivations.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
-type FixturePaths = import("./dotai-test-kit").DotaiFixturePaths;
+type FixturePaths = import("./dotai-test-kit.js").DotaiFixturePaths;
 type RefreshTestServices =
   | Layer.Success<ReturnType<typeof makeDotaiTestLayer>>
-  | Layer.Success<typeof bunCoreLayer>;
+  | Layer.Success<typeof nodeCoreLayer>;
 
 const withRefreshFixture = <A, E>(
   names: ReadonlyArray<string>,
@@ -33,15 +33,16 @@ const withRefreshFixture = <A, E>(
           .remove(paths.fixtureRoot, { recursive: true })
           .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
       );
-      for (const name of names)
+      for (const name of names) {
         yield* writeSkillFixture(paths.sourceRoot, name, {
           name,
           description: name,
           extraFiles: { "resource.txt": "one", ".hidden": "hidden" },
         });
+      }
       const runtime = yield* Effect.acquireRelease(
         Effect.sync(() =>
-          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer))),
+          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer))),
         ),
         (runtime) => runtime.disposeEffect,
       );
@@ -69,15 +70,16 @@ const runWithServices = <A, E, R>(
 };
 
 describe("registered activation maintenance", () => {
-  layer(bunCoreLayer)("Bun platform", (it) => {
+  layer(nodeCoreLayer)("Node platform", (it) => {
     it.effect("refreshes only selected copies and preserves hidden resources", () =>
       withRefreshFixture(["alpha", "beta"], "copy", (paths) =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const maintenance = yield* SkillActivationMaintenance;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
+          }
           expect((yield* maintenance.refresh({ names: ["alpha"] })).outcomes).toEqual([
             { name: "alpha", status: "refreshed" },
           ]);
@@ -139,14 +141,15 @@ describe("registered activation maintenance", () => {
         const paths = yield* makeDotaiFixturePaths("dotai-maintenance-conflict-");
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        for (const name of ["alpha", "beta"])
+        for (const name of ["alpha", "beta"]) {
           yield* writeSkillFixture(paths.sourceRoot, name, {
             name,
             description: name,
             extraFiles: { "resource.txt": "one" },
           });
+        }
         yield* runWithServices(
-          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           Effect.gen(function* () {
             yield* (yield* Registry).register({
               source: paths.sourceRoot,
@@ -197,14 +200,15 @@ describe("registered activation maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-remove-link-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               extraFiles: { "resource.txt": "source" },
             });
+          }
           yield* runWithServices(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
             Effect.gen(function* () {
               yield* (yield* Registry).register({
                 source: paths.sourceRoot,
@@ -235,10 +239,11 @@ describe("registered activation maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-remove-offline-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "beta", "gamma"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+          }
           yield* runWithServices(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
             Effect.gen(function* () {
               yield* (yield* Registry).register({
                 source: paths.sourceRoot,
@@ -260,7 +265,7 @@ describe("registered activation maintenance", () => {
           yield* fs.makeDirectory(home);
           yield* runWithServices(
             makeDotaiTestLayer({ projectRoot: paths.projectRoot, homeRoot: home }).pipe(
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               expect(
@@ -291,7 +296,7 @@ describe("registered activation maintenance", () => {
             extraFiles: { "resource.txt": "one" },
           });
           yield* runWithServices(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
             Effect.gen(function* () {
               const registry = yield* Registry;
               const registrations = yield* RegistryMaintenance;
@@ -333,12 +338,13 @@ describe("registered activation maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-refresh-partial-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "beta", "gamma"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               extraFiles: { "resource.txt": "one" },
             });
+          }
           let armed = false;
           let saves = 0;
           const failing = FileSystem.FileSystem.of({
@@ -364,7 +370,7 @@ describe("registered activation maintenance", () => {
               }),
             ).pipe(
               Layer.provide(Layer.succeed(FileSystem.FileSystem, failing)),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               yield* (yield* Registry).register({
@@ -375,8 +381,9 @@ describe("registered activation maintenance", () => {
                 names: ["alpha", "beta", "gamma"],
                 mode: "copy",
               });
-              for (const name of ["alpha", "beta", "gamma"])
+              for (const name of ["alpha", "beta", "gamma"]) {
                 yield* fs.writeFileString(path.join(paths.sourceRoot, name, "resource.txt"), "two");
+              }
               armed = true;
               const failure = yield* Effect.flip(
                 (yield* SkillActivationMaintenance).refresh({ names: ["alpha", "beta", "gamma"] }),
@@ -402,10 +409,11 @@ describe("registered activation maintenance", () => {
               );
               expect(retained).toHaveLength(1);
               const prior = retained[0];
-              if (prior !== undefined)
+              if (prior !== undefined) {
                 expect(
                   yield* fs.readFileString(path.join(paths.localSkillsRoot, prior, "resource.txt")),
                 ).toBe("one");
+              }
               expect(yield* fs.exists((yield* (yield* RegistryStore).locations).lock)).toBe(false);
             }),
           );
@@ -451,7 +459,7 @@ describe("registered activation maintenance", () => {
               }),
             ).pipe(
               Layer.provide(Layer.succeed(FileSystem.FileSystem, changing)),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               yield* (yield* Registry).register({ source: paths.sourceRoot, names: ["alpha"] });
@@ -465,18 +473,20 @@ describe("registered activation maintenance", () => {
                 (yield* SkillActivationMaintenance).refresh({ names: ["alpha"] }),
               );
               expect(failure._tag).toBe("RegistryError");
-              if (failure._tag === "RegistryError")
+              if (failure._tag === "RegistryError") {
                 expect(failure.reason).toContain("Completed: none");
+              }
               expect(yield* fs.readFileString(paths.lockfilePath)).toContain("external edit");
               const retained = (yield* fs.readDirectory(paths.localSkillsRoot)).filter((name) =>
                 name.startsWith(".dotai-retained-"),
               );
               expect(retained).toHaveLength(1);
               const prior = retained[0];
-              if (prior !== undefined)
+              if (prior !== undefined) {
                 expect(
                   yield* fs.readFileString(path.join(paths.localSkillsRoot, prior, "resource.txt")),
                 ).toBe("one");
+              }
             }),
           );
           yield* fs.remove(paths.fixtureRoot, { recursive: true });
@@ -520,7 +530,7 @@ describe("registered activation maintenance", () => {
               }),
             ).pipe(
               Layer.provide(Layer.succeed(FileSystem.FileSystem, changing)),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               yield* (yield* Registry).register({ source: paths.sourceRoot, names: ["alpha"] });
@@ -529,8 +539,9 @@ describe("registered activation maintenance", () => {
                 (yield* SkillActivations).add({ names: ["alpha"], mode: "copy" }),
               );
               expect(failure._tag).toBe("RegistryError");
-              if (failure._tag === "RegistryError")
+              if (failure._tag === "RegistryError") {
                 expect(failure.reason).toContain("Completed: none");
+              }
               expect(yield* fs.readFileString(paths.lockfilePath)).toContain(
                 "preserve add ownership edit",
               );
@@ -550,12 +561,13 @@ describe("registered activation maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-remove-partial-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "beta", "gamma"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               extraFiles: { "resource.txt": "prior" },
             });
+          }
           let armed = false;
           let saves = 0;
           const failing = FileSystem.FileSystem.of({
@@ -581,7 +593,7 @@ describe("registered activation maintenance", () => {
               }),
             ).pipe(
               Layer.provide(Layer.succeed(FileSystem.FileSystem, failing)),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
             Effect.gen(function* () {
               yield* (yield* Registry).register({
@@ -611,10 +623,11 @@ describe("registered activation maintenance", () => {
               );
               expect(retained).toHaveLength(1);
               const prior = retained[0];
-              if (prior !== undefined)
+              if (prior !== undefined) {
                 expect(
                   yield* fs.readFileString(path.join(paths.localSkillsRoot, prior, "resource.txt")),
                 ).toBe("prior");
+              }
             }),
           );
           yield* fs.remove(paths.fixtureRoot, { recursive: true });

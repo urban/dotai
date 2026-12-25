@@ -8,21 +8,16 @@ terminal output, start a runtime, or select exit codes.
 
 ## Install and runtime
 
-The package ships TypeScript source, following this repository's existing Bun
-package convention. Use Bun 1.4 or later, or a TypeScript-aware build/runtime that
-can consume these exports. Core has no Bun dependency. It requires Effect
-`4.2.0`; use the same Effect installation in the calling adapter.
-
-A Bun adapter can install the matching platform packages:
+Core ships compiled ESM and type declarations. The CLI runs on Node.js 24 or
+later. Use the same Effect version in the host and its platform adapter.
+For a Node host, install the matching packages with
 
 ```sh
-bun add @urban/dotai-core effect@4.2.0 @effect/platform-bun@4.2.0 @effect/platform-node-shared@4.2.0
+pnpm add @urban/dotai-core effect@4.2.2 @effect/platform-node@4.2.2
 ```
 
-Pin both platform packages to the same Effect version. Effect's platform APIs are
-marked unstable and may change in minor releases. The CLI
-ships an explicit matching dependency; another adapter must make the equivalent
-platform choice itself. Core does not choose that adapter's platform.
+Effect platform APIs are marked unstable and may change in minor releases.
+The host chooses and supplies the platform.
 
 Managed storage currently supports macOS/Linux local disks with safe rename,
 symlinks and exclusive lock-directory creation. Git must be available for
@@ -33,12 +28,12 @@ repository README apply equally to service calls.
 
 The adapter supplies absolute invocation/home directories and the host platform;
 `CoreConfig` never reads them from the process. Both directories must already
-exist. This example supplies Bun platform and crypto layers; the actual required
+exist. This example supplies Node platform and crypto layers; the actual required
 capabilities are `FileSystem`, `Path`, `Digest`, `SecureRandom` and `ChildProcessSpawner`.
 
 ```ts
-import * as BunServices from "@effect/platform-bun/BunServices";
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { CoreConfig, CoreLayer, Registry, Skills } from "@urban/dotai-core";
 
@@ -51,7 +46,7 @@ const services = CoreLayer.pipe(
     }),
   ),
   Layer.provide(
-    Layer.mergeAll(BunServices.layer, BunCrypto.layerDigest, BunCrypto.layerSecureRandom),
+    Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom),
   ),
 );
 
@@ -72,15 +67,29 @@ try {
 }
 ```
 
-For a smaller platform without terminal or stdio services, merge `BunCrypto.layerDigest`,
-`BunCrypto.layerSecureRandom`, `BunFileSystem.layer` and `BunPath.layer`, then provide them to
-`BunChildProcessSpawner.layer` with `Layer.provideMerge`. The isolated consumer
+For a smaller platform without terminal or stdio services, merge `NodeCrypto.layerDigest`,
+`NodeCrypto.layerSecureRandom`, `NodeFileSystem.layer` and `NodePath.layer`, then provide them to
+`NodeChildProcessSpawner.layer` with `Layer.provideMerge`. The isolated consumer
 verification uses these capabilities without terminal or stdio services.
 
 Use a separately configured layer/runtime for each invocation environment.
 `makeCoreLayer({ progressLayer })` optionally accepts an `OperationProgress` layer
 that decorates repository updates. Decoration must preserve the effect's result,
 errors, interruption and requirements. `CoreLayer` uses no progress renderer.
+
+The optional `repositoryUpdates` observer opens once with the ordered names and
+closes when that batch ends. Its callback receives queued, updating and final
+outcomes. Different repositories may finish out of order. The `update` result
+keeps the original name order. An `Ok` result includes `changed`, which is true
+when the checkout advanced. A `Skip` result includes a reason.
+
+The optional `repositoryTransfer` observer opens for the actual clone or pull
+performed by `Repos.add`. For registry and skill mutations, an adapter can
+provide `BatchProgress` from `@urban/dotai-core/CoreConfig` to a single operation
+with `Effect.provideService`. It receives ordered names and returns an observer
+for item states. Bulk removal uses the affected target paths. The default
+observer does nothing. Consumers should use the operation result for their
+final report and keep observer callbacks brief, including during writes.
 
 Use the complete feature layers when an adapter needs only part of core. They use
 exactly the same private implementations and shared dependency layer values as
@@ -167,18 +176,18 @@ rules, or inspect core's internal storage. An MCP server is not included.
 ## Release verification
 
 CLI and core use the repository's single Changesets train and fixed version group.
-`bun pm pack` resolves catalog and workspace dependency specifiers to concrete
-versions. `bun run check:distribution` packs both packages, installs them into
+`pnpm pack` resolves catalog and workspace dependency specifiers to concrete
+versions. `pnpm run check:distribution` packs both packages, installs them into
 separate temporary core-consumer and CLI projects, typechecks and runs public
 service calls, checks private-export rejection, and invokes the installed `dotai`
 binary with isolated home/project directories. It never publishes. The local
 core tarball substitutes for its not-yet-published version during verification;
 manifest checks separately require the CLI's exact matching core version.
 
-`bun run release:pack` retains these verified tarballs and a Changesets v1 artifact
+`pnpm run release:pack` retains these verified tarballs and a Changesets v1 artifact
 plan in `dist/release/`, with SHA-256 integrity and core ordered before CLI.
 `release:publish` uses `changeset publish --from-pack-dir dist/release` so npm
-publishes the Bun-packed artifacts, rather than repacking unresolved workspace
+publishes the pnpm-packed artifacts, rather than repacking unresolved workspace
 manifests. The smoke command verifies that Changesets hands these exact tarball
-paths to a local npm probe with Git tags disabled. No registry write is involved
+paths to a local pnpm probe with Git tags disabled. No registry write is involved
 in verification.

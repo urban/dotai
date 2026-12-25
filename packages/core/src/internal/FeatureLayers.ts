@@ -1,21 +1,21 @@
 import { Layer } from "effect";
 
-import { ProjectContextSync } from "./project-context/ProjectContextSync";
-import { ProjectContextStatus } from "./project-context/ProjectContextStatus";
-import { RepoLinkRegistry } from "./repos/RepoLinkRegistry";
-import { reposLayer } from "./repos/Repos";
-import { SourceWorkspace } from "./source/SourceWorkspace";
-import { PathEvidence } from "./filesystem/PathEvidence";
-import { SafeWrites } from "./filesystem/SafeWrites";
-import { Toolbox } from "./toolbox/Toolbox";
-import { RegistryStore } from "./registry/RegistryStore";
-import { RegistrySource } from "./registry/RegistrySource";
-import { Registry } from "./registry/Registry";
-import { RegistryMaintenance } from "./registry/RegistryMaintenance";
-import { TargetOwnership } from "./activation-ownership/TargetOwnership";
-import { ActivationTarget } from "./skills/ActivationTarget";
-import { SkillActivations } from "./skills/SkillActivations";
-import { SkillActivationMaintenance } from "./skills/SkillActivationMaintenance";
+import { ProjectContextSync } from "./project-context/ProjectContextSync.js";
+import { ProjectContextStatus } from "./project-context/ProjectContextStatus.js";
+import { RepoLinkRegistry } from "./repos/RepoLinkRegistry.js";
+import { reposLayer } from "./repos/Repos.js";
+import { SourceWorkspace } from "./source/SourceWorkspace.js";
+import { PathEvidence } from "./filesystem/PathEvidence.js";
+import { SafeWrites } from "./filesystem/SafeWrites.js";
+import { Toolbox } from "./toolbox/Toolbox.js";
+import { RegistryStore } from "./registry/RegistryStore.js";
+import { RegistrySource } from "./registry/RegistrySource.js";
+import { Registry } from "./registry/Registry.js";
+import { RegistryMaintenance } from "./registry/RegistryMaintenance.js";
+import { TargetOwnership } from "./activation-ownership/TargetOwnership.js";
+import { ActivationTarget } from "./skills/ActivationTarget.js";
+import { SkillActivations } from "./skills/SkillActivations.js";
+import { SkillActivationMaintenance } from "./skills/SkillActivationMaintenance.js";
 
 // Reuse these layer values so a host's composition shares dependency identities.
 export const mechanismLayer = Layer.mergeAll(

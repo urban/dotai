@@ -1,14 +1,15 @@
-import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import * as BunPath from "@effect/platform-bun/BunPath";
+import {
+  NodeChildProcessSpawner,
+  NodeCrypto,
+  NodeFileSystem,
+  NodePath,
+} from "@effect/platform-node";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { dual } from "effect/Function";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { makeMainLayer } from "./internal-layer";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
+import { makeMainLayer } from "./internal-layer.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
 
 export type DotaiFixturePaths = Effect.Success<ReturnType<typeof makeDotaiFixturePaths>>;
 
@@ -40,13 +41,13 @@ export const makeDotaiFixturePaths = (prefix: string) =>
     };
   });
 
-export const bunCoreLayer = BunChildProcessSpawner.layer.pipe(
+export const nodeCoreLayer = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
-      BunCrypto.layerDigest,
-      BunCrypto.layerSecureRandom,
-      BunFileSystem.layer,
-      BunPath.layer,
+      NodeCrypto.layerDigest,
+      NodeCrypto.layerSecureRandom,
+      NodeFileSystem.layer,
+      NodePath.layer,
     ),
   ),
 );
@@ -63,7 +64,7 @@ export const makeDotaiTestLayer = (paths: DotaiTestPaths) =>
       currentWorkingDirectory: paths.projectRoot,
       homeDirectory: paths.homeRoot,
     }),
-  ).pipe(Layer.provide(bunCoreLayer));
+  ).pipe(Layer.provide(nodeCoreLayer));
 
 type SkillFixtureOptions = {
   readonly dependencies?: ReadonlyArray<string>;
@@ -154,7 +155,7 @@ export const runCommand = (options: RunCommandOptions) =>
 const runGit = (arguments_: ReadonlyArray<string>, cwd?: string) =>
   runCommand({
     arguments: arguments_,
-    ...(cwd === undefined ? {} : { cwd }),
+    ...(cwd === undefined ? undefined : { cwd }),
     executable: "git",
   });
 

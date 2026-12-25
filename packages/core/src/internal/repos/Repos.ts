@@ -1,17 +1,14 @@
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import { Effect, Layer, Option, Stream } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { FileSystem, Path, Effect, Layer, Option, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { RepoLinkRegistry } from "./RepoLinkRegistry";
-import { MissingHomeDirectoryError, CoreConfig } from "../../CoreConfig";
-import { OperationProgress } from "../../CoreConfig";
+import { gitOutput } from "./Git.js";
+import { updateRepositories } from "./RepositoryUpdates.js";
+import { RepoLinkRegistry } from "./RepoLinkRegistry.js";
+import { CoreConfig, OperationProgress } from "../../CoreConfig.js";
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 
 import {
-  RepoTrackingError,
   ReposDirectoryMissingError,
   InvalidManagedRepoNameError,
   ManagedRepoNotFoundError,
@@ -23,19 +20,22 @@ import {
   ManagedRepoDirtyError,
   ManagedRepoStatusUnavailableError,
   Repos,
-} from "../../Repos";
-type RepoLinkRegistryParseError = import("./RepoLinkRegistry").RepoLinkRegistryParseError;
-type RepoLinkRegistryWriteError = import("./RepoLinkRegistry").RepoLinkRegistryWriteError;
-type ReposAddInput = import("../../Repos").ReposAddInput;
-type ReposLinkInput = import("../../Repos").ReposLinkInput;
-type ReposUnlinkInput = import("../../Repos").ReposUnlinkInput;
-type ReposDeleteInput = import("../../Repos").ReposDeleteInput;
-type ReposInitResult = import("../../Repos").ReposInitResult;
-type ReposUpdateResult = import("../../Repos").ReposUpdateResult;
-type ReposAddResult = import("../../Repos").ReposAddResult;
-type ReposLinkResult = import("../../Repos").ReposLinkResult;
-type ReposUnlinkResult = import("../../Repos").ReposUnlinkResult;
-type ReposDeleteResult = import("../../Repos").ReposDeleteResult;
+} from "../../Repos.js";
+
+type MissingHomeDirectoryError = import("../../CoreConfig.js").MissingHomeDirectoryError;
+type RepoTrackingError = import("../../Repos.js").RepoTrackingError;
+type CoreDirectories = import("../../CoreConfig.js").CoreDirectories;
+type ReadRepoLinks = import("./RepoLinkRegistry.js").ReadRepoLinks;
+type ReposAddInput = import("../../Repos.js").ReposAddInput;
+type ReposLinkInput = import("../../Repos.js").ReposLinkInput;
+type ReposUnlinkInput = import("../../Repos.js").ReposUnlinkInput;
+type ReposDeleteInput = import("../../Repos.js").ReposDeleteInput;
+type ReposInitResult = import("../../Repos.js").ReposInitResult;
+type ReposUpdateResult = import("../../Repos.js").ReposUpdateResult;
+type ReposAddResult = import("../../Repos.js").ReposAddResult;
+type ReposLinkResult = import("../../Repos.js").ReposLinkResult;
+type ReposUnlinkResult = import("../../Repos.js").ReposUnlinkResult;
+type ReposDeleteResult = import("../../Repos.js").ReposDeleteResult;
 export const deriveManagedRepoName = (repository: string): string => {
   const withoutTrailingSlash = repository.replace(/\/+$/u, "");
   const slashIndex = withoutTrailingSlash.lastIndexOf("/");
@@ -76,14 +76,8 @@ export const reposLayer = Layer.effect(
     const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const workIndicator = yield* OperationProgress;
 
-    const getReposPath = Effect.fnUntraced(function* (): Effect.fn.Return<
-      string,
-      MissingHomeDirectoryError
-    > {
-      const directories = yield* runtimeDirectories.getDirectories;
-
-      return path.join(directories.homeDirectory, ".dotai", "repos");
-    });
+    const reposDirectory = (directories: CoreDirectories) =>
+      path.join(directories.homeDirectory, ".dotai", "repos");
 
     const isDirectory = Effect.fnUntraced(function* (
       targetPath: string,
@@ -103,7 +97,7 @@ export const reposLayer = Layer.effect(
       string,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     > {
-      const reposPath = yield* getReposPath();
+      const reposPath = reposDirectory(yield* runtimeDirectories.getDirectories);
       const exists = yield* isDirectory(reposPath);
 
       if (!exists) {
@@ -151,32 +145,21 @@ export const reposLayer = Layer.effect(
           Effect.catchTag("PlatformError", () => Effect.succeed(false)),
         );
 
-    const runGit = (
-      args: ReadonlyArray<string>,
-      cwd: string,
-    ): Effect.Effect<number, PlatformError> =>
-      childProcessSpawner.exitCode(
-        ChildProcess.make("git", args, {
-          cwd,
-          stdin: "ignore",
-          stderr: "ignore",
-          stdout: "ignore",
-        }),
-      );
-
     const init: Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError> =
       Effect.gen(function* () {
-        const reposPath = yield* getReposPath();
+        const reposPath = reposDirectory(yield* runtimeDirectories.getDirectories);
         const exists = yield* isDirectory(reposPath);
 
         if (!exists) {
-          yield* fileSystem.makeDirectory(reposPath, { recursive: true });
+          yield* fileSystem
+            .makeDirectory(reposPath, { recursive: true })
+            .pipe(Effect.withSpan("ReposDirectory.create"));
         }
 
         return {
           created: !exists,
         };
-      });
+      }).pipe(Effect.withSpan("Repos.init"));
 
     const list: Effect.Effect<
       ReadonlyArray<string>,
@@ -194,25 +177,12 @@ export const reposLayer = Layer.effect(
       const reposPath = yield* requireReposDirectory();
       const names = yield* managedRepoNames(reposPath);
 
-      return yield* Effect.forEach(names, (name) =>
-        Effect.gen(function* () {
-          const repoPath = path.join(reposPath, name);
-          const exitCode = yield* workIndicator.aroundRepositoryUpdate(
-            runGit(["-C", repoPath, "pull", "--ff-only", "--quiet"], reposPath).pipe(
-              Effect.catchTag("PlatformError", () => Effect.succeed(1)),
-            ),
-            name,
-          );
-
-          return {
-            name,
-            status: exitCode === 0 ? "Ok" : "Skip",
-          } satisfies ReposUpdateResult;
-        }),
+      return yield* updateRepositories(childProcessSpawner, workIndicator, names, (name) =>
+        path.join(reposPath, name),
       );
-    });
+    }).pipe(Effect.withSpan("Repos.update"));
 
-    const add = Effect.fnUntraced(function* (
+    const add = Effect.fn("Repos.add")(function* (
       input: ReposAddInput,
     ): Effect.fn.Return<
       ReposAddResult,
@@ -223,14 +193,26 @@ export const reposLayer = Layer.effect(
     > {
       const repoName = yield* validateManagedRepoName(toAddRepoName(input));
       const directories = yield* runtimeDirectories.getDirectories;
-      const reposPath = yield* getReposPath();
+      const reposPath = reposDirectory(directories);
       const repoPath = path.join(reposPath, repoName);
       const existingRepo = yield* isDirectory(repoPath);
+      const readHead = gitOutput(childProcessSpawner, repoPath, [
+        "rev-parse",
+        "--verify",
+        "HEAD",
+      ]).pipe(
+        Effect.map(({ exitCode, output }) => (exitCode === 0 ? output.trim() : undefined)),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const before = existingRepo ? yield* readHead : undefined;
       const args = existingRepo
-        ? ["-C", repoPath, "pull", "--ff-only"]
-        : ["clone", input.repository, "--depth", "1", repoPath];
+        ? ["-C", repoPath, "pull", "--ff-only", "--quiet"]
+        : ["clone", "--quiet", input.repository, "--depth", "1", repoPath];
       const execution = yield* Effect.scoped(
         Effect.gen(function* () {
+          if (workIndicator.repositoryTransfer !== undefined) {
+            yield* workIndicator.repositoryTransfer(repoName, existingRepo ? "Pull" : "Clone");
+          }
           const child = yield* childProcessSpawner.spawn(
             ChildProcess.make("git", args, {
               cwd: directories.currentWorkingDirectory,
@@ -248,19 +230,23 @@ export const reposLayer = Layer.effect(
             { concurrency: "unbounded" },
           );
         }),
+      ).pipe(
+        Effect.filterOrFail(
+          (result) => result.exitCode === 0,
+          (result) =>
+            GitCommandFailedError.make({
+              command: existingRepo ? "Pull" : "Clone",
+              path: repoPath,
+              stdout: result.stdout,
+              stderr: result.stderr,
+            }),
+        ),
+        Effect.withSpan(existingRepo ? "Git.pull" : "Git.clone"),
       );
-      const exitCode = execution.exitCode;
 
-      if (exitCode !== 0) {
-        return yield* GitCommandFailedError.make({
-          command: existingRepo ? "Pull" : "Clone",
-          path: repoPath,
-          stdout: execution.stdout,
-          stderr: execution.stderr,
-        });
-      }
-
+      const after = before === undefined ? undefined : yield* readHead;
       return {
+        ...(after === undefined ? undefined : { changed: before !== after }),
         stdout: execution.stdout,
         stderr: execution.stderr,
         action: existingRepo ? "Updated" : "Cloned",
@@ -314,16 +300,11 @@ export const reposLayer = Layer.effect(
       );
 
     const requireManagedRepo = Effect.fnUntraced(function* (
-      repoName: string,
+      repoPath: string,
     ): Effect.fn.Return<
-      string,
-      | PlatformError
-      | MissingHomeDirectoryError
-      | ManagedRepoNotFoundError
-      | ManagedRepoInvalidTargetError
+      void,
+      PlatformError | ManagedRepoNotFoundError | ManagedRepoInvalidTargetError
     > {
-      const reposPath = yield* getReposPath();
-      const repoPath = path.join(reposPath, repoName);
       const exists = yield* fileSystem.exists(repoPath);
 
       if (!exists) {
@@ -344,52 +325,32 @@ export const reposLayer = Layer.effect(
       if (Option.isSome(gitLinkTarget) || !gitPathIsDirectory) {
         return yield* ManagedRepoInvalidTargetError.make({ path: repoPath });
       }
-
-      return repoPath;
-    });
-
-    const gitStatus = Effect.fnUntraced(function* (
-      repoPath: string,
-    ): Effect.fn.Return<{ readonly exitCode: number; readonly output: string }, PlatformError> {
-      return yield* Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* childProcessSpawner.spawn(
-            ChildProcess.make("git", ["status", "--porcelain=v1", "--untracked-files=all"], {
-              cwd: repoPath,
-              stderr: "ignore",
-              stdout: "pipe",
-            }),
-          );
-          const output = yield* handle.stdout.pipe(Stream.decodeText(), Stream.mkString);
-          const exitCode = yield* handle.exitCode;
-
-          return { exitCode, output };
-        }),
-      );
     });
 
     const deleteRepo = Effect.fnUntraced(function* (
       input: ReposDeleteInput,
+      directories: CoreDirectories,
+      readLinks: ReadRepoLinks,
     ): Effect.fn.Return<
       ReposDeleteResult,
       | PlatformError
-      | MissingHomeDirectoryError
-      | InvalidManagedRepoNameError
       | ManagedRepoNotFoundError
       | ManagedRepoInvalidTargetError
       | ManagedRepoDirtyError
       | ManagedRepoStatusUnavailableError
-      | RepoLinkRegistryParseError
-      | RepoLinkRegistryWriteError
+      | RepoTrackingError
     > {
-      const repoName = yield* validateManagedRepoName(input.repoName);
-      const repoPath = yield* requireManagedRepo(repoName);
-      const registeredPaths = yield* repoLinkRegistry.lookup(repoName);
+      const { repoName } = input;
+      const repoPath = path.join(reposDirectory(directories), repoName);
+      yield* requireManagedRepo(repoPath);
+      const links = yield* readLinks;
 
       if (!input.force) {
-        const status = yield* gitStatus(repoPath).pipe(
-          Effect.mapError(() => ManagedRepoStatusUnavailableError.make({ path: repoPath })),
-        );
+        const status = yield* gitOutput(childProcessSpawner, repoPath, [
+          "status",
+          "--porcelain=v1",
+          "--untracked-files=all",
+        ]).pipe(Effect.mapError(() => ManagedRepoStatusUnavailableError.make({ path: repoPath })));
 
         if (status.exitCode !== 0) {
           return yield* ManagedRepoStatusUnavailableError.make({ path: repoPath });
@@ -400,40 +361,44 @@ export const reposLayer = Layer.effect(
         }
       }
 
-      const failedLinkPaths = yield* Effect.forEach(registeredPaths, (registeredPath) =>
-        (path.isAbsolute(registeredPath)
-          ? readLinkIfPresent(registeredPath)
-          : Effect.succeed(Option.none<string>())
-        ).pipe(
-          Effect.flatMap((linkTarget) => {
-            if (Option.isNone(linkTarget)) {
-              return Effect.succeed(Option.none<string>());
-            }
+      return yield* links.commit(({ removeAll }) =>
+        Effect.gen(function* () {
+          const failedLinkPaths = yield* Effect.forEach(links.paths, (registeredPath) =>
+            (path.isAbsolute(registeredPath)
+              ? readLinkIfPresent(registeredPath)
+              : Effect.succeed(Option.none<string>())
+            ).pipe(
+              Effect.flatMap((linkTarget) => {
+                if (Option.isNone(linkTarget)) {
+                  return Effect.succeed(Option.none<string>());
+                }
 
-            const absoluteTarget = path.resolve(path.dirname(registeredPath), linkTarget.value);
+                const absoluteTarget = path.resolve(path.dirname(registeredPath), linkTarget.value);
 
-            return absoluteTarget === repoPath
-              ? fileSystem.remove(registeredPath).pipe(
-                  Effect.as(Option.none<string>()),
-                  Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
-                )
-              : Effect.succeed(Option.none<string>());
-          }),
-          Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
-        ),
-      ).pipe(
-        Effect.map((results) =>
-          results.filter(Option.isSome).map((failedPath) => failedPath.value),
-        ),
+                return absoluteTarget === repoPath
+                  ? fileSystem.remove(registeredPath).pipe(
+                      Effect.as(Option.none<string>()),
+                      Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
+                    )
+                  : Effect.succeed(Option.none<string>());
+              }),
+              Effect.catchTag("PlatformError", () => Effect.succeedSome(registeredPath)),
+            ),
+          ).pipe(
+            Effect.map((results) =>
+              results.filter(Option.isSome).map((failedPath) => failedPath.value),
+            ),
+          );
+
+          yield* removeAll;
+          yield* fileSystem.remove(repoPath, { recursive: true });
+
+          return {
+            failedLinkPaths,
+            repoPath,
+          };
+        }),
       );
-
-      yield* repoLinkRegistry.removeAll(repoName);
-      yield* fileSystem.remove(repoPath, { recursive: true });
-
-      return {
-        failedLinkPaths,
-        repoPath,
-      };
     });
 
     const ensureGitignoreEntry = Effect.fnUntraced(function* (
@@ -457,29 +422,29 @@ export const reposLayer = Layer.effect(
       const separator = contents.length > 0 && !contents.endsWith("\n") ? "\n" : "";
       const entry = `${separator}\n# Repos for AI reference\n/.dotai/repos/\n`;
 
-      yield* fileSystem.writeFileString(gitignorePath, entry, { flag: "a" });
+      yield* Effect.uninterruptible(
+        fileSystem.writeFileString(gitignorePath, entry, { flag: "a" }),
+      );
 
       return true;
     });
 
     const link = Effect.fnUntraced(function* (
       input: ReposLinkInput,
+      directories: CoreDirectories,
+      readLinks: ReadRepoLinks,
     ): Effect.fn.Return<
       ReposLinkResult,
       | PlatformError
-      | MissingHomeDirectoryError
-      | InvalidManagedRepoNameError
       | ManagedRepoNotFoundError
       | LocalReposPathNotDirectoryError
       | LocalRepoAlreadyLinkedElsewhereError
       | LocalRepoAlreadyExistsError
-      | RepoLinkRegistryParseError
-      | RepoLinkRegistryWriteError
+      | RepoTrackingError
     > {
-      const repoName = yield* validateManagedRepoName(input.repoName);
-      const directories = yield* runtimeDirectories.getDirectories;
-      yield* repoLinkRegistry.validate;
-      const reposPath = yield* getReposPath();
+      const { repoName } = input;
+      const links = yield* readLinks;
+      const reposPath = reposDirectory(directories);
       const sourceRepoPath = path.join(reposPath, repoName);
       const sourceExists = yield* isDirectory(sourceRepoPath);
 
@@ -492,7 +457,7 @@ export const reposLayer = Layer.effect(
       const localReposExists = yield* fileSystem.exists(localReposPath);
 
       if (!localReposExists) {
-        yield* fileSystem.makeDirectory(localReposPath, { recursive: true });
+        yield* links.commit(() => fileSystem.makeDirectory(localReposPath, { recursive: true }));
       } else {
         const localReposIsDirectory = yield* isDirectory(localReposPath);
 
@@ -506,7 +471,7 @@ export const reposLayer = Layer.effect(
 
       if (Option.isSome(linkTarget)) {
         if (linkTarget.value === sourceRepoPath) {
-          yield* repoLinkRegistry.register(repoName, localRepoPath);
+          yield* links.commit(({ register }) => register(localRepoPath));
 
           return {
             gitignoreUpdated,
@@ -528,8 +493,11 @@ export const reposLayer = Layer.effect(
         return yield* LocalRepoAlreadyExistsError.make({ path: `.dotai/repos/${repoName}` });
       }
 
-      yield* fileSystem.symlink(sourceRepoPath, localRepoPath);
-      yield* repoLinkRegistry.register(repoName, localRepoPath);
+      yield* links.commit(({ register }) =>
+        fileSystem
+          .symlink(sourceRepoPath, localRepoPath)
+          .pipe(Effect.andThen(register(localRepoPath))),
+      );
 
       return {
         gitignoreUpdated,
@@ -541,18 +509,14 @@ export const reposLayer = Layer.effect(
 
     const unlink = Effect.fnUntraced(function* (
       input: ReposUnlinkInput,
+      directories: CoreDirectories,
+      readLinks: ReadRepoLinks,
     ): Effect.fn.Return<
       ReposUnlinkResult,
-      | PlatformError
-      | MissingHomeDirectoryError
-      | InvalidManagedRepoNameError
-      | LocalRepoAlreadyExistsError
-      | RepoLinkRegistryParseError
-      | RepoLinkRegistryWriteError
+      PlatformError | LocalRepoAlreadyExistsError | RepoTrackingError
     > {
-      const repoName = yield* validateManagedRepoName(input.repoName);
-      const directories = yield* runtimeDirectories.getDirectories;
-      yield* repoLinkRegistry.validate;
+      const { repoName } = input;
+      const links = yield* readLinks;
       const localRepoPath = path.join(
         directories.currentWorkingDirectory,
         ".dotai",
@@ -562,8 +526,9 @@ export const reposLayer = Layer.effect(
       const linkTarget = yield* readLinkIfPresent(localRepoPath);
 
       if (Option.isSome(linkTarget)) {
-        yield* fileSystem.remove(localRepoPath);
-        yield* repoLinkRegistry.unregister(repoName, localRepoPath);
+        yield* links.commit(({ unregister }) =>
+          fileSystem.remove(localRepoPath).pipe(Effect.andThen(unregister(localRepoPath))),
+        );
 
         return {
           repoName,
@@ -579,7 +544,7 @@ export const reposLayer = Layer.effect(
         });
       }
 
-      yield* repoLinkRegistry.unregister(repoName, localRepoPath);
+      yield* links.commit(({ unregister }) => unregister(localRepoPath));
 
       return {
         repoName,
@@ -587,58 +552,28 @@ export const reposLayer = Layer.effect(
       };
     });
 
+    const tracked = <I extends { readonly repoName: string }, A, E>(
+      operation: RepoTrackingError["operation"],
+      run: (input: I, directories: CoreDirectories, read: ReadRepoLinks) => Effect.Effect<A, E>,
+    ) =>
+      Effect.fn(`Repos.${operation}`)(function* (input: I) {
+        const repoName = yield* validateManagedRepoName(input.repoName);
+        const directories = yield* runtimeDirectories.getDirectories;
+        return yield* repoLinkRegistry.withWriter(
+          operation,
+          directories.homeDirectory,
+          repoName,
+          (read) => run(input, directories, read),
+        );
+      });
+
     return Repos.of({
       add,
-      delete: (input) =>
-        deleteRepo(input).pipe(
-          Effect.mapError((error) =>
-            error._tag === "RepoLinkRegistryParseError"
-              ? RepoTrackingError.make({
-                  operation: "delete",
-                  reason: `${error.path} is malformed: ${error.reason}`,
-                })
-              : error._tag === "RepoLinkRegistryWriteError"
-                ? RepoTrackingError.make({
-                    operation: "delete",
-                    reason: `could not update ${error.path}: ${error.reason}`,
-                  })
-                : error,
-          ),
-        ),
+      delete: tracked("delete", deleteRepo),
       init,
-      link: (input) =>
-        link(input).pipe(
-          Effect.mapError((error) =>
-            error._tag === "RepoLinkRegistryParseError"
-              ? RepoTrackingError.make({
-                  operation: "link",
-                  reason: `${error.path} is malformed: ${error.reason}`,
-                })
-              : error._tag === "RepoLinkRegistryWriteError"
-                ? RepoTrackingError.make({
-                    operation: "link",
-                    reason: `could not update ${error.path}: ${error.reason}`,
-                  })
-                : error,
-          ),
-        ),
+      link: tracked("link", link),
       list,
-      unlink: (input) =>
-        unlink(input).pipe(
-          Effect.mapError((error) =>
-            error._tag === "RepoLinkRegistryParseError"
-              ? RepoTrackingError.make({
-                  operation: "unlink",
-                  reason: `${error.path} is malformed: ${error.reason}`,
-                })
-              : error._tag === "RepoLinkRegistryWriteError"
-                ? RepoTrackingError.make({
-                    operation: "unlink",
-                    reason: `could not update ${error.path}: ${error.reason}`,
-                  })
-                : error,
-          ),
-        ),
+      unlink: tracked("unlink", unlink),
       update,
     });
   }),

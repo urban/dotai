@@ -1,34 +1,46 @@
+import { activationFailure } from "./ActivationFailure.js";
 import { SecureRandom } from "effect/crypto";
-import * as Records from "effect/Record";
-import { Context, Effect, Equal, FileSystem, Layer, Option, Path, Schema } from "effect";
+import { BatchProgress } from "../../CoreConfig.js";
+import {
+  Record as Records,
+  Context,
+  Effect,
+  Equal,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
 import {
   TargetManifestSchema,
   TargetOwnership,
   TargetOwnershipError,
-} from "../activation-ownership/TargetOwnership";
-import { PathEvidence } from "../filesystem/PathEvidence";
-import { SafeWrites } from "../filesystem/SafeWrites";
-import { Registry } from "../registry/Registry";
-import { manualRecovery, RegistryError, RegistryInputError } from "../registry/RegistryError";
-import { sameOrigin, SkillNameSchema } from "../registry/RegistryState";
-import { RegistryStore } from "../registry/RegistryStore";
-import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
-import { sameDigest, Toolbox } from "../toolbox/Toolbox";
-import { ActivationTarget } from "./ActivationTarget";
+} from "../activation-ownership/TargetOwnership.js";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
+import { SafeWrites } from "../filesystem/SafeWrites.js";
+import { Registry } from "../registry/Registry.js";
+import { manualRecovery, RegistryError, RegistryInputError } from "../registry/RegistryError.js";
+import { sameOrigin, SkillNameSchema, TargetIdSchema } from "../registry/RegistryState.js";
+import { RegistryStore } from "../registry/RegistryStore.js";
+import { decodeAgentSkillManifest } from "../source/AgentSkillManifest.js";
+import { sameDigest, Toolbox } from "../toolbox/Toolbox.js";
+import { ActivationTarget } from "./ActivationTarget.js";
 
-type ActivationTargetInput = import("./ActivationTarget").ActivationTargetInput;
-type Activation = import("../activation-ownership/TargetOwnership").Activation;
-type OwnedPath = import("../activation-ownership/TargetOwnership").OwnedPath;
-type RegisteredSkill = import("../registry/Registry").RegisteredSkill;
-type PathIdentity = import("../filesystem/PathEvidence").PathIdentity;
-type ToolboxDigest = import("../toolbox/Toolbox").ToolboxDigest;
+type SkillName = typeof SkillNameSchema.Type;
+type ActivationTargetInput = import("./ActivationTarget.js").ActivationTargetInput;
+type Activation = import("../activation-ownership/TargetOwnership.js").Activation;
+type OwnedPath = import("../activation-ownership/TargetOwnership.js").OwnedPath;
+type RegisteredSkill = import("../registry/Registry.js").RegisteredSkill;
+type PathIdentity = import("../filesystem/PathEvidence.js").PathIdentity;
+type ToolboxDigest = import("../toolbox/Toolbox.js").ToolboxDigest;
 
-export type ActivationListEntry = import("../../Skills").ActivationListEntry;
-export type ActivationOutcome = import("../../Skills").ActivationOutcome;
-export type ActivationRetained = import("../../Skills").ActivationRetained;
+export type ActivationListEntry = import("../../Skills.js").ActivationListEntry;
+export type ActivationOutcome = import("../../Skills.js").ActivationOutcome;
+export type ActivationRetained = import("../../Skills.js").ActivationRetained;
 
 type PreparedActivation = {
-  readonly name: string;
+  readonly name: SkillName;
   readonly skill: RegisteredSkill;
   readonly reference: string;
 } & (
@@ -66,18 +78,20 @@ const makeSkillActivations = Effect.gen(function* () {
           (current) =>
             Effect.gen(function* () {
               const observed = yield* ownership.read(target);
-              if (!Equal.equals(observed, manifest))
+              if (!Equal.equals(observed, manifest)) {
                 return yield* TargetOwnershipError.make({
                   path: target.manifestPath,
                   reason: "Target ownership changed during location reconciliation; retry.",
                 });
+              }
               yield* targets.checkIdentity(target, observed, Option.some(current));
               const previous = current.targets[expected.targetId];
-              if (previous === undefined)
+              if (previous === undefined) {
                 return yield* TargetOwnershipError.make({
                   path: target.manifestPath,
                   reason: "Moved target no longer has known central usage.",
                 });
+              }
               return yield* store.save({
                 ...current,
                 targets: {
@@ -91,18 +105,18 @@ const makeSkillActivations = Effect.gen(function* () {
       manifest = yield* ownership.read(target);
     }
     const entries: Array<ActivationListEntry> = [];
-    if (Option.isSome(manifest))
-      for (const [name, activation] of Object.entries(manifest.value.skills).sort(([a], [b]) =>
+    if (Option.isSome(manifest)) {
+      for (const [name, activation] of Records.toEntries(manifest.value.skills).sort(([a], [b]) =>
         a < b ? -1 : a > b ? 1 : 0,
       )) {
         const entry = yield* Effect.gen(function* (): Effect.fn.Return<
           Omit<ActivationListEntry, "sourceLabel">,
           | TargetOwnershipError
           | import("effect/PlatformError").PlatformError
-          | import("../source/AgentSkillManifest").AgentSkillManifestDecodeError
+          | import("../source/AgentSkillManifest.js").AgentSkillManifestDecodeError
         > {
           const actual = yield* ownership.inspect(target, name, activation);
-          if (actual.kind === "missing")
+          if (actual.kind === "missing") {
             return {
               name,
               mode: activation.kind,
@@ -114,6 +128,7 @@ const makeSkillActivations = Effect.gen(function* () {
                   ? "The target link is missing, but the skill is still recorded as installed."
                   : "The installed copy is missing. Refresh to recreate it from an available source, or remove to clear this target's activation record.",
             };
+          }
           const metadata =
             activation.kind === "copy"
               ? Option.getOrUndefined(
@@ -126,27 +141,28 @@ const makeSkillActivations = Effect.gen(function* () {
             activation.kind === "copy" &&
             actual.kind === "copy" &&
             !sameDigest(actual.digest, activation.snapshot.digest)
-          )
+          ) {
             return {
               name,
               mode: "copy",
               state: "locally modified",
               description: metadata?.description ?? "",
               internal: metadata?.metadata.internal ?? false,
-              detail:
-                "Installed bytes differ from the owned snapshot; preserve edits before refresh/removal.",
+              detail: "Back up your local edits before refreshing or removing this copy.",
             };
+          }
           if (activation.kind === "link") {
             const current = Option.getOrUndefined(state);
             const registration =
               current === undefined
                 ? undefined
                 : Option.getOrUndefined(Records.get(current.entries, name));
-            if (current === undefined || registration === undefined)
+            if (current === undefined || registration === undefined) {
               return yield* TargetOwnershipError.make({
                 path: target.manifestPath,
                 reason: `Link ${name} has no matching registry authority.`,
               });
+            }
             const owned = yield* registry.ownedReference(name, registration).pipe(
               Effect.mapError((error) =>
                 TargetOwnershipError.make({
@@ -155,17 +171,19 @@ const makeSkillActivations = Effect.gen(function* () {
                 }),
               ),
             );
-            if (actual.kind !== "link" || actual.target !== owned.reference)
+            if (actual.kind !== "link" || actual.target !== owned.reference) {
               return yield* TargetOwnershipError.make({
                 path: path.join(target.skillsPath, name),
                 reason: "Owned link destination differs from the registered reference.",
               });
+            }
           }
-          if (metadata !== undefined && metadata.name !== name)
+          if (metadata !== undefined && metadata.name !== name) {
             return yield* TargetOwnershipError.make({
               path: path.join(target.skillsPath, name),
               reason: "Copy name and manifest identity differ.",
             });
+          }
           const available = yield* registry.inspect(name).pipe(
             Effect.match({
               onSuccess: (
@@ -181,19 +199,22 @@ const makeSkillActivations = Effect.gen(function* () {
               ):
                 | { readonly kind: "available"; readonly skill: RegisteredSkill }
                 | { readonly kind: "unavailable"; readonly reason: string } => {
-                if (error._tag === "RegistryInputError")
+                if (error._tag === "RegistryInputError") {
                   return { kind: "unavailable", reason: "This skill is no longer registered." };
+                }
                 if (error._tag === "PlatformError") {
-                  if (error.reason._tag === "NotFound")
+                  if (error.reason._tag === "NotFound") {
                     return {
                       kind: "unavailable",
                       reason: "The registered source files could not be found.",
                     };
-                  if (error.reason._tag === "PermissionDenied")
+                  }
+                  if (error.reason._tag === "PermissionDenied") {
                     return {
                       kind: "unavailable",
                       reason: "Permission to read the registered source was denied.",
                     };
+                  }
                 }
                 return {
                   kind: "unavailable",
@@ -202,7 +223,7 @@ const makeSkillActivations = Effect.gen(function* () {
               },
             }),
           );
-          if (available.kind === "unavailable")
+          if (available.kind === "unavailable") {
             return {
               name,
               mode: activation.kind,
@@ -215,6 +236,7 @@ const makeSkillActivations = Effect.gen(function* () {
                   : "The installed copy is still usable, but cannot be refreshed until the source is available. Removing it deletes only this target's copy."
               }`,
             };
+          }
           const skill = available.skill;
           if (
             activation.kind === "copy" &&
@@ -226,7 +248,7 @@ const makeSkillActivations = Effect.gen(function* () {
                 }),
               ),
             ))
-          )
+          ) {
             return {
               name,
               mode: "copy",
@@ -236,6 +258,7 @@ const makeSkillActivations = Effect.gen(function* () {
               detail:
                 "Same registered name now identifies a different origin; it cannot refresh this snapshot.",
             };
+          }
           return {
             name,
             mode: activation.kind,
@@ -277,22 +300,26 @@ const makeSkillActivations = Effect.gen(function* () {
               : `${origin.kind === "local" ? "live local" : "managed Git"}: ${origin.kind === "local" ? origin.path : origin.url}`,
         });
       }
+    }
     const directory = yield* evidence.optional(target.skillsPath);
-    if (Option.isSome(directory))
+    if (Option.isSome(directory)) {
       for (const name of (yield* fs.readDirectory(target.skillsPath)).sort()) {
-        if (
-          Option.isNone(manifest) ||
-          Option.getOrUndefined(Records.get(manifest.value.skills, name)) === undefined
-        ) {
+        if (Option.isNone(manifest) || !Object.hasOwn(manifest.value.skills, name)) {
           const valid = yield* Effect.gen(function* () {
             const skillPath = path.join(target.skillsPath, name);
-            if ((yield* fs.stat(skillPath)).type !== "Directory") return false;
+            if ((yield* fs.stat(skillPath)).type !== "Directory") {
+              return false;
+            }
             const manifestPath = path.join(skillPath, "SKILL.md");
-            if ((yield* fs.stat(manifestPath)).type !== "File") return false;
+            if ((yield* fs.stat(manifestPath)).type !== "File") {
+              return false;
+            }
             yield* decodeAgentSkillManifest(yield* fs.readFileString(manifestPath));
             return true;
           }).pipe(Effect.orElseSucceed(() => false));
-          if (!valid) continue;
+          if (!valid) {
+            continue;
+          }
           entries.push({
             name,
             mode: "unmanaged",
@@ -304,6 +331,7 @@ const makeSkillActivations = Effect.gen(function* () {
           });
         }
       }
+    }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return { target, reconciled, entries };
   });
@@ -331,11 +359,14 @@ const makeSkillActivations = Effect.gen(function* () {
     let failed = "preflight";
     let published = false;
     const perform = Effect.gen(function* () {
-      for (const name of new Set(input.names)) {
-        failed = name;
-        yield* Schema.decodeEffect(SkillNameSchema)(name).pipe(
+      const names = [...new Set(input.names)];
+      const report = yield* (yield* BatchProgress)(names);
+      for (const requested of names) {
+        failed = requested;
+        yield* report(requested, "Checking");
+        const name = yield* Schema.decodeEffect(SkillNameSchema)(requested).pipe(
           Effect.mapError(() =>
-            RegistryInputError.make({ reason: `Invalid registered name ${name}.` }),
+            RegistryInputError.make({ reason: `Invalid registered name ${requested}.` }),
           ),
         );
         const skill = yield* registry.inspect(name);
@@ -345,11 +376,12 @@ const makeSkillActivations = Effect.gen(function* () {
           : undefined;
         const destination = path.join(target.skillsPath, name);
         if (existing !== undefined) {
-          if (existing.kind !== input.mode)
+          if (existing.kind !== input.mode) {
             return yield* TargetOwnershipError.make({
               path: destination,
-              reason: `Existing ${existing.kind} activation cannot become ${input.mode}; remove it explicitly before re-adding.`,
+              reason: `Remove the existing ${existing.kind} before adding this skill as a ${input.mode}.`,
             });
+          }
           const actual = yield* ownership.inspect(target, name, existing);
           if (
             actual.kind === "missing" ||
@@ -358,12 +390,13 @@ const makeSkillActivations = Effect.gen(function* () {
               (actual.kind !== "copy" ||
                 !sameDigest(actual.digest, existing.snapshot.digest) ||
                 !(yield* registry.matchesSource(name, existing.snapshot))))
-          )
+          ) {
             return yield* TargetOwnershipError.make({
               path: destination,
               reason:
                 "Existing activation is missing, edited, or has conflicting source/link identity. Preserve it and reconcile before retrying.",
             });
+          }
           prepared.push({
             name,
             skill,
@@ -372,13 +405,15 @@ const makeSkillActivations = Effect.gen(function* () {
             activation: existing,
             observed: actual,
           });
+          yield* report(name, "Unchanged");
           continue;
         }
-        if (Option.isSome(yield* evidence.optional(destination)))
+        if (Option.isSome(yield* evidence.optional(destination))) {
           return yield* TargetOwnershipError.make({
             path: destination,
             reason: "Unmanaged destination collision; Dotai will not adopt or replace it.",
           });
+        }
         if (input.mode === "copy") {
           if (parent === undefined) {
             const directory = path.join(
@@ -390,6 +425,7 @@ const makeSkillActivations = Effect.gen(function* () {
             yield* fs.makeDirectory(directory, { mode: 0o700 });
             parent = { path: directory, identity: yield* evidence.inspect(directory) };
           }
+          yield* report(name, "Preparing");
           const capture = yield* registry.capture(name, parent.path);
           staging.push({
             path: capture.path,
@@ -403,20 +439,25 @@ const makeSkillActivations = Effect.gen(function* () {
             kind: "copy",
             staged: capture.path,
           });
-        } else prepared.push({ name, skill, reference, kind: "link" });
+        } else {
+          prepared.push({ name, skill, reference, kind: "link" });
+        }
+        yield* report(name, "Queued");
       }
-      if (prepared.length === 0)
+      if (prepared.length === 0) {
         return { target, reconciled: false, outcomes: completed, retained };
+      }
       return yield* store.withWriter(
         Option.map(initialState, (state) => state.generation),
         (current) =>
           Effect.gen(function* () {
             const observedManifest = yield* ownership.read(target);
-            if (!Equal.equals(observedManifest, initialManifest))
+            if (!Equal.equals(observedManifest, initialManifest)) {
               return yield* TargetOwnershipError.make({
                 path: target.manifestPath,
                 reason: "Target ownership changed during preparation; retry before publication.",
               });
+            }
             yield* targets.checkIdentity(target, observedManifest, Option.some(current));
             for (const entry of prepared) {
               const available = yield* registry.inspect(entry.name);
@@ -424,54 +465,59 @@ const makeSkillActivations = Effect.gen(function* () {
                 available.registrationId !== entry.skill.registrationId ||
                 !sameOrigin(available.snapshot, entry.skill.snapshot) ||
                 !sameDigest(available.snapshot.digest, entry.skill.snapshot.digest)
-              )
+              ) {
                 return yield* RegistryError.make({
                   reason: `${entry.name} registered content changed during preparation; retry before publication.`,
                 });
+              }
               const actual = yield* evidence.optional(path.join(target.skillsPath, entry.name));
               if (entry.kind !== "existing") {
-                if (Option.isSome(actual))
+                if (Option.isSome(actual)) {
                   return yield* TargetOwnershipError.make({
                     path: path.join(target.skillsPath, entry.name),
                     reason: "Destination appeared during preparation; no publication performed.",
                   });
+                }
               } else {
                 if (
                   Option.isNone(actual) ||
                   actual.value.dev !== entry.observed.identity.dev ||
                   actual.value.ino !== entry.observed.identity.ino
-                )
+                ) {
                   return yield* TargetOwnershipError.make({
                     path: path.join(target.skillsPath, entry.name),
                     reason: "Owned path identity changed during preparation.",
                   });
+                }
                 const owned = yield* ownership.inspect(target, entry.name, entry.activation);
                 if (
                   (owned.kind === "link" && owned.target !== entry.reference) ||
                   (entry.activation.kind === "copy" &&
                     (owned.kind !== "copy" ||
                       !sameDigest(owned.digest, entry.activation.snapshot.digest)))
-                )
+                ) {
                   return yield* TargetOwnershipError.make({
                     path: path.join(target.skillsPath, entry.name),
                     reason: "Owned path bytes or link destination changed during preparation.",
                   });
+                }
               }
               if (
                 entry.kind === "copy" &&
                 !sameDigest(yield* toolbox.digest(entry.staged), entry.skill.snapshot.digest)
-              )
+              ) {
                 return yield* TargetOwnershipError.make({
                   path: entry.staged,
                   reason: "Prepared snapshot changed before publication.",
                 });
+              }
             }
             let state = current;
             let manifest = Option.isSome(initialManifest)
               ? initialManifest.value
               : TargetManifestSchema.make({
                   version: 2,
-                  targetId: yield* secureRandom.uuidV4(),
+                  targetId: TargetIdSchema.make(yield* secureRandom.uuidV4()),
                   skills: {},
                 });
             let changed = false;
@@ -481,16 +527,21 @@ const makeSkillActivations = Effect.gen(function* () {
                 completed.push({ name: entry.name, mode: input.mode, status: "unchanged" });
                 continue;
               }
+              yield* report(entry.name, "Applying");
               const destination = path.join(target.skillsPath, entry.name);
-              if (Option.isSome(yield* evidence.optional(destination)))
+              if (Option.isSome(yield* evidence.optional(destination))) {
                 return yield* TargetOwnershipError.make({
                   path: destination,
                   reason: "Destination appeared before publication; preserved.",
                 });
+              }
               yield* fs.makeDirectory(target.skillsPath, { recursive: true });
               published = true;
-              if (entry.kind === "link") yield* writes.publishLink(destination, entry.reference);
-              else yield* fs.rename(entry.staged, destination);
+              if (entry.kind === "link") {
+                yield* writes.publishLink(destination, entry.reference);
+              } else {
+                yield* fs.rename(entry.staged, destination);
+              }
               const activation: Activation =
                 input.mode === "link"
                   ? {
@@ -526,19 +577,21 @@ const makeSkillActivations = Effect.gen(function* () {
                 (activation.kind === "copy" &&
                   (actual.kind !== "copy" ||
                     !sameDigest(actual.digest, activation.snapshot.digest)))
-              )
+              ) {
                 return yield* TargetOwnershipError.make({
                   path: destination,
                   reason:
                     "Published activation could not be verified against saved ownership/usage.",
                 });
+              }
               yield* targets.verifySaved(target, manifest, Option.some(state));
               changed = true;
+              yield* report(entry.name, "Changed");
               completed.push({ name: entry.name, mode: input.mode, status: "added" });
             }
             if (moved && !changed) {
               const previous = state.targets[manifest.targetId];
-              if (previous !== undefined)
+              if (previous !== undefined) {
                 yield* store.save({
                   ...state,
                   targets: {
@@ -546,6 +599,7 @@ const makeSkillActivations = Effect.gen(function* () {
                     [manifest.targetId]: { ...previous, path: target.rootPath },
                   },
                 });
+              }
             }
             return { target, reconciled: moved, outcomes: completed, retained };
           }),
@@ -554,10 +608,12 @@ const makeSkillActivations = Effect.gen(function* () {
     return yield* perform.pipe(
       Effect.onExit(() =>
         Effect.gen(function* () {
-          for (const entry of staging)
+          for (const entry of staging) {
             yield* Effect.gen(function* () {
               const actual = yield* evidence.optional(entry.path);
-              if (Option.isNone(actual)) return;
+              if (Option.isNone(actual)) {
+                return;
+              }
               if (!sameDigest(yield* toolbox.digest(entry.path), entry.digest)) {
                 retained.push({
                   path: entry.path,
@@ -573,16 +629,18 @@ const makeSkillActivations = Effect.gen(function* () {
                 }),
               ),
             );
+          }
           if (parent !== undefined) {
             const directory = parent;
             yield* Effect.gen(function* () {
-              if ((yield* fs.readDirectory(directory.path)).length === 0)
+              if ((yield* fs.readDirectory(directory.path)).length === 0) {
                 yield* writes.removeDirectory(directory.path, directory.identity);
-              else
+              } else {
                 retained.push({
                   path: directory.path,
                   reason: "Contains retained material; preserved.",
                 });
+              }
             }).pipe(
               Effect.catch((error) =>
                 Effect.sync(() => {
@@ -597,8 +655,8 @@ const makeSkillActivations = Effect.gen(function* () {
         error._tag === "RegistryInputError" && !published
           ? error
           : RegistryError.make({
-              path: target.manifestPath,
-              reason: `${String(error)} Completed: ${completed.map((entry) => `${entry.name} (${entry.status})`).join(", ") || "none"}. Failed: ${failed}; later skills were not completed. ${published ? manualRecovery([centralPaths.state, target.manifestPath, ...prepared.map((entry) => path.join(target.skillsPath, entry.name)), ...retained.map((entry) => entry.path)]) : "No activation publication performed."}${retained.length > 0 ? ` Retained: ${retained.map((entry) => `${entry.path}: ${entry.reason}`).join("; ")}` : ""}`,
+              path: error._tag === "TargetOwnershipError" ? error.path : target.manifestPath,
+              reason: `${error._tag === "TargetOwnershipError" ? error.reason : error.message} ${activationFailure({ completed, failed, published })} ${published ? manualRecovery([centralPaths.state, target.manifestPath, ...prepared.map((entry) => path.join(target.skillsPath, entry.name)), ...retained.map((entry) => entry.path)]) : "No changes were saved to the selected skills."}${retained.length > 0 ? ` Retained: ${retained.map((entry) => `${entry.path}: ${entry.reason}`).join("; ")}` : ""}`,
             }),
       ),
     );

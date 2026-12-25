@@ -1,17 +1,17 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryError } from "../src/internal/registry/RegistryError";
-import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus";
-import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryError } from "../src/internal/registry/RegistryError.js";
+import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus.js";
+import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 const withContext = <A, E, R>(
-  fixture: import("./dotai-test-kit").DotaiFixturePaths,
+  fixture: import("./dotai-test-kit.js").DotaiFixturePaths,
   effect: Effect.Effect<A, E, R>,
 ) =>
   Effect.scoped(
@@ -20,7 +20,7 @@ const withContext = <A, E, R>(
       Effect.flatMap((context) => Effect.provideContext(effect, context)),
     ),
   );
-layer(bunCoreLayer)("context v2 local status", (platformIt) => {
+layer(nodeCoreLayer)("context v2 local status", (platformIt) => {
   platformIt.effect("reports empty context without creating state", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

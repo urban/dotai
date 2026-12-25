@@ -3,9 +3,9 @@ import { Effect, FileSystem, Layer, Path } from "effect";
 import { CoreConfig } from "@urban/dotai-core/CoreConfig";
 import { RegistryLayer } from "@urban/dotai-core/CoreLayer";
 import { Registry } from "@urban/dotai-core/Registry";
-import { bunCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit";
+import { nodeCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit.js";
 
-layer(bunCoreLayer)("registry discovery", (it) => {
+layer(nodeCoreLayer)("registry discovery", (it) => {
   it.effect("discovers the supported library locations and treats a toolbox as one source", () =>
     Effect.scoped(
       Effect.gen(function* () {

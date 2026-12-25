@@ -1,12 +1,12 @@
 import { Effect, Layer } from "effect";
-import { Registry as RegistryEngine } from "./Registry";
-import { RegistryMaintenance } from "./RegistryMaintenance";
-import { describeSource, describeVersion } from "../source/SkillVersion";
-import { RegistryError } from "./RegistryError";
-import { Registry } from "../../Registry";
-type CatalogSkill = import("../../Registry").CatalogSkill;
-type RegistryEntry = import("../../Registry").RegistryEntry;
-type RegisteredSkill = import("./Registry").RegisteredSkill;
+import { Registry as RegistryEngine } from "./Registry.js";
+import { RegistryMaintenance } from "./RegistryMaintenance.js";
+import { describeSource, describeVersion } from "../source/SkillVersion.js";
+import { RegistryError, registryFailureReason } from "./RegistryError.js";
+import { Registry } from "../../Registry.js";
+type CatalogSkill = import("../../Registry.js").CatalogSkill;
+type RegistryEntry = import("../../Registry.js").RegistryEntry;
+type RegisteredSkill = import("./Registry.js").RegisteredSkill;
 const describeSkill = (skill: RegisteredSkill): CatalogSkill => ({
   name: skill.name,
   backing: skill.backing,
@@ -33,7 +33,9 @@ export const registryLayer = Layer.effect(
             })),
           ),
           Effect.mapError((error) =>
-            error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
+            error._tag === "RegistryError"
+              ? error
+              : RegistryError.make({ reason: registryFailureReason(error) }),
           ),
         ),
       registrationChoices: (input) =>
@@ -48,25 +50,28 @@ export const registryLayer = Layer.effect(
             })),
           ),
           Effect.mapError((error) =>
-            error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
+            error._tag === "RegistryError"
+              ? error
+              : RegistryError.make({ reason: registryFailureReason(error) }),
           ),
         ),
       catalog: registry.catalog().pipe(
         Effect.map((skills) => skills.map(describeSkill)),
         Effect.mapError((error) =>
-          error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
+          error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: registryFailureReason(error) }),
         ),
       ),
       register: (input) =>
-        registry
-          .register(input)
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "RegistryInputError" || error._tag === "RegistryError"
-                ? error
-                : RegistryError.make({ reason: error.message }),
-            ),
+        registry.register(input).pipe(
+          Effect.mapError((error) =>
+            error._tag === "RegistryInputError" || error._tag === "RegistryError"
+              ? error
+              : RegistryError.make({ reason: registryFailureReason(error) }),
           ),
+          Effect.withSpan("Registry.register"),
+        ),
       list: maintenance.list().pipe(
         Effect.map((entries) =>
           entries.map((entry): RegistryEntry =>
@@ -96,29 +101,29 @@ export const registryLayer = Layer.effect(
           ),
         ),
         Effect.mapError((error) =>
-          error._tag === "RegistryError" ? error : RegistryError.make({ reason: error.message }),
+          error._tag === "RegistryError"
+            ? error
+            : RegistryError.make({ reason: registryFailureReason(error) }),
         ),
       ),
       update: (input) =>
-        maintenance
-          .update(input)
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "RegistryInputError" || error._tag === "RegistryError"
-                ? error
-                : RegistryError.make({ reason: error.message }),
-            ),
+        maintenance.update(input).pipe(
+          Effect.mapError((error) =>
+            error._tag === "RegistryInputError" || error._tag === "RegistryError"
+              ? error
+              : RegistryError.make({ reason: registryFailureReason(error) }),
           ),
+          Effect.withSpan("Registry.update"),
+        ),
       unregister: (names) =>
-        maintenance
-          .unregister(names)
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "RegistryInputError" || error._tag === "RegistryError"
-                ? error
-                : RegistryError.make({ reason: error.message }),
-            ),
+        maintenance.unregister(names).pipe(
+          Effect.mapError((error) =>
+            error._tag === "RegistryInputError" || error._tag === "RegistryError"
+              ? error
+              : RegistryError.make({ reason: registryFailureReason(error) }),
           ),
+          Effect.withSpan("Registry.unregister"),
+        ),
     });
   }),
 );

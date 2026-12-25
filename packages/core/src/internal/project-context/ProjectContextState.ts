@@ -1,20 +1,23 @@
 import { Context, Effect, Equal, FileSystem, Layer, Option, Path } from "effect";
-import { PathEvidence } from "../filesystem/PathEvidence";
-import { SafeWrites } from "../filesystem/SafeWrites";
-import { sameDigest, Toolbox } from "../toolbox/Toolbox";
-import { ProjectContextApplicationError, ProjectContextPreflightError } from "../../ProjectContext";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
+import { SafeWrites } from "../filesystem/SafeWrites.js";
+import { sameDigest, Toolbox } from "../toolbox/Toolbox.js";
+import {
+  ProjectContextApplicationError,
+  ProjectContextPreflightError,
+} from "../../ProjectContext.js";
 import {
   decodeProjectContextRegistry,
   encodeProjectContextRegistry,
-} from "./ProjectContextRegistry";
-import { updateProjectContextRouting } from "./ProjectContextRouting";
-import { resolveProjectContextTarget } from "./ProjectContextTarget";
+} from "./ProjectContextRegistry.js";
+import { updateProjectContextRouting } from "./ProjectContextRouting.js";
+import { resolveProjectContextTarget } from "./ProjectContextTarget.js";
 
-type PathIdentity = import("../filesystem/PathEvidence").PathIdentity;
-type ProjectContextTarget = import("./ProjectContextTarget").ProjectContextTarget;
-type ProjectContextRegistry = import("./ProjectContextRegistry").ProjectContextRegistry;
-type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
-type ToolboxDigest = import("../toolbox/Toolbox").ToolboxDigest;
+type PathIdentity = import("../filesystem/PathEvidence.js").PathIdentity;
+type ProjectContextTarget = import("./ProjectContextTarget.js").ProjectContextTarget;
+type ProjectContextRegistry = import("./ProjectContextRegistry.js").ProjectContextRegistry;
+type ProjectSkillRegistryEntry = import("./ProjectContextRegistry.js").ProjectSkillRegistryEntry;
+type ToolboxDigest = import("../toolbox/Toolbox.js").ToolboxDigest;
 export type ProjectContextLocalState =
   | {
       readonly state: "current";
@@ -78,15 +81,27 @@ export class ProjectContextState extends Context.Service<
           readonly requestedTarget?: string;
         }) {
           const lexicalTarget = resolveProjectContextTarget({ ...options, path });
-          const root = yield* fs.realPath(lexicalTarget.rootPath);
+          const root = yield* fs.realPath(lexicalTarget.rootPath).pipe(
+            Effect.mapError((error) =>
+              ProjectContextPreflightError.make({
+                operation: "inspect target",
+                path: lexicalTarget.rootPath,
+                reason:
+                  error.reason._tag === "NotFound"
+                    ? "Project directory not found."
+                    : "The project directory could not be read.",
+              }),
+            ),
+          );
           const target = resolveProjectContextTarget({ invocationWorkingDirectory: root, path });
           const identity = yield* evidence.inspect(root);
-          if (!identity.isDirectory())
+          if (!identity.isDirectory()) {
             return yield* ProjectContextPreflightError.make({
               operation: "inspect target",
               path: root,
               reason: "Expected an existing target directory.",
             });
+          }
           const containers: Array<{ readonly path: string; readonly identity: PathIdentity }> = [];
           for (const location of [
             path.join(root, ".agents"),
@@ -97,30 +112,44 @@ export class ProjectContextState extends Context.Service<
             if (
               Option.isSome(actual) &&
               (!actual.value.isDirectory() || (yield* fs.realPath(location)) !== location)
-            )
+            ) {
               return yield* ProjectContextPreflightError.make({
                 operation: "inspect context storage",
                 path: location,
                 reason: "Context storage must be owned directories without symlinked ancestors.",
               });
-            if (Option.isSome(actual)) containers.push({ path: location, identity: actual.value });
+            }
+            if (Option.isSome(actual)) {
+              containers.push({ path: location, identity: actual.value });
+            }
           }
           const readFile = Effect.fnUntraced(function* (location: string) {
             const actual = yield* evidence.optional(location);
-            if (Option.isNone(actual)) return undefined;
-            if (!actual.value.isFile() || (yield* fs.realPath(location)) !== location)
+            if (Option.isNone(actual)) {
+              return undefined;
+            }
+            if (!actual.value.isFile() || (yield* fs.realPath(location)) !== location) {
               return yield* ProjectContextPreflightError.make({
                 operation: "inspect ownership file",
                 path: location,
                 reason: "Expected a regular file without symbolic links.",
               });
+            }
             return yield* fs.readFileString(location);
           });
           const encoded = yield* readFile(target.registryPath);
           const registry: ProjectContextRegistry =
             encoded === undefined
               ? { version: 2, skills: [] }
-              : yield* decodeProjectContextRegistry(encoded);
+              : yield* decodeProjectContextRegistry(encoded).pipe(
+                  Effect.mapError((error) =>
+                    ProjectContextPreflightError.make({
+                      operation: "read project context",
+                      path: target.registryPath,
+                      reason: error.reason,
+                    }),
+                  ),
+                );
           const routing = (yield* readFile(target.routingPath)) ?? "";
           const expectedRouting = yield* updateProjectContextRouting(routing, registry.skills).pipe(
             Effect.mapError((error) =>
@@ -131,30 +160,37 @@ export class ProjectContextState extends Context.Service<
               }),
             ),
           );
-          if (routing !== expectedRouting)
+          if (routing !== expectedRouting) {
             return yield* ProjectContextPreflightError.make({
               operation: "validate routing",
               path: target.routingPath,
               reason:
                 "Owned routes differ from the context manifest. Preserve edits and reconcile the managed section using Git/manual recovery before retrying.",
             });
+          }
           const local: Array<ProjectContextLocalState> = [];
           for (const entry of registry.skills) {
             const destination = path.join(target.skillsPath, entry.name);
             const inspected = yield* Effect.gen(function* (): Effect.fn.Return<
               ProjectContextLocalState,
               | import("effect/PlatformError").PlatformError
-              | import("../filesystem/PathEvidence").PathEvidenceError
-              | import("../toolbox/Toolbox").ToolboxError
+              | import("../filesystem/PathEvidence.js").PathEvidenceError
+              | import("../toolbox/Toolbox.js").ToolboxError
             > {
               const actual = yield* evidence.optional(destination);
-              if (Option.isNone(actual)) return { state: "missing", entry };
-              if (!actual.value.isDirectory() || (yield* fs.realPath(destination)) !== destination)
+              if (Option.isNone(actual)) {
+                return { state: "missing", entry };
+              }
+              if (
+                !actual.value.isDirectory() ||
+                (yield* fs.realPath(destination)) !== destination
+              ) {
                 return {
                   state: "invalid",
                   entry,
                   reason: "Owned toolbox root is replaced or follows a symbolic link.",
                 };
+              }
               const digest = yield* toolbox.digest(destination);
               return {
                 state: sameDigest(digest, entry.snapshot.digest) ? "current" : "drifted",
@@ -187,18 +223,17 @@ export class ProjectContextState extends Context.Service<
             : ProjectContextPreflightError.make({
                 operation: "inspect project context",
                 path: "path" in error ? error.path : "target",
-                reason:
-                  error._tag === "ProjectContextRegistryInvalidError"
-                    ? error.reason
-                    : String(error),
+                reason: error._tag === "PathEvidenceError" ? error.reason : error.reason.message,
               }),
         ),
       );
-      const apply = Effect.fnUntraced(function* (
+      const apply = Effect.fn("ProjectContextState.apply")(function* (
         before: ProjectContextStateSnapshot,
         changes: ReadonlyArray<ProjectContextChange>,
       ) {
-        if (changes.length === 0) return before.registry;
+        if (changes.length === 0) {
+          return before.registry;
+        }
         const { target } = before;
         const retained: Array<{
           readonly path: string;
@@ -222,33 +257,36 @@ export class ProjectContextState extends Context.Service<
                 item.identity.dev !== before.containers[index]?.identity.dev ||
                 item.identity.ino !== before.containers[index]?.identity.ino,
             )
-          )
+          ) {
             return yield* ProjectContextApplicationError.make({
               operation,
               path: target.rootPath,
               partialState: false,
               reason: "Target ownership or routes changed after preview; review a fresh preview.",
             });
-          const names = new Set<string>();
+          }
+          const names = new Set<ProjectSkillRegistryEntry["name"]>();
           for (const change of changes) {
-            if (names.has(change.entry.name))
+            if (names.has(change.entry.name)) {
               return yield* ProjectContextApplicationError.make({
                 operation,
                 path: change.entry.name,
                 partialState: false,
                 reason: "Duplicate context change.",
               });
+            }
             names.add(change.entry.name);
             const local = current.local.find((value) => value.entry.name === change.entry.name);
             const destination = path.join(target.skillsPath, change.entry.name);
             if (change.kind === "add") {
-              if (local !== undefined || Option.isSome(yield* evidence.optional(destination)))
+              if (local !== undefined || Option.isSome(yield* evidence.optional(destination))) {
                 return yield* ProjectContextApplicationError.make({
                   operation,
                   path: destination,
                   partialState: false,
                   reason: "Unmanaged or already-owned destination collision.",
                 });
+              }
             } else if (
               local === undefined ||
               local.state !== "current" ||
@@ -256,7 +294,7 @@ export class ProjectContextState extends Context.Service<
                 local.entry,
                 before.registry.skills.find((entry) => entry.name === change.entry.name),
               )
-            )
+            ) {
               return yield* ProjectContextApplicationError.make({
                 operation,
                 path: destination,
@@ -264,6 +302,7 @@ export class ProjectContextState extends Context.Service<
                 reason:
                   "Owned toolbox is missing, edited, invalid, or changed after preview; preserve edits before retrying.",
               });
+            }
             if (change.kind !== "add" && local !== undefined && local.state === "current") {
               const previousLocal = before.local.find(
                 (value) => value.entry.name === change.entry.name,
@@ -273,24 +312,26 @@ export class ProjectContextState extends Context.Service<
                 previousLocal.state !== "current" ||
                 previousLocal.identity.dev !== local.identity.dev ||
                 previousLocal.identity.ino !== local.identity.ino
-              )
+              ) {
                 return yield* ProjectContextApplicationError.make({
                   operation,
                   path: destination,
                   partialState: false,
                   reason: "Owned toolbox physical identity changed after preview.",
                 });
+              }
             }
             if (
               change.kind !== "remove" &&
               !sameDigest(yield* toolbox.digest(change.staged), change.entry.snapshot.digest)
-            )
+            ) {
               return yield* ProjectContextApplicationError.make({
                 operation,
                 path: change.staged,
                 partialState: false,
                 reason: "Prepared content changed before publication.",
               });
+            }
           }
           const next: ProjectContextRegistry = {
             version: 2,
@@ -308,26 +349,28 @@ export class ProjectContextState extends Context.Service<
             publicationState.identity.ino !== before.identity.ino ||
             publicationState.encoded !== before.encoded ||
             publicationState.routing !== before.routing
-          )
+          ) {
             return yield* ProjectContextApplicationError.make({
               operation: "recheck publication storage",
               path: target.rootPath,
               partialState: false,
               reason: "Target ownership changed while preparing storage.",
             });
-          const installed = new Map<string, PathIdentity>();
+          }
+          const installed = new Map<ProjectSkillRegistryEntry["name"], PathIdentity>();
           for (const change of changes) {
             affected = path.join(target.skillsPath, change.entry.name);
             operation = `${change.kind} toolbox`;
             if (change.kind !== "add") {
               const local = current.local.find((value) => value.entry.name === change.entry.name);
-              if (local === undefined || local.state !== "current")
+              if (local === undefined || local.state !== "current") {
                 return yield* ProjectContextApplicationError.make({
                   operation,
                   path: affected,
                   partialState,
                   reason: "Owned baseline unavailable.",
                 });
+              }
               const location = yield* writes.retain(affected);
               partialState = true;
               retained.push({ path: location, digest: local.digest, identity: local.identity });
@@ -372,20 +415,21 @@ export class ProjectContextState extends Context.Service<
                 verified.local.find((local) => local.entry.name === change.entry.name)?.state !==
                   "current",
             )
-          )
+          ) {
             return yield* ProjectContextApplicationError.make({
               operation,
               path: target.registryPath,
               partialState: true,
               reason: "Published content/manifest/routes could not be verified.",
             });
-          for (const change of changes)
+          }
+          for (const change of changes) {
             if (
               change.kind === "remove" &&
               Option.isSome(
                 yield* evidence.optional(path.join(target.skillsPath, change.entry.name)),
               )
-            )
+            ) {
               return yield* ProjectContextApplicationError.make({
                 operation: "verify removal",
                 path: path.join(target.skillsPath, change.entry.name),
@@ -393,14 +437,17 @@ export class ProjectContextState extends Context.Service<
                 reason:
                   "Removed destination unexpectedly reappeared; retained prior content will be preserved.",
               });
+            }
+          }
           for (const old of retained) {
-            if (!sameDigest(yield* toolbox.digest(old.path), old.digest))
+            if (!sameDigest(yield* toolbox.digest(old.path), old.digest)) {
               return yield* ProjectContextApplicationError.make({
                 operation: "clean retained content",
                 path: old.path,
                 partialState: true,
                 reason: "Retained previous content changed; preserve it and inspect manually.",
               });
+            }
             yield* writes.removeDirectory(old.path, old.identity);
           }
           return verified.registry;

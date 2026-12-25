@@ -1,24 +1,23 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { makeMainLayer } from "./internal-layer";
-import { ProjectContextState } from "../src/internal/project-context/ProjectContextState";
-import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus";
-import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-import { SourceWorkspace } from "../src/internal/source/SourceWorkspace";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { makeMainLayer } from "./internal-layer.js";
+import { ProjectContextState } from "../src/internal/project-context/ProjectContextState.js";
+import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus.js";
+import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync.js";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import { SourceWorkspace } from "../src/internal/source/SourceWorkspace.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   createBareGitSkillSource,
   initializeGitRepository,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
-type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
+} from "./dotai-test-kit.js";
+type Fixture = import("./dotai-test-kit.js").DotaiFixturePaths;
 const withContext = <A, E, R>(fixture: Fixture, effect: Effect.Effect<A, E, R>) =>
   Effect.scoped(
     ProjectContextState.layer.pipe(
@@ -29,7 +28,7 @@ const withContext = <A, E, R>(fixture: Fixture, effect: Effect.Effect<A, E, R>) 
   );
 const manifest = (name: string) => ({ name, description: name + " full description" });
 
-layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
+layer(nodeCoreLayer)("selected context maintenance", (platformIt) => {
   platformIt.effect(
     "updates one stale registry entry while skipped content, routes, and catalog provenance stay eligible",
     () =>
@@ -37,8 +36,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const fixture = yield* makeDotaiFixturePaths("context-selected-registry-");
-        for (const name of ["alpha", "beta"])
+        for (const name of ["alpha", "beta"]) {
           yield* writeSkillFixture(fixture.sourceRoot, name, manifest(name));
+        }
         yield* fs.writeFileString(
           path.join(fixture.projectRoot, "AGENTS.md"),
           "Unmanaged guidance\n",
@@ -125,8 +125,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const fixture = yield* makeDotaiFixturePaths("context-selected-direct-");
-        for (const name of ["alpha", "beta", "hidden"])
+        for (const name of ["alpha", "beta", "hidden"]) {
           yield* writeSkillFixture(fixture.sourceRoot, name, manifest(name));
+        }
         yield* withContext(
           fixture,
           Effect.scoped(
@@ -176,8 +177,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const fixture = yield* makeDotaiFixturePaths("context-blocked-siblings-");
-        for (const name of ["alpha", "beta", "gamma", "delta"])
+        for (const name of ["alpha", "beta", "gamma", "delta"]) {
           yield* writeSkillFixture(fixture.sourceRoot, name, manifest(name));
+        }
         yield* withContext(
           fixture,
           Effect.scoped(
@@ -202,8 +204,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
               );
               yield* fs.remove(path.join(before.target.skillsPath, "delta"), { recursive: true });
               yield* fs.remove(path.join(fixture.sourceRoot, "gamma"), { recursive: true });
-              for (const name of ["alpha", "beta", "delta"])
+              for (const name of ["alpha", "beta", "delta"]) {
                 yield* fs.writeFileString(path.join(fixture.sourceRoot, name, "resource"), "new");
+              }
               const prepared = yield* sync.preflight({
                 ...options,
                 mode: "sync",
@@ -295,8 +298,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const fixture = yield* makeDotaiFixturePaths("context-explicit-remove-");
-        for (const name of ["alpha", "beta", "gamma"])
+        for (const name of ["alpha", "beta", "gamma"]) {
           yield* writeSkillFixture(fixture.sourceRoot, name, manifest(name));
+        }
         yield* fs.writeFileString(path.join(fixture.projectRoot, "AGENTS.md"), "Unmanaged notes\n");
         yield* withContext(
           fixture,
@@ -377,7 +381,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
           ...fs,
           rename: Effect.fnUntraced(function* (from, to) {
             yield* fs.rename(from, to);
-            if (from === destination) retained = to;
+            if (from === destination) {
+              retained = to;
+            }
             if (to === ownership) {
               yield* fs.makeDirectory(destination);
               yield* fs.writeFileString(path.join(destination, "user-reappearance"), "user bytes");
@@ -392,7 +398,7 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
           }),
         ).pipe(
           Layer.provide(
-            Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, interfering)),
+            Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, interfering)),
           ),
         );
         const failure = yield* Effect.scoped(
@@ -412,16 +418,18 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
           ),
         ).pipe(Effect.flip);
         expect(failure._tag).toBe("ProjectContextApplicationError");
-        if (failure._tag === "ProjectContextApplicationError")
+        if (failure._tag === "ProjectContextApplicationError") {
           expect(failure.partialState).toBe(true);
+        }
         expect(yield* fs.readFileString(path.join(destination, "user-reappearance"))).toBe(
           "user bytes",
         );
         expect(retained).toBeDefined();
-        if (retained !== undefined)
+        if (retained !== undefined) {
           expect(yield* fs.readFileString(path.join(retained, "SKILL.md"))).toContain(
             "alpha full description",
           );
+        }
       }),
   );
 
@@ -442,8 +450,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
             }),
         });
         const tree = workingTrees[0];
-        if (tree === undefined)
+        if (tree === undefined) {
           return yield* Effect.fail("Fixture did not supply its working tree");
+        }
         yield* withContext(
           fixture,
           Effect.scoped(
@@ -458,8 +467,9 @@ layer(bunCoreLayer)("selected context maintenance", (platformIt) => {
               for (const args of [
                 ["commit", "--allow-empty", "-m", "same delivered bytes"],
                 ["push", "origin", "HEAD"],
-              ])
+              ]) {
                 yield* processes.string(ChildProcess.make("git", args, { cwd: tree }));
+              }
               const prepared = yield* sync.preflight({
                 ...options,
                 mode: "sync",

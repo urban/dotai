@@ -1,7 +1,6 @@
 import { ByteSize, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
-import { CoreConfig } from "../../CoreConfig";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { CoreConfig } from "../../CoreConfig.js";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export class PathEvidenceError extends Schema.TaggedError<
   PathEvidenceError,
@@ -43,17 +42,19 @@ export class PathEvidence extends Context.Service<
       const path = yield* Path.Path;
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
       const inspect = Effect.fnUntraced(function* (location: string) {
-        if (platform !== "darwin" && platform !== "linux")
+        if (platform !== "darwin" && platform !== "linux") {
           return yield* PathEvidenceError.make({
             path: location,
             reason: "Managed skills require macOS or Linux local filesystem primitives.",
           });
+        }
         const info = yield* fs.lstat(location);
-        if (Option.isNone(info.ino))
+        if (Option.isNone(info.ino)) {
           return yield* PathEvidenceError.make({
             path: location,
             reason: "Incomplete filesystem identity.",
           });
+        }
         return {
           dev: info.dev.toString(),
           ino: info.ino.value.toString(),
@@ -82,11 +83,12 @@ export class PathEvidence extends Context.Service<
               ChildProcess.make("readlink", ["--", location], { stderr: "pipe" }),
             );
             const chunks = yield* Stream.runCollect(handle.stdout);
-            if ((yield* handle.exitCode) !== 0)
+            if ((yield* handle.exitCode) !== 0) {
               return yield* PathEvidenceError.make({
                 path: location,
                 reason: "Cannot read literal resource link bytes.",
               });
+            }
             const bytes = new Uint8Array(
               chunks.reduce((length, chunk) => length + chunk.byteLength, 0),
             );

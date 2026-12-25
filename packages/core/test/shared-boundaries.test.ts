@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { decodeAgentSkillManifest } from "../src/internal/source/AgentSkillManifest";
+import { decodeAgentSkillManifest } from "../src/internal/source/AgentSkillManifest.js";
 
 describe("shared source and manifest boundaries", () => {
   it.effect("decodes quoted, folded, and literal Agent Skills descriptions", () =>

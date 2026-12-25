@@ -1,13 +1,13 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Path, PlatformError } from "effect";
-import { CoreConfig } from "../src/CoreConfig";
-import { makeCoreLayer } from "../src/CoreLayer";
-import { Registry } from "../src/Registry";
-import { Skills } from "../src/Skills";
-import { bunCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit";
+import { CoreConfig } from "../src/CoreConfig.js";
+import { makeCoreLayer } from "../src/CoreLayer.js";
+import { Registry } from "../src/Registry.js";
+import { Skills } from "../src/Skills.js";
+import { nodeCoreLayer, makeDotaiFixturePaths, writeSkillFixture } from "./dotai-test-kit.js";
 
-type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
-type CoreServices = import("../src/CoreLayer").CoreServices;
+type Fixture = import("./dotai-test-kit.js").DotaiFixturePaths;
+type CoreServices = import("../src/CoreLayer.js").CoreServices;
 
 const withFixture = <A, E>(
   run: (fixture: Fixture) => Effect.Effect<A, E, CoreServices | FileSystem.FileSystem | Path.Path>,
@@ -32,7 +32,7 @@ const withFixture = <A, E>(
                   platform: process.platform,
                 }),
               ),
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
           ),
         ),
@@ -42,7 +42,7 @@ const withFixture = <A, E>(
     }),
   );
 
-layer(bunCoreLayer)("removal across known targets", (it) => {
+layer(nodeCoreLayer)("removal across known targets", (it) => {
   it.effect("reports completed targets and stops later targets after a publication failure", () => {
     let armed = false;
     return withFixture(
@@ -61,8 +61,9 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
             description: "alpha",
           });
           yield* registry.register({ source: fixture.sourceRoot, names: ["alpha"] });
-          for (const target of [fixture.projectRoot, second, third])
+          for (const target of [fixture.projectRoot, second, third]) {
             yield* skills.add({ names: ["alpha"], mode: "copy", target });
+          }
           armed = true;
           const failure = yield* Effect.flip(skills.removeAllTargets(["alpha"]));
           expect(failure.message).toContain(
@@ -108,12 +109,13 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
           const skills = yield* Skills;
           const other = path.join(fixture.fixtureRoot, "z-project");
           yield* fs.makeDirectory(other);
-          for (const name of ["alpha", "gamma"])
+          for (const name of ["alpha", "gamma"]) {
             yield* writeSkillFixture(fixture.sourceRoot, name, {
               name,
               description: name,
               extraFiles: { "resource.txt": "source" },
             });
+          }
           yield* registry.register({
             source: fixture.sourceRoot,
             names: ["alpha", "gamma"],
@@ -174,8 +176,9 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
           const path = yield* Path.Path;
           const registry = yield* Registry;
           const skills = yield* Skills;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(fixture.sourceRoot, name, { name, description: name });
+          }
           yield* registry.register({ source: fixture.sourceRoot, names: ["alpha", "beta"] });
           yield* skills.add({ names: ["alpha", "beta"], mode: "link" });
           yield* skills.add({ names: ["alpha"], mode: "link", global: true });
@@ -226,32 +229,41 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
               target: other,
             });
             const destination = path.join(other, ".agents", "skills", "alpha");
-            if (conflict === "edited copy")
+            if (conflict === "edited copy") {
               yield* fs.writeFileString(path.join(destination, "resource.txt"), "keep my edit");
-            else if (conflict === "missing target") yield* fs.remove(other, { recursive: true });
-            else if (conflict === "replaced link") {
+            } else if (conflict === "missing target") {
+              yield* fs.remove(other, { recursive: true });
+            } else if (conflict === "replaced link") {
               yield* fs.remove(destination);
               yield* fs.makeDirectory(destination);
               yield* fs.writeFileString(path.join(destination, "personal.txt"), "keep my file");
-            } else yield* fs.copyFile(fixture.lockfilePath, path.join(other, "dotai-lock.json"));
+            } else {
+              yield* fs.copyFile(fixture.lockfilePath, path.join(other, "dotai-lock.json"));
+            }
             const failure = yield* Effect.flip(skills.removeAllTargets(["alpha"]));
             expect(failure._tag).toBe("RegistryError");
             expect(failure.message).not.toMatch(
               /TargetOwnershipError|PlatformError|FileSystem\.|dotai-lock\.json|skills-state\.json/,
             );
             expect(failure.message).toContain("No skills were removed");
-            if (conflict === "edited copy") expect(failure.message).toContain("local edits");
-            if (conflict === "replaced link") expect(failure.message).toContain("replaced");
+            if (conflict === "edited copy") {
+              expect(failure.message).toContain("local edits");
+            }
+            if (conflict === "replaced link") {
+              expect(failure.message).toContain("replaced");
+            }
             expect((yield* skills.list({})).entries.map((entry) => entry.name)).toEqual(["alpha"]);
             expect((yield* Effect.flip(registry.unregister(["alpha"])))._tag).toBe("RegistryError");
-            if (conflict === "edited copy")
+            if (conflict === "edited copy") {
               expect(yield* fs.readFileString(path.join(destination, "resource.txt"))).toBe(
                 "keep my edit",
               );
-            if (conflict === "replaced link")
+            }
+            if (conflict === "replaced link") {
               expect(yield* fs.readFileString(path.join(destination, "personal.txt"))).toBe(
                 "keep my file",
               );
+            }
           }),
         ),
     );
@@ -297,8 +309,9 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
           readDirectory: (directory) =>
             fs.readDirectory(directory).pipe(
               Effect.tap((entries) => {
-                if (!armed || appeared || directory !== watchedPath || entries.includes("alpha"))
+                if (!armed || appeared || directory !== watchedPath || entries.includes("alpha")) {
                   return Effect.void;
+                }
                 appeared = true;
                 return fs
                   .makeDirectory(`${directory}/alpha`)
@@ -324,8 +337,9 @@ layer(bunCoreLayer)("removal across known targets", (it) => {
           const skills = yield* Skills;
           const other = path.join(fixture.fixtureRoot, "z-project");
           yield* fs.makeDirectory(other);
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(fixture.sourceRoot, name, { name, description: name });
+          }
           yield* registry.register({ source: fixture.sourceRoot, names: ["alpha", "beta"] });
           yield* skills.add({ names: ["alpha"], mode: "copy" });
           yield* skills.add({ names: ["beta"], mode: "link", target: other });

@@ -1,21 +1,19 @@
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import { Context, Effect, Layer, Schema } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { FileSystem, Path, Context, Effect, Layer, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   DiscoveryRootNotFoundError,
   InvalidSourceLocatorError,
   SourceMaterializationFailedError,
-} from "./SourceErrors";
-type GitSource = import("./Source").GitSource;
-type NormalizedSource = import("./Source").NormalizedSource;
-type StagedSource = import("./Source").StagedSource;
-import { CoreConfig } from "../../CoreConfig";
-import { GitSourceSchema, LocalSourceSchema, VerifiedCommitSchema } from "./Source";
-type MissingHomeDirectoryError = import("../../CoreConfig").MissingHomeDirectoryError;
+} from "./SourceErrors.js";
+type GitSource = import("./Source.js").GitSource;
+type NormalizedSource = import("./Source.js").NormalizedSource;
+type StagedSource = import("./Source.js").StagedSource;
+import { CoreConfig } from "../../CoreConfig.js";
+import { GitSourceSchema, LocalSourceSchema, VerifiedCommitSchema } from "./Source.js";
+
+type PlatformError = import("effect/PlatformError").PlatformError;
+type MissingHomeDirectoryError = import("../../CoreConfig.js").MissingHomeDirectoryError;
 
 const normalizeRef = (value: string): string | undefined => {
   const trimmed = value.trim();
@@ -28,23 +26,25 @@ const trimTrailingSlash = (value: string): string => value.replace(/\/+$/u, "");
 const makeGitSource = (URL: string, ref?: string, subpath?: string): GitSource =>
   GitSourceSchema.make({
     URL,
-    ...(ref === undefined ? {} : { ref }),
-    ...(subpath === undefined ? {} : { subpath }),
+    ...(ref === undefined ? undefined : { ref }),
+    ...(subpath === undefined ? undefined : { subpath }),
   });
 
-const normalizeHostedShortcut = (
-  source: string,
-  options: {
-    readonly host: string;
-    readonly prefix: string;
-  },
-): GitSource => {
-  const withoutPrefix = source.slice(options.prefix.length);
-  const hashIndex = withoutPrefix.indexOf("#");
-  const repository = hashIndex === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIndex);
-  const ref = hashIndex === -1 ? undefined : normalizeRef(withoutPrefix.slice(hashIndex + 1));
-
-  return makeGitSource(`https://${options.host}/${repository}.git`, ref);
+const normalizeHostedShortcut = (source: string): GitSource | undefined => {
+  const match = /^(github|gitlab):([^#]+)(?:#(.+))?$/u.exec(source);
+  if (match === null || match[2] === undefined) {
+    return undefined;
+  }
+  const repository = trimTrailingSlash(match[2]).replace(/\.git$/u, "");
+  const parts = repository.split("/");
+  if (
+    parts.length < 2 ||
+    (match[1] === "github" && parts.length !== 2) ||
+    parts.some((part) => !/^[\w.-]+$/u.test(part) || part === "." || part === "..")
+  ) {
+    return undefined;
+  }
+  return makeGitSource(`https://${match[1]}.com/${repository}.git`, match[3]);
 };
 
 const isSupportedRemoteUrl = (source: string): boolean => {
@@ -74,20 +74,6 @@ const isSupportedRemoteUrl = (source: string): boolean => {
 };
 
 const normalizeGitUrl = (source: string): GitSource => {
-  if (source.startsWith("github:")) {
-    return normalizeHostedShortcut(source, {
-      host: "github.com",
-      prefix: "github:",
-    });
-  }
-
-  if (source.startsWith("gitlab:")) {
-    return normalizeHostedShortcut(source, {
-      host: "gitlab.com",
-      prefix: "gitlab:",
-    });
-  }
-
   if (source.startsWith("git@")) {
     return makeGitSource(source);
   }
@@ -137,8 +123,6 @@ const normalizeGitUrl = (source: string): GitSource => {
 
 const isGitSourceLocator = (source: string): boolean =>
   source.startsWith("file:") ||
-  source.startsWith("github:") ||
-  source.startsWith("gitlab:") ||
   source.startsWith("git@") ||
   source.startsWith("ssh://") ||
   (source.endsWith(".git") && !source.startsWith("git://")) ||
@@ -154,7 +138,7 @@ export class SourceWorkspace extends Context.Service<
       source: string,
     ) => Effect.Effect<
       StagedSource,
-      | PlatformError.PlatformError
+      | PlatformError
       | MissingHomeDirectoryError
       | DiscoveryRootNotFoundError
       | InvalidSourceLocatorError
@@ -165,7 +149,7 @@ export class SourceWorkspace extends Context.Service<
       source: NormalizedSource,
     ) => Effect.Effect<
       StagedSource,
-      | PlatformError.PlatformError
+      | PlatformError
       | MissingHomeDirectoryError
       | DiscoveryRootNotFoundError
       | SourceMaterializationFailedError,
@@ -186,7 +170,7 @@ export class SourceWorkspace extends Context.Service<
         sourceLocator: string,
       ): Effect.fn.Return<
         StagedSource,
-        | PlatformError.PlatformError
+        | PlatformError
         | MissingHomeDirectoryError
         | DiscoveryRootNotFoundError
         | SourceMaterializationFailedError,
@@ -238,21 +222,23 @@ export class SourceWorkspace extends Context.Service<
                 { cwd: repositoryPath },
               ),
             );
-            if (fetchCode !== 0)
+            if (fetchCode !== 0) {
               return yield* SourceMaterializationFailedError.make({
                 reason: "Cannot resolve the requested Git ref or commit.",
                 source: sourceLocator,
               });
+            }
             const checkoutCode = yield* childProcessSpawner.exitCode(
               ChildProcess.make("git", ["checkout", "--quiet", "--detach", "FETCH_HEAD"], {
                 cwd: repositoryPath,
               }),
             );
-            if (checkoutCode !== 0)
+            if (checkoutCode !== 0) {
               return yield* SourceMaterializationFailedError.make({
                 reason: "Cannot check out the resolved Git commit.",
                 source: sourceLocator,
               });
+            }
           }
 
           if (
@@ -263,11 +249,12 @@ export class SourceWorkspace extends Context.Service<
               normalizedSource.subpath
                 .split("/")
                 .some((part) => part.length === 0 || part === "." || part === ".."))
-          )
+          ) {
             return yield* SourceMaterializationFailedError.make({
               reason: "Expected a contained repository-relative source namespace.",
               source: sourceLocator,
             });
+          }
 
           const canonicalRepository = yield* fileSystem.realPath(repositoryPath);
           const commit = yield* childProcessSpawner
@@ -298,11 +285,12 @@ export class SourceWorkspace extends Context.Service<
               source: sourceLocator,
             });
           }
-          if ((yield* fileSystem.realPath(selectionPath)) !== selectionPath)
+          if ((yield* fileSystem.realPath(selectionPath)) !== selectionPath) {
             return yield* SourceMaterializationFailedError.make({
               reason: "Selected Git namespace must not traverse symbolic links.",
               source: sourceLocator,
             });
+          }
 
           // The clone's administrative directory is acquisition machinery, not
           // an upstream toolbox resource (including when SKILL.md is at root).
@@ -344,7 +332,7 @@ export class SourceWorkspace extends Context.Service<
         source: string,
       ): Effect.fn.Return<
         StagedSource,
-        | PlatformError.PlatformError
+        | PlatformError
         | MissingHomeDirectoryError
         | DiscoveryRootNotFoundError
         | InvalidSourceLocatorError
@@ -361,6 +349,11 @@ export class SourceWorkspace extends Context.Service<
           });
         }
 
+        // URL.canParse also accepts hosted shortcuts as custom URL schemes.
+        const hosted = normalizeHostedShortcut(trimmedSource);
+        if (hosted !== undefined) {
+          return yield* materialize(hosted, source);
+        }
         if (isUnsupportedUrlLocator(trimmedSource)) {
           return yield* InvalidSourceLocatorError.make({
             reason:

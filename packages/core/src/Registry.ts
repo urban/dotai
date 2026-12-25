@@ -1,4 +1,6 @@
-import { Context, Effect, Schema } from "effect";
+import { Context, Schema } from "effect";
+
+type Effect<A, E = never, R = never> = import("effect/Effect").Effect<A, E, R>;
 
 export class RegistryError extends Schema.TaggedError<
   RegistryError,
@@ -16,7 +18,15 @@ export class RegistryInputError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("RegistryInputError", {
   reason: Schema.String,
+  missingFrom: Schema.optionalKey(Schema.Literals(["source", "registry"])),
 }) {
+  static unknownRegistration(name: string): RegistryInputError {
+    return RegistryInputError.make({
+      reason: `Unknown registered skill ${name}.`,
+      missingFrom: "registry",
+    });
+  }
+
   override get message(): string {
     return this.reason;
   }
@@ -107,23 +117,21 @@ export type RegistryEntry =
 export class Registry extends Context.Service<
   Registry,
   {
-    readonly discover: (
-      source: string,
-    ) => Effect.Effect<ReadonlyArray<SourceSkillChoice>, RegistryError>;
+    readonly discover: (source: string) => Effect<ReadonlyArray<SourceSkillChoice>, RegistryError>;
     /** Read-only eligibility preview; register revalidates the selected skills. */
     readonly registrationChoices: (
       input: RegistrationChoicesInput,
-    ) => Effect.Effect<ReadonlyArray<RegistrationChoice>, RegistryError>;
-    readonly catalog: Effect.Effect<ReadonlyArray<CatalogSkill>, RegistryError>;
+    ) => Effect<ReadonlyArray<RegistrationChoice>, RegistryError>;
+    readonly catalog: Effect<ReadonlyArray<CatalogSkill>, RegistryError>;
     readonly register: (
       input: RegistrationInput,
-    ) => Effect.Effect<ReadonlyArray<RegistrationOutcome>, RegistryError | RegistryInputError>;
-    readonly list: Effect.Effect<ReadonlyArray<RegistryEntry>, RegistryError>;
+    ) => Effect<ReadonlyArray<RegistrationOutcome>, RegistryError | RegistryInputError>;
+    readonly list: Effect<ReadonlyArray<RegistryEntry>, RegistryError>;
     readonly update: (
       input: RegistryUpdateInput,
-    ) => Effect.Effect<ReadonlyArray<RegistryOutcome>, RegistryError | RegistryInputError>;
+    ) => Effect<ReadonlyArray<RegistryOutcome>, RegistryError | RegistryInputError>;
     readonly unregister: (
       names: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<RegistryOutcome>, RegistryError | RegistryInputError>;
+    ) => Effect<ReadonlyArray<RegistryOutcome>, RegistryError | RegistryInputError>;
   }
 >()("@urban/dotai-core/Registry") {}

@@ -1,8 +1,8 @@
-type SkillSnapshot = import("./SkillSnapshot").SkillSnapshot;
-type SkillOrigin = import("./SkillSnapshot").SkillOrigin;
+type SkillSnapshot = import("./SkillSnapshot.js").SkillSnapshot;
+type SkillOrigin = import("./SkillSnapshot.js").SkillOrigin;
 
-type SkillSource = import("../../Registry").SkillSource;
-type SkillVersion = import("../../Registry").SkillVersion;
+type SkillSource = import("../../Registry.js").SkillSource;
+type SkillVersion = import("../../Registry.js").SkillVersion;
 
 export const describeSource = (origin: SkillOrigin): SkillSource =>
   origin.kind === "local"

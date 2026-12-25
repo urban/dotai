@@ -1,20 +1,20 @@
 import { Effect, Layer } from "effect";
-import { ProjectContextSync } from "./ProjectContextSync";
-import { ProjectContextStatus } from "./ProjectContextStatus";
-import { describeVersion } from "../source/SkillVersion";
-import { CoreConfig } from "../../CoreConfig";
-import { ProjectContext } from "../../ProjectContext";
-type ProjectContextPreflightError = import("../../ProjectContext").ProjectContextPreflightError;
+import { ProjectContextSync } from "./ProjectContextSync.js";
+import { ProjectContextStatus } from "./ProjectContextStatus.js";
+import { describeVersion } from "../source/SkillVersion.js";
+import { CoreConfig } from "../../CoreConfig.js";
+import { ProjectContext } from "../../ProjectContext.js";
+type ProjectContextPreflightError = import("../../ProjectContext.js").ProjectContextPreflightError;
 type ProjectContextStatusInspectionError =
-  import("../../ProjectContext").ProjectContextStatusInspectionError;
-type ContextInput = import("../../ProjectContext").ContextInput;
-type ContextChanges = import("../../ProjectContext").ContextChanges;
-type PreparedContext = import("../../ProjectContext").PreparedContext;
-type ContextSourceStatus = import("../../ProjectContext").ContextSourceStatus;
-type ContextStatus = import("../../ProjectContext").ContextStatus;
+  import("../../ProjectContext.js").ProjectContextStatusInspectionError;
+type ContextInput = import("../../ProjectContext.js").ContextInput;
+type ContextChanges = import("../../ProjectContext.js").ContextChanges;
+type PreparedContext = import("../../ProjectContext.js").PreparedContext;
+type ContextSourceStatus = import("../../ProjectContext.js").ContextSourceStatus;
+type ContextStatus = import("../../ProjectContext.js").ContextStatus;
 type Scope = import("effect/Scope").Scope;
-type InternalPlan = import("./ProjectContextPlan").ProjectContextPlan;
-type MissingHomeDirectoryError = import("../../CoreConfig").MissingHomeDirectoryError;
+type InternalPlan = import("./ProjectContextPlan.js").ProjectContextPlan;
+type MissingHomeDirectoryError = import("../../CoreConfig.js").MissingHomeDirectoryError;
 const describeChanges = (plan: InternalPlan): ContextChanges => ({
   added: plan.steps.flatMap((step) => (step._tag === "Add" ? [step.skill.name] : [])),
   updated: plan.steps.flatMap((step) => (step._tag === "Replace" ? [step.skill.name] : [])),
@@ -37,7 +37,7 @@ export const projectContextLayer = Layer.effect(
       const directories = yield* config.getDirectories;
       const prepared = yield* sync.preflight({
         invocationWorkingDirectory: directories.currentWorkingDirectory,
-        ...(input.target === undefined ? {} : { requestedTarget: input.target }),
+        ...(input.target === undefined ? undefined : { requestedTarget: input.target }),
         ...(input.mode === "remove"
           ? { mode: input.mode }
           : { mode: input.mode, catalog: input.catalog }),
@@ -73,6 +73,7 @@ export const projectContextLayer = Layer.effect(
               changes: describeChanges(receipt.plan),
               target: { rootPath: receipt.target.rootPath },
             })),
+            Effect.withSpan(`ProjectContext.${prepared.mode}`),
           ),
       };
     });
@@ -86,7 +87,7 @@ export const projectContextLayer = Layer.effect(
       const directories = yield* config.getDirectories;
       const report = yield* status.inspect({
         invocationWorkingDirectory: directories.currentWorkingDirectory,
-        ...(input.target === undefined ? {} : { requestedTarget: input.target }),
+        ...(input.target === undefined ? undefined : { requestedTarget: input.target }),
       });
       return {
         hasContext: report.registry._tag === "Valid",

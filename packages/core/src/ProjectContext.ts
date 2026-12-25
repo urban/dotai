@@ -1,4 +1,6 @@
-import { Context, Effect, Schema } from "effect";
+import { Context, Schema } from "effect";
+
+type Effect<A, E = never, R = never> = import("effect/Effect").Effect<A, E, R>;
 
 export class ProjectContextPreflightError extends Schema.TaggedError<
   ProjectContextPreflightError,
@@ -35,7 +37,7 @@ export class ProjectContextStatusInspectionError extends Schema.TaggedError<
 }) {}
 
 type Scope = import("effect/Scope").Scope;
-type SkillVersion = import("./Registry").SkillVersion;
+type SkillVersion = import("./Registry.js").SkillVersion;
 export type ContextCatalog =
   | { readonly kind: "source"; readonly source: string }
   | { readonly kind: "registry" };
@@ -78,10 +80,10 @@ interface PreparedContextOperation {
   readonly diagnostics: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
   readonly preview: (
     names: ReadonlyArray<string>,
-  ) => Effect.Effect<ContextPreview, ProjectContextDesiredSetInvalidError>;
+  ) => Effect<ContextPreview, ProjectContextDesiredSetInvalidError>;
   readonly apply: (
     names: ReadonlyArray<string>,
-  ) => Effect.Effect<
+  ) => Effect<
     ContextReceipt,
     ProjectContextApplicationError | ProjectContextDesiredSetInvalidError
   >;
@@ -128,20 +130,16 @@ export interface ContextStatus {
     | { readonly state: "unknown"; readonly reason: string };
 }
 
-type MissingHomeDirectoryError = import("./CoreConfig").MissingHomeDirectoryError;
+type MissingHomeDirectoryError = import("./CoreConfig.js").MissingHomeDirectoryError;
 export class ProjectContext extends Context.Service<
   ProjectContext,
   {
     readonly prepare: (
       input: ContextInput,
-    ) => Effect.Effect<
-      PreparedContext,
-      ProjectContextPreflightError | MissingHomeDirectoryError,
-      Scope
-    >;
+    ) => Effect<PreparedContext, ProjectContextPreflightError | MissingHomeDirectoryError, Scope>;
     readonly status: (input: {
       readonly target?: string;
-    }) => Effect.Effect<
+    }) => Effect<
       ContextStatus,
       ProjectContextStatusInspectionError | MissingHomeDirectoryError,
       Scope

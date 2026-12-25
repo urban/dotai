@@ -1,18 +1,18 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, PlatformError } from "effect";
-import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
-import { decodeProjectContextRegistry } from "../src/internal/project-context/ProjectContextRegistry";
-import { makeMainLayer } from "./internal-layer";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
+import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync.js";
+import { decodeProjectContextRegistry } from "../src/internal/project-context/ProjectContextRegistry.js";
+import { makeMainLayer } from "./internal-layer.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
-type DotaiFixturePaths = import("./dotai-test-kit").DotaiFixturePaths;
+} from "./dotai-test-kit.js";
+type DotaiFixturePaths = import("./dotai-test-kit.js").DotaiFixturePaths;
 const withContext = <A, E, R>(fixture: DotaiFixturePaths, effect: Effect.Effect<A, E, R>) =>
   Effect.scoped(
     makeDotaiTestLayer(fixture).pipe(
@@ -21,7 +21,7 @@ const withContext = <A, E, R>(fixture: DotaiFixturePaths, effect: Effect.Effect<
     ),
   );
 const manifest = (name: string) => ({ name, description: `${name} complete description` });
-layer(bunCoreLayer)("project context add", (platformIt) => {
+layer(nodeCoreLayer)("project context add", (platformIt) => {
   platformIt.effect(
     "captures full registry toolboxes incrementally and keeps all ownership independent",
     () =>
@@ -204,8 +204,9 @@ layer(bunCoreLayer)("project context add", (platformIt) => {
             );
             const changed = yield* prepared.apply(["alpha"]).pipe(Effect.flip);
             expect(changed._tag).toBe("ProjectContextApplicationError");
-            if (changed._tag === "ProjectContextApplicationError")
+            if (changed._tag === "ProjectContextApplicationError") {
               expect(changed.partialState).toBe(false);
+            }
             expect(yield* fs.exists(path.join(contextRoot, "project-skills", "alpha"))).toBe(false);
             expect(yield* fs.readFileString(path.join(fixture.projectRoot, "AGENTS.md"))).toBe(
               "Concurrent user edit\n",
@@ -282,7 +283,7 @@ layer(bunCoreLayer)("project context add", (platformIt) => {
           }),
         ).pipe(
           Layer.provide(
-            Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
+            Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
           ),
         );
         const failure = yield* Effect.scoped(
@@ -388,8 +389,9 @@ layer(bunCoreLayer)("project context add", (platformIt) => {
             yield* fs.makeDirectory(fixture.projectRoot);
             const failure = yield* prepared.apply(["alpha"]).pipe(Effect.flip);
             expect(failure._tag).toBe("ProjectContextApplicationError");
-            if (failure._tag === "ProjectContextApplicationError")
+            if (failure._tag === "ProjectContextApplicationError") {
               expect(failure.partialState).toBe(false);
+            }
             expect(
               yield* fs.exists(
                 path.join(fixture.projectRoot, ".agents", "context", "project-skills", "alpha"),

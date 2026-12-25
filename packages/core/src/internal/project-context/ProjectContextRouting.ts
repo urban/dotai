@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
+type ProjectSkillRegistryEntry = import("./ProjectContextRegistry.js").ProjectSkillRegistryEntry;
 
 export const PROJECT_CONTEXT_START_MARKER = "<!-- dotai context start -->";
 export const PROJECT_CONTEXT_END_MARKER = "<!-- dotai context end -->";
@@ -96,10 +96,12 @@ const findMarkerBounds = (
     );
   }
 
-  const offsets = lines.reduce<ReadonlyArray<number>>(
-    (positions, line) => [...positions, (positions.at(-1) ?? 0) + line.length + lineEnding.length],
-    [0],
-  );
+  const offsets = [0];
+  let offset = 0;
+  for (const line of lines) {
+    offset += line.length + lineEnding.length;
+    offsets.push(offset);
+  }
   const start = offsets[starts[0]];
   const endLineStart = offsets[ends[0]];
   if (start === undefined || endLineStart === undefined) {

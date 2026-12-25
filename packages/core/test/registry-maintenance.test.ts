@@ -10,26 +10,30 @@ import {
   PlatformError,
   Schema,
 } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
-import { RegistryStore } from "../src/internal/registry/RegistryStore";
-import { TargetManifestSchema } from "../src/internal/activation-ownership/TargetOwnership";
-import { makeMainLayer } from "./internal-layer";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
+import { RegistryStore } from "../src/internal/registry/RegistryStore.js";
 import {
-  bunCoreLayer,
+  CanonicalPathSchema,
+  SkillNameSchema,
+  TargetIdSchema,
+} from "../src/internal/registry/RegistryState.js";
+import { TargetManifestSchema } from "../src/internal/activation-ownership/TargetOwnership.js";
+import { makeMainLayer } from "./internal-layer.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import {
+  nodeCoreLayer,
   createBareGitSkillSource,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 type PlatformFailure = import("effect/PlatformError").PlatformError;
 type RegistryTestServices =
   | Layer.Success<ReturnType<typeof makeDotaiTestLayer>>
-  | Layer.Success<typeof bunCoreLayer>;
+  | Layer.Success<typeof nodeCoreLayer>;
 
 interface GitRegistryFixture {
   readonly locator: string;
@@ -56,12 +60,13 @@ const withGitRegistry = <A, E>(
         repositoryName: "source",
         writeSkills: (root) =>
           Effect.gen(function* () {
-            for (const name of ["alpha", "beta"])
+            for (const name of ["alpha", "beta"]) {
               yield* writeSkillFixture(root, name, {
                 name,
                 description: name,
                 extraFiles: { resource: "one" },
               });
+            }
           }),
       });
       const workingTree = path.join(paths.fixtureRoot, "source-worktree");
@@ -70,12 +75,13 @@ const withGitRegistry = <A, E>(
           ["add", "."],
           ["commit", "-m", message],
           ["push", "origin", "HEAD"],
-        ])
+        ]) {
           yield* processes.string(ChildProcess.make("git", args, { cwd: workingTree }));
+        }
       });
       const runtime = yield* Effect.acquireRelease(
         Effect.sync(() =>
-          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer))),
+          ManagedRuntime.make(makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer))),
         ),
         (runtime) => runtime.disposeEffect,
       );
@@ -85,8 +91,14 @@ const withGitRegistry = <A, E>(
     }),
   );
 
+const alphaName = SkillNameSchema.make("alpha");
+const betaName = SkillNameSchema.make("beta");
+const gammaName = SkillNameSchema.make("gamma");
+const otherAlphaName = SkillNameSchema.make("other-alpha");
+const pinnedAlphaName = SkillNameSchema.make("pinned-alpha");
+
 describe("registry maintenance", () => {
-  layer(bunCoreLayer)("Bun platform", (platformIt) => {
+  layer(nodeCoreLayer)("Node platform", (platformIt) => {
     platformIt.effect(
       "retains the failed Git publication's prior bytes and stops later skills after a central-save failure",
       () =>
@@ -100,11 +112,12 @@ describe("registry maintenance", () => {
             repositoryName: "source",
             writeSkills: (root) =>
               Effect.gen(function* () {
-                for (const name of ["alpha", "beta", "gamma"])
+                for (const name of ["alpha", "beta", "gamma"]) {
                   yield* writeSkillFixture(root, name, {
                     name,
                     description: "one",
                   });
+                }
               }),
           });
           let injectFailure = false;
@@ -131,7 +144,7 @@ describe("registry maintenance", () => {
             }),
           ).pipe(
             Layer.provideMerge(
-              Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
+              Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
             ),
             ManagedRuntime.make,
           );
@@ -145,18 +158,20 @@ describe("registry maintenance", () => {
                 const locations = yield* store.locations;
                 const stagingRoot = path.join(locations.root, ".skills-staging");
                 const priorStaging = (yield* fs.readDirectory(stagingRoot)).sort();
-                const betaReference = yield* registry.reference("beta");
+                const betaReference = yield* registry.reference(betaName);
                 const priorBeta = yield* fs.readLink(betaReference);
                 const priorBetaBytes = yield* fs.readFileString(path.join(priorBeta, "SKILL.md"));
                 const workingTree = path.join(paths.fixtureRoot, "source-worktree");
-                for (const name of ["alpha", "beta", "gamma"])
+                for (const name of ["alpha", "beta", "gamma"]) {
                   yield* writeSkillFixture(workingTree, name, { name, description: "two" });
+                }
                 for (const args of [
                   ["add", "."],
                   ["commit", "-m", "advance"],
                   ["push", "origin", "HEAD"],
-                ])
+                ]) {
                   yield* processes.string(ChildProcess.make("git", args, { cwd: workingTree }));
+                }
                 injectFailure = true;
                 const failure = yield* Effect.flip(
                   maintenance.update({ names: ["alpha", "beta", "gamma"] }),
@@ -169,7 +184,7 @@ describe("registry maintenance", () => {
                 expect(String(failure)).toContain(priorBeta);
                 expect(
                   yield* fs.readFileString(
-                    path.join(yield* registry.reference("alpha"), "SKILL.md"),
+                    path.join(yield* registry.reference(alphaName), "SKILL.md"),
                   ),
                 ).toContain("description: two");
                 expect(yield* fs.readFileString(path.join(priorBeta, "SKILL.md"))).toBe(
@@ -180,7 +195,7 @@ describe("registry maintenance", () => {
                 );
                 expect(
                   yield* fs.readFileString(
-                    path.join(yield* registry.reference("gamma"), "SKILL.md"),
+                    path.join(yield* registry.reference(gammaName), "SKILL.md"),
                   ),
                 ).toContain("description: one");
                 expect((yield* fs.readDirectory(stagingRoot)).sort()).toEqual(priorStaging);
@@ -198,14 +213,15 @@ describe("registry maintenance", () => {
           const paths = yield* makeDotaiFixturePaths("registry-observe-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: name,
               extraFiles: { resource: "one" },
             });
+          }
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -276,19 +292,20 @@ describe("registry maintenance", () => {
             (yield* Effect.flip(maintenance.update({ names: ["other-alpha"], path: workingTree })))
               ._tag,
           ).toBe("RegistryInputError");
-          const beta = yield* registry.inspect("beta");
-          for (const name of ["alpha", "beta"])
+          const beta = yield* registry.inspect(betaName);
+          for (const name of ["alpha", "beta"]) {
             yield* fs.writeFileString(path.join(workingTree, name, "resource"), "two");
+          }
           yield* commitAndPush("changed resources");
           expect((yield* maintenance.update({ names: ["other-alpha"] }))[0]?.status).toBe(
             "updated",
           );
-          const reference = yield* registry.reference("other-alpha");
+          const reference = yield* registry.reference(otherAlphaName);
           expect(yield* fs.readFileString(path.join(reference, "resource"))).toBe("two");
           expect(yield* fs.readFileString(path.join(reference, "SKILL.md"))).toContain(
             "name: other-alpha",
           );
-          expect(yield* registry.inspect("beta")).toEqual(beta);
+          expect(yield* registry.inspect(betaName)).toEqual(beta);
           expect(yield* fs.readFileString(path.join(workingTree, "alpha", "resource"))).toBe("two");
         }),
       ),
@@ -302,8 +319,10 @@ describe("registry maintenance", () => {
           const registry = yield* Registry;
           const maintenance = yield* RegistryMaintenance;
           yield* registry.register({ source: locator, names: ["alpha"] });
-          const alpha = yield* registry.inspect("alpha");
-          if (alpha.snapshot.kind !== "git") return expect.fail("Expected Git snapshot");
+          const alpha = yield* registry.inspect(alphaName);
+          if (alpha.snapshot.kind !== "git") {
+            return expect.fail("Expected Git snapshot");
+          }
           yield* registry.register({
             source: `${locator}#${alpha.snapshot.commit}`,
             names: ["alpha"],
@@ -314,7 +333,7 @@ describe("registry maintenance", () => {
           expect((yield* maintenance.update({ names: ["pinned-alpha"] }))[0]?.status).toBe(
             "unchanged",
           );
-          const pinned = yield* registry.reference("pinned-alpha");
+          const pinned = yield* registry.reference(pinnedAlphaName);
           expect(yield* fs.readFileString(path.join(pinned, "resource"))).toBe("one");
         }),
       ),
@@ -334,18 +353,18 @@ describe("registry maintenance", () => {
               names: ["alpha", "beta"],
               renames: { alpha: "other-alpha" },
             });
-            const beta = yield* registry.inspect("beta");
-            const deliveredBefore = (yield* registry.inspect("other-alpha")).snapshot.digest;
+            const beta = yield* registry.inspect(betaName);
+            const deliveredBefore = (yield* registry.inspect(otherAlphaName)).snapshot.digest;
             yield* fs.writeFileString(
               path.join(workingTree, "beta", "SKILL.md"),
               "invalid unselected sibling",
             );
             yield* commitAndPush("change unselected sibling only");
             yield* maintenance.update({ names: ["other-alpha"] });
-            expect((yield* registry.inspect("other-alpha")).snapshot.digest).toEqual(
+            expect((yield* registry.inspect(otherAlphaName)).snapshot.digest).toEqual(
               deliveredBefore,
             );
-            expect(yield* registry.inspect("beta")).toEqual(beta);
+            expect(yield* registry.inspect(betaName)).toEqual(beta);
           }),
         ),
     );
@@ -365,7 +384,7 @@ describe("registry maintenance", () => {
               names: ["alpha"],
               renames: { alpha: "other-alpha" },
             });
-            const reference = yield* registry.reference("other-alpha");
+            const reference = yield* registry.reference(otherAlphaName);
             yield* fs.writeFileString(path.join(workingTree, "alpha", "resource"), "two");
             yield* commitAndPush("advance original source");
             yield* fs.writeFileString(path.join(reference, "resource"), "managed edit");
@@ -400,8 +419,8 @@ describe("registry maintenance", () => {
           const registry = yield* Registry;
           const maintenance = yield* RegistryMaintenance;
           yield* registry.register({ source: locator, names: ["alpha", "beta"] });
-          const beta = yield* registry.inspect("beta");
-          const reference = yield* registry.reference("alpha");
+          const beta = yield* registry.inspect(betaName);
+          const reference = yield* registry.reference(alphaName);
           const privateContent = yield* fs.readLink(reference);
           yield* fs.remove(reference);
           const removedMissing = yield* maintenance.unregister(["alpha"]);
@@ -411,7 +430,7 @@ describe("registry maintenance", () => {
             ),
           ).toBe(true);
           expect(yield* fs.exists(privateContent)).toBe(true);
-          expect((yield* registry.inspect("beta")).snapshot).toEqual(beta.snapshot);
+          expect((yield* registry.inspect(betaName)).snapshot).toEqual(beta.snapshot);
         }),
       ),
     );
@@ -421,10 +440,11 @@ describe("registry maintenance", () => {
         const paths = yield* makeDotaiFixturePaths("registry-preflight-");
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        for (const name of ["alpha", "beta"])
+        for (const name of ["alpha", "beta"]) {
           yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+        }
         const runtime = ManagedRuntime.make(
-          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
         );
         yield* Effect.promise(() =>
           runtime.runPromise(
@@ -465,7 +485,7 @@ describe("registry maintenance", () => {
             extraFiles: { resource: "original" },
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -475,17 +495,23 @@ describe("registry maintenance", () => {
                 const store = yield* RegistryStore;
                 yield* registry.register({ source: paths.sourceRoot, names: ["alpha"] });
                 const initial = yield* store.read;
-                if (Option.isNone(initial)) return expect.fail("Missing state");
-                const registration = initial.value.entries["alpha"];
-                if (registration === undefined) return expect.fail("Missing registration");
-                const targetId = yield* secureRandom.uuidV4();
-                const canonicalTarget = yield* fs.realPath(paths.projectRoot);
-                const reference = yield* registry.reference("alpha");
+                if (Option.isNone(initial)) {
+                  return expect.fail("Missing state");
+                }
+                const registration = initial.value.entries[alphaName];
+                if (registration === undefined) {
+                  return expect.fail("Missing registration");
+                }
+                const targetId = TargetIdSchema.make(yield* secureRandom.uuidV4());
+                const canonicalTarget = CanonicalPathSchema.make(
+                  yield* fs.realPath(paths.projectRoot),
+                );
+                const reference = yield* registry.reference(alphaName);
                 const manifest = TargetManifestSchema.make({
                   version: 2,
                   targetId,
                   skills: {
-                    alpha: {
+                    [alphaName]: {
                       kind: "link",
                       registryId: initial.value.registryId,
                       registrationId: registration.registrationId,
@@ -506,7 +532,10 @@ describe("registry maintenance", () => {
                       [targetId]: {
                         path: canonicalTarget,
                         skills: {
-                          alpha: { mode: "link", registrationId: registration.registrationId },
+                          [alphaName]: {
+                            mode: "link",
+                            registrationId: registration.registrationId,
+                          },
                         },
                       },
                     },
@@ -536,17 +565,23 @@ describe("registry maintenance", () => {
                 ).toBe("original");
                 yield* registry.register({ source: paths.sourceRoot, names: ["alpha"] });
                 const state = yield* store.read;
-                const view = yield* registry.inspect("alpha");
-                if (Option.isNone(state)) return expect.fail("Missing state");
-                const copyTargetId = yield* secureRandom.uuidV4();
+                const view = yield* registry.inspect(alphaName);
+                if (Option.isNone(state)) {
+                  return expect.fail("Missing state");
+                }
+                const copyTargetId = TargetIdSchema.make(yield* secureRandom.uuidV4());
                 yield* store.withWriter(Option.some(state.value.generation), (current) =>
                   store.save({
                     ...current,
                     targets: {
                       ...current.targets,
                       [copyTargetId]: {
-                        path: path.join(paths.fixtureRoot, "offline-copy"),
-                        skills: { alpha: { mode: "copy", registrationId: view.registrationId } },
+                        path: CanonicalPathSchema.make(
+                          path.join(paths.fixtureRoot, "offline-copy"),
+                        ),
+                        skills: {
+                          [alphaName]: { mode: "copy", registrationId: view.registrationId },
+                        },
                       },
                     },
                   }),
@@ -555,7 +590,7 @@ describe("registry maintenance", () => {
                 const copiesRetained = yield* store.read;
                 expect(
                   Option.isSome(copiesRetained)
-                    ? copiesRetained.value.targets[copyTargetId]?.skills["alpha"]?.mode
+                    ? copiesRetained.value.targets[copyTargetId]?.skills[alphaName]?.mode
                     : undefined,
                 ).toBe("copy");
               }),

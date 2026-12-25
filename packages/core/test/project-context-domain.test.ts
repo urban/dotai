@@ -1,34 +1,38 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+import { CanonicalPathSchema, SkillNameSchema } from "../src/internal/source/SkillSnapshot.js";
 import {
   decodeProjectContextRegistry,
   encodeProjectContextRegistry,
-} from "../src/internal/project-context/ProjectContextRegistry";
+} from "../src/internal/project-context/ProjectContextRegistry.js";
 import {
   renderProjectContextRouting,
   updateProjectContextRouting,
-} from "../src/internal/project-context/ProjectContextRouting";
+} from "../src/internal/project-context/ProjectContextRouting.js";
 type ProjectContextRegistry =
-  import("../src/internal/project-context/ProjectContextRegistry").ProjectContextRegistry;
+  import("../src/internal/project-context/ProjectContextRegistry.js").ProjectContextRegistry;
 type ProjectSkillRegistryEntry =
-  import("../src/internal/project-context/ProjectContextRegistry").ProjectSkillRegistryEntry;
+  import("../src/internal/project-context/ProjectContextRegistry.js").ProjectSkillRegistryEntry;
 const skill = (
-  name: string,
+  rawName: string,
   digest = "1".repeat(64),
-  description = `${name} description`,
-): ProjectSkillRegistryEntry => ({
-  name,
-  description,
-  draft: false,
-  catalog: "source",
-  snapshot: {
-    kind: "local",
-    path: "/catalog",
-    skillPath: `skills/${name}`,
-    skillName: name,
-    digest: { format: "dotai-toolbox-v1", sha256: digest },
-  },
-});
+  description = `${rawName} description`,
+): ProjectSkillRegistryEntry => {
+  const name = SkillNameSchema.make(rawName);
+  return {
+    name,
+    description,
+    draft: false,
+    catalog: "source",
+    snapshot: {
+      kind: "local",
+      path: CanonicalPathSchema.make("/catalog"),
+      skillPath: `skills/${name}`,
+      skillName: name,
+      digest: { format: "dotai-toolbox-v1", sha256: digest },
+    },
+  };
+};
 const registry = (skills: ReadonlyArray<ProjectSkillRegistryEntry>): ProjectContextRegistry => ({
   version: 2,
   skills,
@@ -54,10 +58,11 @@ describe("project context domain", () => {
         ]),
         registry([skill("alpha", "bad-digest")]),
         registry([skill("alpha", undefined, "line\n<!-- dotai context start -->")]),
-      ])
+      ]) {
         expect(
           (yield* decodeProjectContextRegistry(encodeUnknownJson(invalid)).pipe(Effect.flip))._tag,
         ).toBe("ProjectContextRegistryInvalidError");
+      }
       expect(
         (yield* decodeProjectContextRegistry('{"version":1,"skills":[]}').pipe(Effect.flip)).reason,
       ).toContain("Preserve local edits");

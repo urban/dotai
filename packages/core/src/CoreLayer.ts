@@ -1,18 +1,20 @@
 import { Layer } from "effect";
-import { CoreConfig, OperationProgress } from "./CoreConfig";
-import { registryLayer } from "./internal/registry/RegistryService";
-import { skillsLayer } from "./internal/skills/SkillsService";
-import { projectContextLayer } from "./internal/project-context/ProjectContextService";
+import { OperationProgress } from "./CoreConfig.js";
+import { registryLayer } from "./internal/registry/RegistryService.js";
+import { skillsLayer } from "./internal/skills/SkillsService.js";
+import { projectContextLayer } from "./internal/project-context/ProjectContextService.js";
 import {
   registryImplementationLayer,
   skillsImplementationLayer,
   projectContextImplementationLayer,
   reposImplementationLayer,
-} from "./internal/FeatureLayers";
-type Registry = import("./Registry").Registry;
-type Skills = import("./Skills").Skills;
-type ProjectContext = import("./ProjectContext").ProjectContext;
-type Repos = import("./Repos").Repos;
+} from "./internal/FeatureLayers.js";
+
+type CoreConfig = import("./CoreConfig.js").CoreConfig;
+type Registry = import("./Registry.js").Registry;
+type Skills = import("./Skills.js").Skills;
+type ProjectContext = import("./ProjectContext.js").ProjectContext;
+type Repos = import("./Repos.js").Repos;
 type ChildProcessSpawner = import("effect/process/ChildProcessSpawner").ChildProcessSpawner;
 type Digest = import("effect/crypto/Digest").Digest;
 type SecureRandom = import("effect/crypto/SecureRandom").SecureRandom;

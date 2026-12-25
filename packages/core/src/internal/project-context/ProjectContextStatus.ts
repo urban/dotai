@@ -1,16 +1,16 @@
 import { Context, Effect, FileSystem, Layer, Path } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog";
-import { contextEntryNeedsUpdate } from "./ProjectContextPlan";
-import { ProjectContextState } from "./ProjectContextState";
-type ProjectContextRegistry = import("./ProjectContextRegistry").ProjectContextRegistry;
-type ProjectContextTarget = import("./ProjectContextTarget").ProjectContextTarget;
-type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog.js";
+import { contextEntryNeedsUpdate } from "./ProjectContextPlan.js";
+import { ProjectContextState } from "./ProjectContextState.js";
+type ProjectContextRegistry = import("./ProjectContextRegistry.js").ProjectContextRegistry;
+type ProjectContextTarget = import("./ProjectContextTarget.js").ProjectContextTarget;
+type SkillName = import("../source/SkillSnapshot.js").SkillName;
+type SkillSnapshot = import("../source/SkillSnapshot.js").SkillSnapshot;
 type Scope = import("effect/Scope").Scope;
-export type ProjectContextToolboxStatus = import("../../ProjectContext").ContextToolboxStatus;
+export type ProjectContextToolboxStatus = import("../../ProjectContext.js").ContextToolboxStatus;
 export type ProjectContextSourceStatus = {
-  readonly name: string;
+  readonly name: SkillName;
   readonly catalog: "source" | "registry";
   readonly snapshot: SkillSnapshot;
   readonly sourceLabel: string;
@@ -21,7 +21,7 @@ export type ProjectContextSourceStatus = {
       readonly reason: string;
     }
 );
-export type ProjectContextGitAdvisory = import("../../ProjectContext").ContextGitAdvisory;
+export type ProjectContextGitAdvisory = import("../../ProjectContext.js").ContextGitAdvisory;
 export interface ProjectContextStatusReport {
   readonly registry:
     | { readonly _tag: "Empty" }
@@ -36,7 +36,7 @@ export interface ProjectContextStatusReport {
     | { readonly state: "changes" }
     | { readonly state: "unknown"; readonly reason: string };
 }
-import { ProjectContextStatusInspectionError } from "../../ProjectContext";
+import { ProjectContextStatusInspectionError } from "../../ProjectContext.js";
 export class ProjectContextStatus extends Context.Service<
   ProjectContextStatus,
   {
@@ -66,7 +66,9 @@ export class ProjectContextStatus extends Context.Service<
             }),
           )
           .pipe(Effect.match({ onFailure: () => false, onSuccess: (code) => code === 0 }));
-        if (!repository) return { state: "unavailable" };
+        if (!repository) {
+          return { state: "unavailable" };
+        }
         const managed = [
           "AGENTS.md",
           ".agents/context/project-skills.json",
@@ -85,8 +87,9 @@ export class ProjectContextStatus extends Context.Service<
                 }),
               )
               .pipe(Effect.match({ onFailure: () => false, onSuccess: (code) => code === 0 }))
-          )
+          ) {
             ignoredPaths.push(location);
+          }
           if (
             (yield* fs
               .exists(path.join(target.rootPath, location))
@@ -100,8 +103,9 @@ export class ProjectContextStatus extends Context.Service<
                 }),
               )
               .pipe(Effect.match({ onFailure: () => true, onSuccess: (code) => code === 0 })))
-          )
+          ) {
             untrackedPaths.push(location);
+          }
         }
         return { state: "repository", ignoredPaths, untrackedPaths };
       });
@@ -110,6 +114,7 @@ export class ProjectContextStatus extends Context.Service<
         readonly requestedTarget?: string;
       }): Effect.fn.Return<ProjectContextStatusReport, ProjectContextStatusInspectionError, Scope> {
         const current = yield* state.read(options).pipe(
+          Effect.withSpan("ProjectContextState.read"),
           Effect.mapError((error) =>
             ProjectContextStatusInspectionError.make({
               operation: error.operation,

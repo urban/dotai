@@ -1,8 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Ref } from "effect";
-import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import * as BunPath from "@effect/platform-bun/BunPath";
+import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
 import { CoreConfig, OperationProgress } from "@urban/dotai-core/CoreConfig";
 import {
   CoreLayer,
@@ -16,13 +14,13 @@ import { Skills } from "@urban/dotai-core/Skills";
 import { ProjectContext } from "@urban/dotai-core/ProjectContext";
 import { Repos } from "@urban/dotai-core/Repos";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
   runCommand,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
-layer(bunCoreLayer)("public core services without CLI or terminal services", (it) => {
+layer(nodeCoreLayer)("public core services without CLI or terminal services", (it) => {
   it.effect(
     "recomposes feature layers for registration, activation and context without repositories",
     () =>
@@ -49,7 +47,9 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
             ),
           );
           const runtime = yield* Effect.acquireRelease(
-            Effect.sync(() => ManagedRuntime.make(services.pipe(Layer.provideMerge(bunCoreLayer)))),
+            Effect.sync(() =>
+              ManagedRuntime.make(services.pipe(Layer.provideMerge(nodeCoreLayer))),
+            ),
             (runtime) => runtime.disposeEffect,
           );
           yield* Effect.promise((signal) =>
@@ -67,6 +67,15 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
                     yield* registry.register({ source: paths.sourceRoot, names: ["alpha"] }),
                   ).toEqual([{ name: "alpha", status: "registered" }]);
                   expect((yield* registry.catalog).map((skill) => skill.name)).toEqual(["alpha"]);
+                  for (const name of ["unknown", "../alpha"]) {
+                    expect(
+                      yield* registry.update({ names: [name] }).pipe(Effect.flip),
+                    ).toMatchObject({
+                      _tag: "RegistryInputError",
+                      missingFrom: "registry",
+                      reason: `Unknown registered skill ${name}.`,
+                    });
+                  }
                   const skills = yield* Skills;
                   expect((yield* skills.list({})).entries).toEqual([]);
                   expect((yield* skills.add({ names: ["alpha"], mode: "copy" })).outcomes).toEqual([
@@ -79,6 +88,10 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
                     catalog: { kind: "registry" },
                   });
                   expect(prepared.currentSkills.map((skill) => skill.name)).toEqual(["alpha"]);
+                  expect(yield* prepared.preview(["../alpha"]).pipe(Effect.flip)).toMatchObject({
+                    _tag: "ProjectContextDesiredSetInvalidError",
+                    skillName: "../alpha",
+                  });
                   expect((yield* prepared.preview(["alpha"])).changes.added).toEqual(["alpha"]);
                   expect((yield* prepared.apply(["alpha"])).changes.added).toEqual(["alpha"]);
                   expect((yield* context.status({})).hasContext).toBe(true);
@@ -114,7 +127,7 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
               platform: process.platform,
             }),
           ),
-          Layer.provideMerge(bunCoreLayer),
+          Layer.provideMerge(nodeCoreLayer),
         );
         const runtime = yield* Effect.acquireRelease(
           Effect.sync(() => ManagedRuntime.make(services)),
@@ -136,8 +149,8 @@ layer(bunCoreLayer)("public core services without CLI or terminal services", (it
   );
 });
 
-const repositoryPlatform = BunChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(BunFileSystem.layer, BunPath.layer)),
+const repositoryPlatform = NodeChildProcessSpawner.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 
 layer(repositoryPlatform)("independent repository layer", (it) => {
@@ -191,7 +204,9 @@ layer(repositoryPlatform)("independent repository layer", (it) => {
                   yield* runCommand({ executable: "git", arguments: ["init", checkout] });
                   expect(yield* repos.list).toEqual(["example"]);
                   // A repository without a remote remains a skipped update through decoration.
-                  expect(yield* repos.update).toEqual([{ name: "example", status: "Skip" }]);
+                  expect(yield* repos.update).toEqual([
+                    { name: "example", status: "Skip", reason: "NoRemote" },
+                  ]);
                   expect(yield* Ref.get(observed)).toEqual(["example"]);
                   expect(yield* Ref.get(released)).toBe(false);
                 }),

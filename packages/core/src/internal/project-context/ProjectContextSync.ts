@@ -1,28 +1,29 @@
-import { Context, Effect, FileSystem, Layer } from "effect";
-import { PathEvidence } from "../filesystem/PathEvidence";
-import { SafeWrites } from "../filesystem/SafeWrites";
-import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog";
+import { Context, Effect, FileSystem, Layer, Schema } from "effect";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
+import { SafeWrites } from "../filesystem/SafeWrites.js";
+import { contextSourceLabel, ProjectContextCatalog } from "./ProjectContextCatalog.js";
 import {
   ProjectContextApplicationError,
   ProjectContextDesiredSetInvalidError,
   ProjectContextPreflightError,
-} from "../../ProjectContext";
-import { contextEntryNeedsUpdate, planProjectContext } from "./ProjectContextPlan";
-import { ProjectContextState } from "./ProjectContextState";
+} from "../../ProjectContext.js";
+import { contextEntryNeedsUpdate, planProjectContext } from "./ProjectContextPlan.js";
+import { ProjectSkillNameSchema } from "./ProjectContextRegistry.js";
+import { ProjectContextState } from "./ProjectContextState.js";
 export {
   ProjectContextApplicationError,
   ProjectContextDesiredSetInvalidError,
   ProjectContextPreflightError,
-} from "../../ProjectContext";
-type ProjectContextCatalogInput = import("./ProjectContextCatalog").ProjectContextCatalogInput;
-type ProjectContextCatalogSkill = import("./ProjectContextCatalog").ProjectContextCatalogSkill;
-type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
-type ProjectContextRegistry = import("./ProjectContextRegistry").ProjectContextRegistry;
-type ProjectContextPlan = import("./ProjectContextPlan").ProjectContextPlan;
-type ProjectContextTarget = import("./ProjectContextTarget").ProjectContextTarget;
+} from "../../ProjectContext.js";
+type ProjectContextCatalogInput = import("./ProjectContextCatalog.js").ProjectContextCatalogInput;
+type ProjectContextCatalogSkill = import("./ProjectContextCatalog.js").ProjectContextCatalogSkill;
+type ProjectSkillRegistryEntry = import("./ProjectContextRegistry.js").ProjectSkillRegistryEntry;
+type ProjectContextRegistry = import("./ProjectContextRegistry.js").ProjectContextRegistry;
+type ProjectContextPlan = import("./ProjectContextPlan.js").ProjectContextPlan;
+type ProjectContextTarget = import("./ProjectContextTarget.js").ProjectContextTarget;
 type Scope = import("effect/Scope").Scope;
-type SkillSnapshot = import("../source/SkillSnapshot").SkillSnapshot;
-type ProjectContextChange = import("./ProjectContextState").ProjectContextChange;
+type SkillSnapshot = import("../source/SkillSnapshot.js").SkillSnapshot;
+type ProjectContextChange = import("./ProjectContextState.js").ProjectContextChange;
 export interface ProjectContextSelectableSkill extends ProjectSkillRegistryEntry {
   readonly category: string;
   readonly sourceLabel: string;
@@ -106,26 +107,33 @@ export class ProjectContextSync extends Context.Service<
         const diagnostics: Array<{ readonly name: string; readonly reason: string }> = [
           ...loaded.diagnostics,
         ];
-        if (options.mode !== "add")
+        if (options.mode !== "add") {
           for (const local of before.local) {
-            if (local.state !== "current")
+            if (local.state !== "current") {
               diagnostics.push({
                 name: local.entry.name,
                 reason:
-                  "Owned local toolbox is " +
-                  local.state +
-                  "; preserve edits and resolve ownership before " +
-                  options.mode +
-                  ".",
+                  local.state === "drifted"
+                    ? "This project copy has local edits. Back them up and restore the managed copy before " +
+                      (options.mode === "sync" ? "syncing." : "removal.")
+                    : local.state === "missing"
+                      ? "This project copy is missing. Restore it from Git before continuing."
+                      : "This project copy could not be verified. Preserve your edits and check the installed files.",
               });
+            }
           }
+        }
         for (const available of loaded.skills) {
           const owned = before.registry.skills.find((entry) => entry.name === available.entry.name);
           if (options.mode === "add") {
-            if (owned === undefined && !available.internal) candidates.push(available);
+            if (owned === undefined && !available.internal) {
+              candidates.push(available);
+            }
             continue;
           }
-          if (owned === undefined) continue;
+          if (owned === undefined) {
+            continue;
+          }
           if (
             !(yield* catalog.matchesSource(owned, available.entry).pipe(
               Effect.mapError((error) =>
@@ -145,15 +153,19 @@ export class ProjectContextSync extends Context.Service<
             continue;
           }
           const local = before.local.find((value) => value.entry.name === owned.name);
-          if (local?.state !== "current") continue;
-          if (contextEntryNeedsUpdate(owned, available.entry)) candidates.push(available);
+          if (local?.state !== "current") {
+            continue;
+          }
+          if (contextEntryNeedsUpdate(owned, available.entry)) {
+            candidates.push(available);
+          }
         }
-        if (options.mode === "sync")
-          for (const owned of before.registry.skills)
+        if (options.mode === "sync") {
+          for (const owned of before.registry.skills) {
             if (
               !loaded.skills.some((available) => available.entry.name === owned.name) &&
               !diagnostics.some((diagnostic) => diagnostic.name === owned.name)
-            )
+            ) {
               diagnostics.push({
                 name: owned.name,
                 reason:
@@ -161,6 +173,9 @@ export class ProjectContextSync extends Context.Service<
                     ? "Source continuity could not be established; explicit reassociation is required before updating. The installed context is preserved."
                     : "Recorded source is retired or unavailable in this catalog; installed context is preserved.",
               });
+            }
+          }
+        }
         const removable =
           options.mode === "remove"
             ? before.local.flatMap((local) => (local.state === "current" ? [local.entry] : []))
@@ -170,20 +185,23 @@ export class ProjectContextSync extends Context.Service<
             ? removable.map((entry) => entry.name)
             : candidates.map((skill) => skill.entry.name),
         );
+        const isSkillName = Schema.is(ProjectSkillNameSchema);
         const plan = (names: ReadonlyArray<string>) =>
           Effect.gen(function* () {
-            const invalid = names.find(
-              (name, index) => !availableNames.has(name) || names.indexOf(name) !== index,
-            );
-            if (invalid !== undefined)
-              return yield* ProjectContextDesiredSetInvalidError.make({
-                reason: `Project skill '${invalid}' is not an eligible unique ${options.mode} selection.`,
-                skillName: invalid,
-              });
+            const selected = new Set<ProjectSkillRegistryEntry["name"]>();
+            for (const name of names) {
+              if (!isSkillName(name) || !availableNames.has(name) || selected.has(name)) {
+                return yield* ProjectContextDesiredSetInvalidError.make({
+                  reason: `Project skill '${name}' is not an eligible unique ${options.mode} selection.`,
+                  skillName: name,
+                });
+              }
+              selected.add(name);
+            }
             return planProjectContext({
               mode: options.mode,
               eligibleSkills: candidates.map((skill) => skill.entry),
-              selectedSkillNames: names,
+              selectedSkillNames: [...selected],
               registry: before.registry,
             });
           });
@@ -197,8 +215,9 @@ export class ProjectContextSync extends Context.Service<
         const apply = Effect.fnUntraced(function* (names: ReadonlyArray<string>) {
           const selectedPlan = yield* plan(names);
           const selected = selectedPlan.steps.filter((step) => step._tag !== "Noop");
-          if (selected.length === 0)
+          if (selected.length === 0) {
             return { plan: selectedPlan, registry: before.registry, target: before.target };
+          }
           if (options.mode === "remove") {
             const changes: ReadonlyArray<ProjectContextChange> = selected.flatMap((step) =>
               step._tag === "Delete" ? [{ kind: "remove", entry: step.skill }] : [],
@@ -232,15 +251,18 @@ export class ProjectContextSync extends Context.Service<
           let publicationVerified = false;
           return yield* Effect.gen(function* () {
             for (const step of selected) {
-              if (step._tag === "Delete") continue;
+              if (step._tag === "Delete") {
+                continue;
+              }
               const available = candidates.find((skill) => skill.entry.name === step.skill.name);
-              if (available === undefined)
+              if (available === undefined) {
                 return yield* ProjectContextApplicationError.make({
                   operation: "capture toolbox",
                   path: step.skill.name,
                   reason: "Selected catalog item is unavailable.",
                   partialState: false,
                 });
+              }
               const captured = yield* available.capture(parent);
               changes.push({
                 kind: step._tag === "Add" ? "add" : "replace",
@@ -255,13 +277,14 @@ export class ProjectContextSync extends Context.Service<
               !actualParent.isDirectory() ||
               actualParent.dev !== parentIdentity.dev ||
               actualParent.ino !== parentIdentity.ino
-            )
+            ) {
               return yield* ProjectContextApplicationError.make({
                 operation: "clean staging",
                 path: parent,
                 partialState: true,
                 reason: "Private staging identity changed; preserve it for manual inspection.",
               });
+            }
             yield* writes.removeEmptyDirectory(parent);
             return { plan: selectedPlan, registry, target: before.target };
           }).pipe(

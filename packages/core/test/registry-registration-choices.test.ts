@@ -1,16 +1,16 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
-import { CoreConfig } from "../src/CoreConfig";
-import { makeCoreLayer } from "../src/CoreLayer";
-import { Registry } from "../src/Registry";
+import { CoreConfig } from "../src/CoreConfig.js";
+import { makeCoreLayer } from "../src/CoreLayer.js";
+import { Registry } from "../src/Registry.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   createBareGitSkillSource,
   makeDotaiFixturePaths,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
-layer(bunCoreLayer)("registration eligibility", (it) => {
+layer(nodeCoreLayer)("registration eligibility", (it) => {
   it.effect("previews conflicts without writing and rechecks eligibility when registering", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -24,8 +24,9 @@ layer(bunCoreLayer)("registration eligibility", (it) => {
         );
         const other = path.join(fixture.fixtureRoot, "other");
         yield* writeSkillFixture(other, "alpha", { name: "alpha", description: "Original alpha" });
-        for (const name of ["alpha", "beta"])
+        for (const name of ["alpha", "beta"]) {
           yield* writeSkillFixture(fixture.sourceRoot, name, { name, description: name });
+        }
         yield* writeSkillFixture(fixture.sourceRoot, "dependent", {
           name: "dependent",
           description: "Requires beta",
@@ -79,7 +80,7 @@ layer(bunCoreLayer)("registration eligibility", (it) => {
                     platform: process.platform,
                   }),
                 ),
-                Layer.provide(bunCoreLayer),
+                Layer.provide(nodeCoreLayer),
               ),
             ),
           ),
@@ -135,7 +136,7 @@ layer(bunCoreLayer)("registration eligibility", (it) => {
                     platform: process.platform,
                   }),
                 ),
-                Layer.provide(bunCoreLayer),
+                Layer.provide(nodeCoreLayer),
               ),
             ),
           ),

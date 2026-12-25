@@ -1,23 +1,24 @@
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
-import { PathEvidence } from "../filesystem/PathEvidence";
-import { Registry } from "../registry/Registry";
-import { decodeAgentSkillManifest } from "../source/AgentSkillManifest";
-import { skillProvenanceFromStage, SnapshotSchema, sameOrigin } from "../source/SkillSnapshot";
-import { SourceWorkspace } from "../source/SourceWorkspace";
-import { sameDigest, Toolbox } from "../toolbox/Toolbox";
+import { PathEvidence } from "../filesystem/PathEvidence.js";
+import { Registry } from "../registry/Registry.js";
+import { decodeAgentSkillManifest } from "../source/AgentSkillManifest.js";
+import { skillProvenanceFromStage, SnapshotSchema, sameOrigin } from "../source/SkillSnapshot.js";
+import { SourceWorkspace } from "../source/SourceWorkspace.js";
+import { sameDigest, Toolbox } from "../toolbox/Toolbox.js";
 import {
   ProjectSkillDescriptionSchema,
   ProjectSkillNameSchema,
   ProjectSkillRegistryEntrySchema,
-} from "./ProjectContextRegistry";
+} from "./ProjectContextRegistry.js";
 
-type ProjectSkillRegistryEntry = import("./ProjectContextRegistry").ProjectSkillRegistryEntry;
+type CanonicalPath = import("../source/SkillSnapshot.js").CanonicalPath;
+type ProjectSkillRegistryEntry = import("./ProjectContextRegistry.js").ProjectSkillRegistryEntry;
 type CatalogLoadResult = import("effect/Result").Result<
   ProjectContextCatalogResult,
   ProjectContextCatalogInvalidError
 >;
 type Scope = import("effect/Scope").Scope;
-export type ProjectContextCatalogInput = import("../../ProjectContext").ContextCatalog;
+export type ProjectContextCatalogInput = import("../../ProjectContext.js").ContextCatalog;
 export interface ProjectContextCatalogSkill {
   readonly category: string;
   readonly entry: ProjectSkillRegistryEntry;
@@ -41,16 +42,17 @@ export interface ProjectContextCatalogResult {
   readonly skills: ReadonlyArray<ProjectContextCatalogSkill>;
   readonly diagnostics: ReadonlyArray<{ readonly name: string; readonly reason: string }>;
 }
+type SkillName = typeof ProjectSkillNameSchema.Type;
 export type ProjectContextSourceObservation =
   | {
       readonly state: "available";
-      readonly name: string;
+      readonly name: SkillName;
       readonly entry: ProjectSkillRegistryEntry;
     }
-  | { readonly state: "retired"; readonly name: string; readonly reason: string }
-  | { readonly state: "unavailable"; readonly name: string; readonly reason: string }
-  | { readonly state: "identity-conflict"; readonly name: string; readonly reason: string }
-  | { readonly state: "unverified"; readonly name: string; readonly reason: string };
+  | { readonly state: "retired"; readonly name: SkillName; readonly reason: string }
+  | { readonly state: "unavailable"; readonly name: SkillName; readonly reason: string }
+  | { readonly state: "identity-conflict"; readonly name: SkillName; readonly reason: string }
+  | { readonly state: "unverified"; readonly name: SkillName; readonly reason: string };
 export const contextSourceLabel = (entry: ProjectSkillRegistryEntry): string =>
   (entry.catalog === "registry" ? "registry · " : "direct · ") +
   (entry.snapshot.kind === "local"
@@ -200,11 +202,12 @@ export class ProjectContextCatalog extends Context.Service<
                 }),
               ),
             )) !== directory
-          )
+          ) {
             return yield* ProjectContextCatalogInvalidError.make({
               path: directory,
               reason: "Source catalog directories must not traverse symlinks.",
             });
+          }
           const roots: Array<string> = [];
           if (
             yield* fs.exists(path.join(directory, "SKILL.md")).pipe(
@@ -215,8 +218,9 @@ export class ProjectContextCatalog extends Context.Service<
                 }),
               ),
             )
-          )
+          ) {
             roots.push(directory);
+          }
           for (const name of yield* fs
             .readDirectory(directory)
             .pipe(
@@ -224,7 +228,9 @@ export class ProjectContextCatalog extends Context.Service<
                 ProjectContextCatalogInvalidError.make({ path: directory, reason: String(error) }),
               ),
             )) {
-            if (name.startsWith(".")) continue;
+            if (name.startsWith(".")) {
+              continue;
+            }
             const candidate = path.join(directory, name);
             const info = yield* evidence.inspect(candidate).pipe(
               Effect.mapError((error) =>
@@ -234,8 +240,12 @@ export class ProjectContextCatalog extends Context.Service<
                 }),
               ),
             );
-            if (info.isSymbolicLink()) continue;
-            if (info.isDirectory()) roots.push(...(yield* discover(candidate)));
+            if (info.isSymbolicLink()) {
+              continue;
+            }
+            if (info.isDirectory()) {
+              roots.push(...(yield* discover(candidate)));
+            }
           }
           return roots;
         });
@@ -247,7 +257,7 @@ export class ProjectContextCatalog extends Context.Service<
             const manifest = yield* decodeAgentSkillManifest(
               yield* fs.readFileString(path.join(root, "SKILL.md")),
             );
-            yield* Schema.decodeEffect(ProjectSkillNameSchema)(manifest.name);
+            const name = yield* Schema.decodeEffect(ProjectSkillNameSchema)(manifest.name);
             yield* Schema.decodeEffect(ProjectSkillDescriptionSchema)(manifest.description);
             const originalDirectory =
               root === selectionRoot &&
@@ -258,26 +268,28 @@ export class ProjectContextCatalog extends Context.Service<
                     .at(-1)
                     ?.replace(/\.git$/u, "")
                 : path.basename(root);
-            if (manifest.name !== originalDirectory)
+            if (name !== originalDirectory) {
               return yield* ProjectContextCatalogInvalidError.make({
                 path: root,
                 reason: "Skill name must match its source directory.",
               });
-            const origin = yield* skillProvenanceFromStage(staged, root, manifest.name).pipe(
+            }
+            const origin = yield* skillProvenanceFromStage(staged, root, name).pipe(
               Effect.provideService(FileSystem.FileSystem, fs),
               Effect.provideService(Path.Path, path),
             );
             const digest = yield* toolbox.digest(root);
-            let snapshot: import("../source/SkillSnapshot").SkillSnapshot;
-            if (origin.kind === "local") snapshot = SnapshotSchema.make({ ...origin, digest });
-            else {
+            let snapshot: import("../source/SkillSnapshot.js").SkillSnapshot;
+            if (origin.kind === "local") {
+              snapshot = SnapshotSchema.make({ ...origin, digest });
+            } else {
               snapshot = SnapshotSchema.make({ ...origin, sourceDigest: digest, digest });
             }
             const segments = path.relative(selectionRoot, root).split(path.sep);
             const skillIndex = segments.lastIndexOf("skills");
             const categories = segments.slice(skillIndex === -1 ? 0 : skillIndex + 1, -1);
             const entry = ProjectSkillRegistryEntrySchema.make({
-              name: manifest.name,
+              name,
               description: manifest.description,
               draft: categories.includes("in-progress"),
               catalog: "source",
@@ -290,11 +302,12 @@ export class ProjectContextCatalog extends Context.Service<
               sourceLabel: contextSourceLabel(entry),
               capture: (parent) =>
                 Effect.gen(function* () {
-                  if ((yield* fs.realPath(staged.selectionPath)) !== selectionRoot)
+                  if ((yield* fs.realPath(staged.selectionPath)) !== selectionRoot) {
                     return yield* ProjectContextCatalogInvalidError.make({
                       path: root,
                       reason: "Source identity changed before capture.",
                     });
+                  }
                   if (
                     (yield* fs.realPath(root)) !== root ||
                     !sameOrigin(
@@ -304,32 +317,35 @@ export class ProjectContextCatalog extends Context.Service<
                       ),
                       entry.snapshot,
                     )
-                  )
+                  ) {
                     return yield* ProjectContextCatalogInvalidError.make({
                       path: root,
                       reason: "Recorded source identity changed before capture.",
                     });
+                  }
                   const capture = yield* toolbox.capture(root, parent);
                   if (
                     (yield* fs.realPath(root)) !== root ||
                     (yield* fs.realPath(staged.selectionPath)) !== selectionRoot
-                  )
+                  ) {
                     return yield* ProjectContextCatalogInvalidError.make({
                       path: root,
                       reason: "Recorded source identity changed during capture.",
                     });
+                  }
                   const manifestNow = yield* decodeAgentSkillManifest(
                     yield* fs.readFileString(path.join(capture.path, "SKILL.md")),
                   );
                   if (
                     manifestNow.name !== entry.name ||
                     !sameDigest(capture.digest, entry.snapshot.digest)
-                  )
+                  ) {
                     return yield* ProjectContextCatalogInvalidError.make({
                       path: root,
                       reason:
                         "Source changed after selection; review a fresh preview before retrying.",
                     });
+                  }
                   return { path: capture.path, entry };
                 }).pipe(
                   Effect.mapError((error) =>
@@ -344,17 +360,20 @@ export class ProjectContextCatalog extends Context.Service<
             };
             return skill;
           }).pipe(Effect.result);
-          if (inspected._tag === "Failure")
+          if (inspected._tag === "Failure") {
             diagnostics.push({ name: path.basename(root), reason: String(inspected.failure) });
-          else skills.push(inspected.success);
+          } else {
+            skills.push(inspected.success);
+          }
         }
-        const names = new Set<string>();
+        const names = new Set<SkillName>();
         for (const skill of skills) {
-          if (names.has(skill.entry.name))
+          if (names.has(skill.entry.name)) {
             return yield* ProjectContextCatalogInvalidError.make({
               path: input.source,
               reason: `Duplicate source skill name ${skill.entry.name}.`,
             });
+          }
           names.add(skill.entry.name);
         }
         return {
@@ -366,14 +385,14 @@ export class ProjectContextCatalog extends Context.Service<
         entries: ReadonlyArray<ProjectSkillRegistryEntry>,
       ) {
         const observations: Array<ProjectContextSourceObservation> = [];
-        const loaded = new Map<string, CatalogLoadResult>();
+        const loaded = new Map<CanonicalPath | "registry", CatalogLoadResult>();
         for (const entry of entries) {
           if (entry.catalog === "source" && entry.snapshot.kind === "git") {
             observations.push({
               state: "unverified",
               name: entry.name,
               reason:
-                "Direct Git source is not fetched by status. Use explicit context sync --source SOURCE to inspect an available revision; installed snapshot remains readable.",
+                "Status checks the installed copy offline. Use dotai context sync --source SOURCE to inspect upstream changes.",
             });
             continue;
           }
@@ -412,7 +431,7 @@ export class ProjectContextCatalog extends Context.Service<
               name: entry.name,
               reason:
                 entry.catalog === "registry"
-                  ? "The originating registration is unavailable; explicit reassociation is required before updating. The installed snapshot and route remain owned."
+                  ? "Reconnect this skill to a registration before updating. The project copy and route are still in place."
                   : "Recorded skill is absent from its catalog; installed snapshot and route remain owned.",
             });
           } else {

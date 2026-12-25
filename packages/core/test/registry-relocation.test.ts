@@ -9,30 +9,31 @@ import {
   PlatformError,
   Schema,
 } from "effect";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
 import {
   CentralStateSchema,
+  SkillNameSchema,
   StoredCentralStateSchema,
-} from "../src/internal/registry/RegistryState";
-import { RegistryStore } from "../src/internal/registry/RegistryStore";
-import { SkillActivations } from "../src/internal/skills/SkillActivations";
-import { SkillActivationMaintenance } from "../src/internal/skills/SkillActivationMaintenance";
-import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync";
-import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus";
-import { CoreConfig } from "../src/CoreConfig";
-import { makeMainLayer } from "./internal-layer";
+} from "../src/internal/registry/RegistryState.js";
+import { RegistryStore } from "../src/internal/registry/RegistryStore.js";
+import { SkillActivations } from "../src/internal/skills/SkillActivations.js";
+import { SkillActivationMaintenance } from "../src/internal/skills/SkillActivationMaintenance.js";
+import { ProjectContextSync } from "../src/internal/project-context/ProjectContextSync.js";
+import { ProjectContextStatus } from "../src/internal/project-context/ProjectContextStatus.js";
+import { CoreConfig } from "../src/CoreConfig.js";
+import { makeMainLayer } from "./internal-layer.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
-type Fixture = import("./dotai-test-kit").DotaiFixturePaths;
+type Fixture = import("./dotai-test-kit.js").DotaiFixturePaths;
 type Services =
   | Layer.Success<ReturnType<typeof makeDotaiTestLayer>>
-  | Layer.Success<typeof bunCoreLayer>;
+  | Layer.Success<typeof nodeCoreLayer>;
 const withRelocation = <A, E>(run: (fixture: Fixture) => Effect.Effect<A, E, Services>) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -43,15 +44,16 @@ const withRelocation = <A, E>(run: (fixture: Fixture) => Effect.Effect<A, E, Ser
           .remove(fixture.fixtureRoot, { recursive: true })
           .pipe(Effect.catchTag("PlatformError", (error) => Effect.die(error))),
       );
-      for (const name of ["alpha", "beta"])
+      for (const name of ["alpha", "beta"]) {
         yield* writeSkillFixture(fixture.sourceRoot, name, {
           name,
           description: name,
           extraFiles: { resource: "one" },
         });
+      }
       const runtime = yield* Effect.acquireRelease(
         Effect.sync(() =>
-          ManagedRuntime.make(makeDotaiTestLayer(fixture).pipe(Layer.provideMerge(bunCoreLayer))),
+          ManagedRuntime.make(makeDotaiTestLayer(fixture).pipe(Layer.provideMerge(nodeCoreLayer))),
         ),
         (runtime) => runtime.disposeEffect,
       );
@@ -64,10 +66,13 @@ const contextOptions = (fixture: Fixture) =>
     invocationWorkingDirectory: fixture.projectRoot,
     catalog: { kind: "registry" },
     mode: "sync",
-  }) satisfies import("../src/internal/project-context/ProjectContextSync").ProjectContextPreflightOptions;
+  }) satisfies import("../src/internal/project-context/ProjectContextSync.js").ProjectContextPreflightOptions;
+
+const alphaName = SkillNameSchema.make("alpha");
+const betaName = SkillNameSchema.make("beta");
 
 describe("explicit local registry relocation", () => {
-  layer(bunCoreLayer)("real local filesystem", (it) => {
+  layer(nodeCoreLayer)("real local filesystem", (it) => {
     it.effect(
       "preserves identity, links and historical snapshots through repeated moves and explicit refresh",
       () =>
@@ -89,9 +94,11 @@ describe("explicit local registry relocation", () => {
                 "alpha",
               ]);
               const before = yield* store.read;
-              if (Option.isNone(before)) return expect.fail("Missing registration state");
-              const reference = yield* registry.reference("alpha");
-              const originalSnapshot = (yield* registry.inspect("alpha")).snapshot;
+              if (Option.isNone(before)) {
+                return expect.fail("Missing registration state");
+              }
+              const reference = yield* registry.reference(alphaName);
+              const originalSnapshot = (yield* registry.inspect(alphaName)).snapshot;
               const ordinaryManifest = yield* fs.readFileString(fixture.lockfilePath);
               const contextManifest = path.join(
                 fixture.projectRoot,
@@ -111,15 +118,17 @@ describe("explicit local registry relocation", () => {
               yield* fs.rename(second, third);
               yield* maintenance.update({ names: ["alpha"], path: third });
               const after = yield* store.read;
-              if (Option.isNone(after)) return expect.fail("Missing relocated state");
+              if (Option.isNone(after)) {
+                return expect.fail("Missing relocated state");
+              }
               expect(after.value.registryId).toBe(before.value.registryId);
-              expect(after.value.entries["alpha"]?.registrationId).toBe(
-                before.value.entries["alpha"]?.registrationId,
+              expect(after.value.entries[alphaName]?.registrationId).toBe(
+                before.value.entries[alphaName]?.registrationId,
               );
               expect(after.value.targets).toEqual(before.value.targets);
-              expect(after.value.entries["beta"]).toEqual(before.value.entries["beta"]);
-              expect(yield* registry.reference("alpha")).toBe(reference);
-              expect(yield* registry.matchesSource("alpha", originalSnapshot)).toBe(true);
+              expect(after.value.entries[betaName]).toEqual(before.value.entries[betaName]);
+              expect(yield* registry.reference(alphaName)).toBe(reference);
+              expect(yield* registry.matchesSource(alphaName, originalSnapshot)).toBe(true);
               expect(
                 yield* fs.readFileString(
                   path.join(fixture.homeRoot, ".agents/skills/alpha/resource"),
@@ -244,11 +253,12 @@ describe("explicit local registry relocation", () => {
               ).toContain("local edits");
               const prepared = yield* context.preflight(contextOptions(fixture));
               expect(prepared.currentSkills).toEqual([]);
-              expect(
-                prepared.diagnostics.some((diagnostic) =>
-                  diagnostic.reason.includes("preserve edits"),
-                ),
-              ).toBe(true);
+              const warning = prepared.diagnostics.find(
+                (diagnostic) => diagnostic.name === "alpha",
+              );
+              expect(warning?.reason).toContain(
+                "local edits. Back them up and restore the managed copy",
+              );
               expect(yield* fs.readFileString(copy)).toBe("ordinary edit");
               expect(yield* fs.readFileString(snapshot)).toBe("context edit");
             }),
@@ -267,7 +277,7 @@ describe("explicit local registry relocation", () => {
             const maintenance = yield* RegistryMaintenance;
             const store = yield* RegistryStore;
             yield* registry.register({ source: fixture.sourceRoot, names: ["alpha"] });
-            const reference = yield* registry.reference("alpha");
+            const reference = yield* registry.reference(alphaName);
             const original = yield* fs.readLink(reference);
             const before = yield* store.read;
             yield* writeSkillFixture(path.join(fixture.fixtureRoot, "bad-name"), "alpha", {
@@ -311,10 +321,11 @@ describe("explicit local registry relocation", () => {
               expect(yield* store.read).toEqual(before);
               expect(yield* fs.readLink(reference)).toBe(original);
             }
-            for (const names of [[], ["alpha", "beta"], ["alpha", "alpha"]])
+            for (const names of [[], ["alpha", "beta"], ["alpha", "alpha"]]) {
               expect((yield* Effect.flip(maintenance.update({ names, path: original })))._tag).toBe(
                 "RegistryInputError",
               );
+            }
             expect(
               (yield* Effect.flip(
                 maintenance.update({ names: ["alpha"], path: original, discardLocalChanges: true }),
@@ -347,7 +358,7 @@ describe("explicit local registry relocation", () => {
               yield* (yield* context.preflight({ ...contextOptions(fixture), mode: "add" })).apply([
                 "alpha",
               ]);
-              const original = (yield* registry.inspect("alpha")).snapshot;
+              const original = (yield* registry.inspect(alphaName)).snapshot;
               const moved = path.join(fixture.fixtureRoot, "moved/alpha");
               yield* writeSkillFixture(path.dirname(moved), "alpha", {
                 name: "alpha",
@@ -357,7 +368,7 @@ describe("explicit local registry relocation", () => {
               yield* maintenance.update({ names: ["alpha"], path: moved });
               yield* maintenance.unregister(["alpha"]);
               yield* registry.register({ source: moved, names: ["alpha"] });
-              expect(yield* registry.matchesSource("alpha", original)).toBe(false);
+              expect(yield* registry.matchesSource(alphaName, original)).toBe(false);
               expect(
                 String(
                   yield* Effect.flip(
@@ -461,7 +472,7 @@ describe("explicit local registry relocation", () => {
                 Effect.sync(() =>
                   ManagedRuntime.make(
                     makeDotaiTestLayer({ ...fixture, homeRoot: anotherHome }).pipe(
-                      Layer.provideMerge(bunCoreLayer),
+                      Layer.provideMerge(nodeCoreLayer),
                     ),
                   ),
                 ),
@@ -513,9 +524,13 @@ describe("explicit local registry relocation", () => {
             yield* registry.register({ source: fixture.sourceRoot, names: ["alpha"] });
             yield* (yield* SkillActivations).add({ names: ["alpha"], mode: "copy" });
             const state = yield* store.read;
-            if (Option.isNone(state)) return expect.fail("Missing state");
-            const entry = state.value.entries["alpha"];
-            if (entry?.kind !== "local") return expect.fail("Expected local registration");
+            if (Option.isNone(state)) {
+              return expect.fail("Missing state");
+            }
+            const entry = state.value.entries[alphaName];
+            if (entry?.kind !== "local") {
+              return expect.fail("Expected local registration");
+            }
             const paths = yield* store.locations;
             const legacy = yield* Schema.encodeEffect(
               Schema.fromJsonString(StoredCentralStateSchema),
@@ -523,7 +538,7 @@ describe("explicit local registry relocation", () => {
               ...state.value,
               version: 1,
               entries: {
-                alpha: {
+                [alphaName]: {
                   kind: entry.kind,
                   path: entry.path,
                   skillPath: entry.skillPath,
@@ -534,7 +549,7 @@ describe("explicit local registry relocation", () => {
               },
             });
             yield* fs.writeFileString(paths.state, legacy);
-            yield* registry.inspect("alpha");
+            yield* registry.inspect(alphaName);
             expect((yield* maintenance.update({ names: ["alpha"] }))[0]?.status).toBe("unchanged");
             expect(yield* fs.readFileString(paths.state)).toBe(legacy);
             const destination = path.join(fixture.fixtureRoot, "moved/alpha");
@@ -545,21 +560,25 @@ describe("explicit local registry relocation", () => {
             });
             yield* maintenance.update({ names: ["alpha"], path: destination });
             const upgraded = yield* store.read;
-            if (Option.isNone(upgraded)) return expect.fail("Missing upgraded state");
+            if (Option.isNone(upgraded)) {
+              return expect.fail("Missing upgraded state");
+            }
             expect(upgraded.value.version).toBe(2);
             expect(upgraded.value.registryId).toBe(state.value.registryId);
             expect(upgraded.value.targets).toEqual(state.value.targets);
-            expect(upgraded.value.entries["alpha"]?.registrationId).toBe(entry.registrationId);
+            expect(upgraded.value.entries[alphaName]?.registrationId).toBe(entry.registrationId);
             expect(
               (yield* (yield* SkillActivationMaintenance).refresh({ names: ["alpha"] })).outcomes[0]
                 ?.status,
             ).toBe("refreshed");
-            const relocated = upgraded.value.entries["alpha"];
-            if (relocated?.kind !== "local") return expect.fail("Missing relocated registration");
+            const relocated = upgraded.value.entries[alphaName];
+            if (relocated?.kind !== "local") {
+              return expect.fail("Missing relocated registration");
+            }
             const invalid = yield* Schema.encodeEffect(Schema.fromJsonString(CentralStateSchema))({
               ...upgraded.value,
               entries: {
-                alpha: {
+                [alphaName]: {
                   ...relocated,
                   previousOrigins: [...relocated.previousOrigins, ...relocated.previousOrigins],
                 },
@@ -622,7 +641,7 @@ describe("explicit local registry relocation", () => {
               });
               const runtimeLayer = makeMainLayer(configLayer).pipe(
                 Layer.provideMerge(
-                  Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, injected)),
+                  Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, injected)),
                 ),
               );
               const runtime = yield* Effect.acquireRelease(
@@ -635,7 +654,7 @@ describe("explicit local registry relocation", () => {
                     const registry = yield* Registry;
                     const store = yield* RegistryStore;
                     yield* registry.register({ source: fixture.sourceRoot, names: ["alpha"] });
-                    const reference = yield* registry.reference("alpha");
+                    const reference = yield* registry.reference(alphaName);
                     const priorTarget = yield* fs.readLink(reference);
                     const before = yield* store.read;
                     failing = true;
@@ -651,10 +670,11 @@ describe("explicit local registry relocation", () => {
                     expect(yield* fs.readLink(reference)).toBe(
                       publication === "authority" ? yield* fs.realPath(destination) : priorTarget,
                     );
-                    if (publication === "authority")
-                      expect(String(yield* Effect.flip(registry.inspect("alpha")))).toContain(
+                    if (publication === "authority") {
+                      expect(String(yield* Effect.flip(registry.inspect(alphaName)))).toContain(
                         "differs from recorded source",
                       );
+                    }
                     expect(yield* fs.readFileString(path.join(priorTarget, "resource"))).toBe(
                       "old",
                     );

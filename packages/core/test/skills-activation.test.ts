@@ -1,30 +1,32 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, ManagedRuntime, Option, Path, PlatformError } from "effect";
-import { TargetOwnership } from "../src/internal/activation-ownership/TargetOwnership";
-import { makeMainLayer } from "./internal-layer";
-import { Registry } from "../src/internal/registry/Registry";
-import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance";
-import { RegistryStore } from "../src/internal/registry/RegistryStore";
-import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig";
-import { SkillActivations } from "../src/internal/skills/SkillActivations";
+import { TargetOwnership } from "../src/internal/activation-ownership/TargetOwnership.js";
+import { makeMainLayer } from "./internal-layer.js";
+import { Registry } from "../src/internal/registry/Registry.js";
+import { RegistryMaintenance } from "../src/internal/registry/RegistryMaintenance.js";
+import { CanonicalPathSchema } from "../src/internal/registry/RegistryState.js";
+import { RegistryStore } from "../src/internal/registry/RegistryStore.js";
+import { CoreConfig as RuntimeDirectories } from "../src/CoreConfig.js";
+import { SkillActivations } from "../src/internal/skills/SkillActivations.js";
 import {
-  bunCoreLayer,
+  nodeCoreLayer,
   makeDotaiFixturePaths,
   makeDotaiTestLayer,
   writeSkillFixture,
-} from "./dotai-test-kit";
+} from "./dotai-test-kit.js";
 
 describe("registered target activation", () => {
-  layer(bunCoreLayer)("Bun platform", (it) => {
+  layer(nodeCoreLayer)("Node platform", (it) => {
     it.effect("keeps missing, malformed, and replaced owned activations visible", () =>
       Effect.gen(function* () {
         const paths = yield* makeDotaiFixturePaths("dotai-activation-list-drift-");
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        for (const name of ["alpha", "beta", "gamma"])
+        for (const name of ["alpha", "beta", "gamma"]) {
           yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+        }
         const runtime = ManagedRuntime.make(
-          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+          makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
         );
         yield* Effect.promise(() =>
           runtime.runPromise(
@@ -76,14 +78,15 @@ describe("registered target activation", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-activation-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, {
               name,
               description: `${name} full description`,
               extraFiles: { "resource.txt": "one" },
             });
+          }
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -158,15 +161,16 @@ describe("registered target activation", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-activation-conflict-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta"])
+          for (const name of ["alpha", "beta"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+          }
           yield* fs.makeDirectory(path.join(paths.localSkillsRoot, "beta"));
           yield* fs.writeFileString(
             path.join(paths.localSkillsRoot, "beta", "user.txt"),
             "preserve",
           );
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -210,7 +214,7 @@ describe("registered target activation", () => {
           const another = path.join(paths.projectRoot, "nested");
           yield* fs.makeDirectory(another);
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -261,7 +265,7 @@ describe("registered target activation", () => {
             description: "Alpha",
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -281,8 +285,9 @@ describe("registered target activation", () => {
                 yield* fs.copy(moved, duplicate);
                 const conflict = yield* Effect.flip(skills.list({ target: duplicate }));
                 expect(conflict._tag).toBe("TargetOwnershipError");
-                if (conflict._tag === "TargetOwnershipError")
+                if (conflict._tag === "TargetOwnershipError") {
                   expect(conflict.reason).toContain("two extant locations");
+                }
                 expect(yield* store.read).toEqual(before);
               }),
             ),
@@ -304,7 +309,7 @@ describe("registered target activation", () => {
             extraFiles: { "resource.txt": "snapshot" },
           });
           const runtime = ManagedRuntime.make(
-            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(bunCoreLayer)),
+            makeDotaiTestLayer(paths).pipe(Layer.provideMerge(nodeCoreLayer)),
           );
           yield* Effect.promise(() =>
             runtime.runPromise(
@@ -324,7 +329,7 @@ describe("registered target activation", () => {
           yield* fs.makeDirectory(otherHome);
           const offline = ManagedRuntime.make(
             makeDotaiTestLayer({ projectRoot: paths.projectRoot, homeRoot: otherHome }).pipe(
-              Layer.provideMerge(bunCoreLayer),
+              Layer.provideMerge(nodeCoreLayer),
             ),
           );
           yield* Effect.promise(() =>
@@ -352,8 +357,9 @@ describe("registered target activation", () => {
           const paths = yield* makeDotaiFixturePaths("dotai-activation-partial-");
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          for (const name of ["alpha", "beta", "gamma"])
+          for (const name of ["alpha", "beta", "gamma"]) {
             yield* writeSkillFixture(paths.sourceRoot, name, { name, description: name });
+          }
           let armed = false;
           let saves = 0;
           const failing = FileSystem.FileSystem.of({
@@ -378,7 +384,7 @@ describe("registered target activation", () => {
             }),
           ).pipe(
             Layer.provideMerge(
-              Layer.mergeAll(bunCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
+              Layer.mergeAll(nodeCoreLayer, Layer.succeed(FileSystem.FileSystem, failing)),
             ),
             ManagedRuntime.make,
           );
@@ -419,7 +425,10 @@ describe("registered target activation", () => {
                 ).toEqual(["alpha"]);
                 const ownership = yield* TargetOwnership;
                 const manifest = yield* ownership.read(
-                  ownership.locations(yield* fs.realPath(paths.projectRoot), "local"),
+                  ownership.locations(
+                    CanonicalPathSchema.make(yield* fs.realPath(paths.projectRoot)),
+                    "local",
+                  ),
                 );
                 expect(Option.isSome(manifest) ? Object.keys(manifest.value.skills) : []).toEqual([
                   "alpha",

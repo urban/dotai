@@ -1,7 +1,7 @@
 import { Layer } from "effect";
-import { OperationProgress } from "../src/CoreConfig";
-import { RepoLinkRegistry } from "../src/internal/repos/RepoLinkRegistry";
-import { SourceWorkspace } from "../src/internal/source/SourceWorkspace";
+import { OperationProgress } from "../src/CoreConfig.js";
+import { RepoLinkRegistry } from "../src/internal/repos/RepoLinkRegistry.js";
+import { SourceWorkspace } from "../src/internal/source/SourceWorkspace.js";
 import {
   registryImplementationLayer,
   skillsImplementationLayer,
@@ -10,8 +10,8 @@ import {
   mechanismLayer,
   sourceLayer,
   activationTargetLayer,
-} from "../src/internal/FeatureLayers";
-type CoreConfig = import("../src/CoreConfig").CoreConfig;
+} from "../src/internal/FeatureLayers.js";
+type CoreConfig = import("../src/CoreConfig.js").CoreConfig;
 
 // Package-owned tests can inspect internal services while reusing production assembly.
 const internalServices = Layer.mergeAll(

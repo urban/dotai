@@ -1,6 +1,8 @@
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Schema } from "effect";
 
-import { MissingHomeDirectoryError } from "./CoreConfig";
+type Effect<A, E = never, R = never> = import("effect/Effect").Effect<A, E, R>;
+type Option<A> = import("effect/Option").Option<A>;
+type MissingHomeDirectoryError = import("./CoreConfig.js").MissingHomeDirectoryError;
 
 type PlatformError = import("effect/PlatformError").PlatformError;
 
@@ -91,7 +93,7 @@ export class ManagedRepoStatusUnavailableError extends Schema.TaggedError<
 }) {}
 
 export interface ReposAddInput {
-  readonly directoryName: Option.Option<string>;
+  readonly directoryName: Option<string>;
   readonly repository: string;
 }
 
@@ -112,15 +114,24 @@ export interface ReposInitResult {
   readonly created: boolean;
 }
 
-export interface ReposUpdateResult {
-  readonly name: string;
-  readonly status: "Ok" | "Skip";
-}
+export type ReposUpdateResult =
+  | { readonly name: string; readonly status: "Ok"; readonly changed: boolean }
+  | {
+      readonly name: string;
+      readonly status: "Skip";
+      readonly reason: "NoRemote" | "NoUpstream" | "CheckFailed" | "CheckoutChanged" | "PullFailed";
+    };
+
+export type RepositoryUpdateProgress =
+  | { readonly name: string; readonly status: "Queued" | "Updating" }
+  | ReposUpdateResult;
 
 export interface ReposAddResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly action: "Cloned" | "Updated";
+  /** For pulls, whether the checkout moved. Omitted if HEAD could not be compared. */
+  readonly changed?: boolean;
   readonly repoName: string;
   readonly repoPath: string;
 }
@@ -147,17 +158,17 @@ export class Repos extends Context.Service<
   {
     readonly add: (
       input: ReposAddInput,
-    ) => Effect.Effect<
+    ) => Effect<
       ReposAddResult,
       | PlatformError
       | MissingHomeDirectoryError
       | InvalidManagedRepoNameError
       | GitCommandFailedError
     >;
-    readonly init: Effect.Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError>;
+    readonly init: Effect<ReposInitResult, PlatformError | MissingHomeDirectoryError>;
     readonly delete: (
       input: ReposDeleteInput,
-    ) => Effect.Effect<
+    ) => Effect<
       ReposDeleteResult,
       | PlatformError
       | MissingHomeDirectoryError
@@ -170,7 +181,7 @@ export class Repos extends Context.Service<
     >;
     readonly link: (
       input: ReposLinkInput,
-    ) => Effect.Effect<
+    ) => Effect<
       ReposLinkResult,
       | PlatformError
       | MissingHomeDirectoryError
@@ -181,13 +192,13 @@ export class Repos extends Context.Service<
       | LocalRepoAlreadyExistsError
       | RepoTrackingError
     >;
-    readonly list: Effect.Effect<
+    readonly list: Effect<
       ReadonlyArray<string>,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     >;
     readonly unlink: (
       input: ReposUnlinkInput,
-    ) => Effect.Effect<
+    ) => Effect<
       ReposUnlinkResult,
       | PlatformError
       | MissingHomeDirectoryError
@@ -195,7 +206,7 @@ export class Repos extends Context.Service<
       | LocalRepoAlreadyExistsError
       | RepoTrackingError
     >;
-    readonly update: Effect.Effect<
+    readonly update: Effect<
       ReadonlyArray<ReposUpdateResult>,
       PlatformError | MissingHomeDirectoryError | ReposDirectoryMissingError
     >;
