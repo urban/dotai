@@ -1,41 +1,46 @@
 # Releasing dotai
 
-CLI and core ship TypeScript source for Bun/TypeScript-aware consumers. Bun 1.4
-or later runs the installed CLI. Both packages start at 0.1.0 and share a fixed
-version group; CLI depends on the exact matching core version.
-`bun pm pack` resolves workspace/catalog dependencies in the release manifests.
-The CLI also pins `@effect/platform-node-shared` alongside `@effect/platform-bun`
-to keep the installed Effect 4.2.0 APIs compatible outside the workspace.
+CLI and core ship compiled ESM and TypeScript declarations for Node.js 24
+or later. Both packages share a fixed version group. The CLI depends on the
+exact matching core version. `pnpm pack` resolves workspace and catalog
+dependencies in the release manifests.
 
-Before preparing a release:
+Before preparing a release, install [Maple Local](../README.md#local-development)
+for the trace checks. CI, versioning and release jobs verify the pinned Linux
+archive before running the gate. Maple stays outside both published packages.
 
 ```sh
-bun run check
+pnpm check
 # Optional: retain the verified release artifacts without publishing.
-bun run release:pack
+pnpm run release:pack
 ```
 
-`check` includes distribution verification. The separate command is useful while
-working on packages: it packs both artifacts, installs a standalone core consumer
-and standalone CLI into temporary projects, typechecks and calls only public
-core APIs, rejects private exports, and exercises the installed CLI with isolated
-home/project directories. Dependencies come from Bun's local cache (`bun install`
-warms it); no package is published. Only the unpublished core version is
-substituted with its verified local tarball. The tests also verify Changesets
-receives those tarballs, using a local npm probe with Git tags disabled.
+`pnpm run check:distribution` runs as part of `pnpm check`. It installs each
+archive in a separate temporary project, compiles the consumer with `tsc` and
+checks the same source with `tsrs --noEmit --fast`. It then moves the installed
+`dist/index.d.ts` aside. The same JavaScript must still run, and TSRS must
+report only TS7016 for the affected package. The check restores the declaration
+even on failure. Neither the workspace nor the archives are modified by this test.
 
-The first release starts from the current implementation, with package changelogs
-and [0.1.0 release notes](./releases/0.1.0.md). It is already prepared and does
-not need a changeset or version bump.
+The check exercises public core APIs, rejects private exports and runs the CLI
+with disposable home and project directories. Both `dotai --version` and the
+exported `cliVersion` must match the packed CLI manifest.
+
+The temporary installs prefer pnpm's cache and may fetch missing metadata
+or packages. Only the unpublished core dependency is
+overridden with its verified local tarball. A separate Changesets probe runs
+with an isolated home and a recording script as its only executable on PATH.
+It checks that Changesets hands off the two archives in order, without using a
+registry client or creating Git tags.
 
 ## Queue changes and prepare versions
 
 For changes intended for the next package release:
 
 ```sh
-bun run changeset
+pnpm run changeset
 # Preview the queued version bumps.
-bun run changeset status
+pnpm run changeset status
 ```
 
 Select the affected package(s), choose a patch/minor/major bump, and write a
@@ -47,7 +52,7 @@ packages can omit a changeset.
 On pushes to `main`, `.github/workflows/version.yml` creates or updates a
 `chore: version packages` release PR on `changeset-release/main`. It consumes the
 queued changesets, updates both package versions and changelogs, refreshes
-`bun.lock`, and runs `bun run check` before pushing the result. This in-workflow
+`pnpm-lock.yaml`, and runs `pnpm check` before pushing the result. This in-workflow
 validation also covers PRs created with the built-in GitHub token, which do not
 trigger the separate CI workflow. With no queued changesets, it does nothing.
 The workflow can also be run manually on `main`.
@@ -57,8 +62,8 @@ generated versions and changelogs, and merge it. Push a matching version tag fro
 the reviewed `main` commit using the procedure below. Merging the release PR
 prepares the version; pushing the tag publishes it.
 
-For local preparation instead, `bun run release:version` applies queued
-changesets and refreshes `bun.lock` in one command. Add the release notes and
+For local preparation instead, `pnpm run release:version` applies queued
+changesets and refreshes `pnpm-lock.yaml` in one command. Add the release notes and
 commit the resulting files before tagging.
 
 ## GitHub and npm setup
@@ -78,17 +83,18 @@ Before the first release:
    PR. The version workflow uses the built-in GitHub token; it needs no npm secret.
    See the [Changesets Action setup](https://github.com/changesets/action/tree/v2.1.2#requirements).
 4. Merge the release preparation into `main` and confirm CI passes. CI runs
-   `bun run check` for pull requests and pushes to `main` and `next`.
+   `pnpm check` for pull requests and pushes to `main` and `next`.
 
 To release the reviewed commit from a clean `main` checkout:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-bun install --frozen-lockfile
-bun run check
-git tag -a v0.1.0 -m "dotai 0.1.0"
-git push origin v0.1.0
+pnpm install --frozen-lockfile
+pnpm check
+version=$(node -p "require('./packages/cli/package.json').version")
+git tag -a "v$version" -m "dotai $version"
+git push origin "v$version"
 ```
 
 Pushing the tag starts `.github/workflows/release.yml`. It rejects tags that do
@@ -100,18 +106,11 @@ no separate GitHub token is required. It creates no per-package Git tags.
 For later releases, merge the Changesets release PR (or commit local
 `release:version` output) with the matching release notes, then repeat the tag
 procedure with the new version. Both package versions, changelogs, release notes,
-and `bun.lock` must be committed together before tagging.
+and `pnpm-lock.yaml` must be committed together before tagging.
 
-`release:pack` retains the verified Bun tarballs and a Changesets v1
+`release:pack` retains the verified pnpm tarballs and a Changesets v1
 `publish-plan.json` in `dist/release/`. The plan publishes core before CLI and
-includes each archive's SHA-256 integrity. `release:publish` publishes those
-already verified artifacts with `changeset publish --from-pack-dir dist/release
---no-git-tag`; the workflow runs `check` and `release:pack` first. This matters
-because Changesets' default npm packaging does not
-resolve Bun catalog/workspace references. The artifact route publishes the exact
-Bun-packed manifests checked by the isolated smoke workflows.
-
-Distribution verification exercises the actual Changesets artifact handoff with
-a local npm process probe and Git tags disabled; it performs no registry writes.
-The real publish command writes to npm. Release tags and GitHub releases are
-owned by the GitHub workflow. Core and CLI remain on the same release train.
+includes each archive's SHA-256 integrity. The workflow runs `check` and
+`release:pack` first. Only the release job should run `release:publish`.
+It uses `changeset publish --from-pack-dir dist/release --no-git-tag` to hand
+the verified archives to pnpm in dependency order.

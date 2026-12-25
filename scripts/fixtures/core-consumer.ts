@@ -1,9 +1,24 @@
-import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner";
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
-import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import * as BunPath from "@effect/platform-bun/BunPath";
+import {
+  NodeChildProcessSpawner,
+  NodeCrypto,
+  NodeFileSystem,
+  NodePath,
+} from "@effect/platform-node";
 import { Effect, Equal, FileSystem, Layer, ManagedRuntime, Schema } from "effect";
-import { CoreConfig, CoreLayer, ProjectContext, Registry, Repos, Skills } from "@urban/dotai-core";
+import {
+  CoreConfig as RootCoreConfig,
+  CoreLayer as RootCoreLayer,
+  ProjectContext as RootProjectContext,
+  Registry as RootRegistry,
+  Repos as RootRepos,
+  Skills as RootSkills,
+} from "@urban/dotai-core";
+import { CoreConfig } from "@urban/dotai-core/CoreConfig";
+import { CoreLayer } from "@urban/dotai-core/CoreLayer";
+import { ProjectContext } from "@urban/dotai-core/ProjectContext";
+import { Registry } from "@urban/dotai-core/Registry";
+import { Repos } from "@urban/dotai-core/Repos";
+import { Skills } from "@urban/dotai-core/Skills";
 
 type RegistrationInput = import("@urban/dotai-core").RegistrationInput;
 type AddSkillsInput = import("@urban/dotai-core").AddSkillsInput;
@@ -21,13 +36,13 @@ const [projectRoot, homeRoot, sourceRoot] = Schema.decodeUnknownSync(
   Schema.Tuple([Schema.String, Schema.String, Schema.String]),
 )(process.argv.slice(2));
 
-const platform = BunChildProcessSpawner.layer.pipe(
+const platform = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
-      BunCrypto.layerDigest,
-      BunCrypto.layerSecureRandom,
-      BunFileSystem.layer,
-      BunPath.layer,
+      NodeCrypto.layerDigest,
+      NodeCrypto.layerSecureRandom,
+      NodeFileSystem.layer,
+      NodePath.layer,
     ),
   ),
 );
@@ -43,6 +58,16 @@ const services = CoreLayer.pipe(
 );
 
 const program = Effect.gen(function* () {
+  yield* expectResult(
+    RootCoreConfig === CoreConfig &&
+      RootCoreLayer === CoreLayer &&
+      RootProjectContext === ProjectContext &&
+      RootRegistry === Registry &&
+      RootRepos === Repos &&
+      RootSkills === Skills,
+    true,
+    "public core subpaths",
+  );
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(`${sourceRoot}/alpha`, { recursive: true });
   yield* fs.writeFileString(

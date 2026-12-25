@@ -1,10 +1,9 @@
 /** Install packed release artifacts outside the workspace and verify their public boundaries. */
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
+import { stripVTControlCharacters } from "node:util";
+import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Base64 } from "effect/encoding";
 import { Digest } from "effect/crypto";
-import * as BunRuntime from "@effect/platform-bun/BunRuntime";
-import * as BunServices from "@effect/platform-bun/BunServices";
-import { Config, Effect, FileSystem, ManagedRuntime, Layer, Path, Schema, Stream } from "effect";
+import { Effect, FileSystem, ManagedRuntime, Layer, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 class DistributionCheckFailed extends Schema.TaggedError<
@@ -28,7 +27,6 @@ const consumerJson = Schema.fromJsonString(
     private: Schema.Boolean,
     type: Schema.String,
     dependencies: Schema.Record(Schema.String, Schema.String),
-    overrides: Schema.Record(Schema.String, Schema.String),
   }),
 );
 
@@ -49,17 +47,25 @@ const publishPlanJson = Schema.fromJsonString(
   }),
 );
 
+const expectOutput = (output: string, expected: string) =>
+  output.includes(expected)
+    ? Effect.void
+    : DistributionCheckFailed.make({
+        reason: `Expected output ${JSON.stringify(expected)} in:\n${output}`,
+      });
+
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const root = yield* path.fromFileUrl(new URL("../", import.meta.url));
-  const isolated = yield* fs.makeTempDirectoryScoped({ prefix: "dotai-distribution-" });
+  const isolated = yield* fs.realPath(
+    yield* fs.makeTempDirectoryScoped({ prefix: "dotai-distribution-" }),
+  );
   const artifacts = path.join(isolated, "artifacts");
   const consumer = path.join(isolated, "consumer");
   yield* fs.makeDirectory(artifacts);
-  yield* fs.makeDirectory(consumer);
 
   const run = Effect.fn("DistributionCheck.run")(function* (
     cwd: string,
@@ -67,8 +73,9 @@ const main = Effect.gen(function* () {
     args: ReadonlyArray<string>,
     options?: {
       readonly expectedExit?: number;
+      readonly expectedStdout?: string;
       readonly home?: string;
-      readonly env?: Readonly<Record<string, string>>;
+      readonly isolatedEnv?: Readonly<Record<string, string>>;
     },
   ) {
     const child = yield* spawner.spawn(
@@ -78,11 +85,11 @@ const main = Effect.gen(function* () {
         stdout: "pipe",
         stderr: "pipe",
         env: {
-          BUN_TMPDIR: isolated,
-          ...(options?.home === undefined ? {} : { HOME: options.home }),
-          ...options?.env,
+          TMPDIR: isolated,
+          ...(options?.home === undefined ? undefined : { HOME: options.home }),
+          ...options?.isolatedEnv,
         },
-        extendEnv: true,
+        extendEnv: options?.isolatedEnv === undefined,
       }),
     );
     const result = yield* Effect.all(
@@ -98,25 +105,36 @@ const main = Effect.gen(function* () {
         reason: `${executable} ${args.join(" ")} exited ${result.code}:\n${result.output}${result.error}`,
       });
     }
+    if (
+      options?.expectedStdout !== undefined &&
+      (stripVTControlCharacters(result.output) !== options.expectedStdout || result.error !== "")
+    ) {
+      return yield* DistributionCheckFailed.make({
+        reason: `Expected "${options.expectedStdout.trimEnd()}" on stdout and empty stderr from ${executable} ${args.join(" ")}.\nstdout: ${result.output}\nstderr: ${result.error}`,
+      });
+    }
     return result.output + result.error;
   });
-  const expectOutput = (output: string, expected: string) =>
-    output.includes(expected)
-      ? Effect.void
-      : DistributionCheckFailed.make({
-          reason: `Expected output ${JSON.stringify(expected)} in:\n${output}`,
-        });
 
   const archives: Record<string, string> = {};
   for (const name of ["core", "cli"]) {
     const filename = path.join(artifacts, `${name}.tgz`);
-    yield* run(path.join(root, "packages", name), "bun", [
-      "pm",
-      "pack",
-      "--filename",
-      filename,
-      "--quiet",
-    ]);
+    yield* run(path.join(root, "packages", name), "pnpm", ["pack", "--out", filename, "--silent"]);
+    const files = (yield* run(isolated, "tar", ["-tf", filename])).trim().split("\n");
+    if (
+      !files.includes("package/dist/index.js") ||
+      !files.includes("package/dist/index.d.ts") ||
+      files.some(
+        (file) =>
+          file.startsWith("package/src/") ||
+          file.startsWith("package/test/") ||
+          file.endsWith(".tsbuildinfo"),
+      )
+    ) {
+      return yield* DistributionCheckFailed.make({
+        reason: `${name} must ship compiled ESM and declarations only`,
+      });
+    }
     archives[name] = filename;
   }
   const coreArchive = archives["core"];
@@ -151,92 +169,148 @@ const main = Effect.gen(function* () {
       });
     }
   }
-  const platformVersion = cli.dependencies?.["@effect/platform-bun"];
+  const platformVersion = cli.dependencies?.["@effect/platform-node"];
   const effectVersion = core.dependencies?.["effect"];
-  const sharedPlatformVersion = cli.dependencies?.["@effect/platform-node-shared"];
   const nodeTypes = yield* Schema.decodeEffect(packageJson)(
     yield* fs.readFileString(path.join(root, "node_modules/@types/node/package.json")),
   );
   if (
-    platformVersion === undefined ||
     effectVersion === undefined ||
-    sharedPlatformVersion !== platformVersion
+    platformVersion !== effectVersion ||
+    cli.dependencies?.["effect"] !== effectVersion
   ) {
     return yield* DistributionCheckFailed.make({
-      reason: "Expected explicit Effect/platform dependencies",
+      reason: "Expected matching Effect and Node platform dependencies",
     });
   }
-  yield* fs.writeFileString(
-    path.join(consumer, "package.json"),
-    yield* Schema.encodeEffect(consumerJson)({
-      name: "dotai-isolated-consumer",
-      private: true,
-      type: "module",
-      overrides: { "@urban/dotai-core": `file:${coreArchive}` },
-      dependencies: {
-        "@urban/dotai-core": `file:${coreArchive}`,
-        "@effect/platform-bun": platformVersion,
-        "@effect/platform-node-shared": sharedPlatformVersion,
-        "@types/node": nodeTypes.version,
-        effect: effectVersion,
-      },
-    }),
-  );
-  yield* run(consumer, "bun", ["install", "--offline", "--ignore-scripts"]);
-  const isolatedRoot = yield* fs.realPath(isolated);
-  const installedCore = yield* fs.realPath(path.join(consumer, "node_modules/@urban/dotai-core"));
-  if (!installedCore.startsWith(`${isolatedRoot}${path.sep}`)) {
-    return yield* DistributionCheckFailed.make({
-      reason: "Installed packages must not resolve to workspace symlinks",
-    });
-  }
-  yield* fs.copyFile(
-    path.join(root, "scripts/fixtures/core-consumer.ts"),
-    path.join(consumer, "consumer.ts"),
-  );
-  yield* fs.writeFileString(
-    path.join(consumer, "tsconfig.json"),
-    `{
-    "compilerOptions": {
-      "target": "ESNext", "module": "Preserve", "moduleResolution": "Bundler",
-      "strict": true, "noEmit": true, "skipLibCheck": false, "types": ["node"]
-    },
-    "include": ["consumer.ts"]
-  }\n`,
-  );
-  yield* run(consumer, "bun", [
-    path.join(root, "node_modules/typescript/bin/tsc"),
-    "-p",
-    "tsconfig.json",
-  ]);
-  const project = path.join(consumer, "project");
-  const home = path.join(consumer, "home");
-  const source = path.join(consumer, "source");
-  yield* Effect.forEach([project, home, source], (directory) => fs.makeDirectory(directory));
-  yield* expectOutput(
-    yield* run(consumer, "bun", ["consumer.ts", project, home, source]),
-    "public core consumer passed",
+
+  const verifyConsumer = Effect.fn("DistributionCheck.verifyConsumer")(function* <A, E, R>(
+    directory: string,
+    name: "core" | "cli",
+    fixture: string,
+    exercise: Effect.Effect<A, E, R>,
+  ) {
+    const isCore = name === "core";
+    const dependency = isCore ? core.name : cli.name;
+    yield* fs.makeDirectory(directory, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(directory, "package.json"),
+      yield* Schema.encodeEffect(consumerJson)({
+        name: `dotai-isolated-${name}`,
+        private: true,
+        type: "module",
+        dependencies: {
+          [dependency]: `file:../artifacts/${name}.tgz`,
+          "@types/node": nodeTypes.version,
+          ...(isCore
+            ? { "@effect/platform-node": platformVersion, effect: effectVersion }
+            : undefined),
+        },
+      }),
+    );
+    // Resolve just the unpublished core dependency from the verified local archive.
+    if (!isCore) {
+      yield* fs.writeFileString(
+        path.join(directory, "pnpm-workspace.yaml"),
+        'overrides:\n  "@urban/dotai-core": "file:../artifacts/core.tgz"\n',
+      );
+    }
+    yield* run(directory, "pnpm", ["install", "--prefer-offline", "--ignore-scripts"]);
+    const installed = yield* fs.realPath(path.join(directory, "node_modules", dependency));
+    if (!installed.startsWith(`${isolated}${path.sep}`)) {
+      return yield* DistributionCheckFailed.make({
+        reason: "Installed packages must not resolve to workspace symlinks",
+      });
+    }
+    yield* fs.copyFile(path.join(root, fixture), path.join(directory, "consumer.ts"));
+    const compilerArgs = [
+      "--target",
+      "ES2024",
+      "--module",
+      "NodeNext",
+      "--strict",
+      "--types",
+      "node",
+      "--skipLibCheck",
+      "false",
+      "--pretty",
+      "false",
+      "consumer.ts",
+    ];
+    const tsrsArgs = [
+      path.join(root, "node_modules/tsrs/bin/tsrs"),
+      "--noEmit",
+      "--fast",
+      ...compilerArgs,
+    ];
+    yield* run(directory, process.execPath, [
+      path.join(root, "node_modules/typescript/bin/tsc"),
+      ...compilerArgs,
+    ]);
+    yield* run(directory, process.execPath, tsrsArgs);
+    const result = yield* exercise;
+
+    // Hide only the disposable install's declaration. Reuse the emitted JS unchanged.
+    const entry = path.join(installed, "dist/index.d.ts");
+    const backup = path.join(directory, "index.d.ts.bak");
+    yield* Effect.acquireUseRelease(
+      fs.rename(entry, backup),
+      () =>
+        Effect.gen(function* () {
+          yield* exercise;
+          const diagnostics = yield* run(directory, process.execPath, tsrsArgs, {
+            expectedExit: 2,
+          });
+          const errors = diagnostics.split("\n").filter((line) => line.includes("error TS"));
+          if (
+            errors.length === 0 ||
+            !errors.every(
+              (line) =>
+                line.startsWith("consumer.ts(") &&
+                line.includes(
+                  `error TS7016: Could not find a declaration file for module '${dependency}'.`,
+                ),
+            )
+          ) {
+            return yield* DistributionCheckFailed.make({
+              reason: `Expected only TS7016 for ${dependency} without its entry declaration:\n${diagnostics}`,
+            });
+          }
+        }),
+      () => fs.rename(backup, entry).pipe(Effect.orDie),
+    );
+    yield* Effect.log(
+      `${dependency} passed TSRS. Without index.d.ts, JavaScript ran and TSRS reported TS7016.`,
+    );
+    return result;
+  });
+  const exerciseCore = Effect.gen(function* () {
+    // Each invocation registers a skill and initializes a repository in a fresh home.
+    const data = yield* fs.makeTempDirectoryScoped({ directory: consumer });
+    const project = path.join(data, "project");
+    const home = path.join(data, "home");
+    const source = path.join(data, "source");
+    yield* Effect.forEach([project, home, source], (directory) => fs.makeDirectory(directory));
+    yield* expectOutput(
+      yield* run(consumer, process.execPath, ["consumer.js", project, home, source]),
+      "public core consumer passed",
+    );
+    return source;
+  });
+  const source = yield* verifyConsumer(
+    consumer,
+    "core",
+    "scripts/fixtures/core-consumer.ts",
+    exerciseCore,
   );
 
   const cliConsumer = path.join(isolated, "cli-consumer");
-  yield* fs.makeDirectory(cliConsumer);
-  yield* fs.writeFileString(
-    path.join(cliConsumer, "package.json"),
-    yield* Schema.encodeEffect(consumerJson)({
-      name: "dotai-isolated-cli",
-      private: true,
-      type: "module",
-      overrides: { "@urban/dotai-core": `file:${coreArchive}` },
-      dependencies: { "@urban/dotai": `file:${cliArchive}` },
-    }),
+  yield* verifyConsumer(
+    cliConsumer,
+    "cli",
+    "packages/cli/test/fixtures/cli-consumer.ts",
+    run(cliConsumer, process.execPath, ["consumer.js"]),
   );
-  yield* run(cliConsumer, "bun", ["install", "--offline", "--ignore-scripts"]);
-  const installedCli = yield* fs.realPath(path.join(cliConsumer, "node_modules/@urban/dotai"));
-  if (!installedCli.startsWith(`${isolatedRoot}${path.sep}`)) {
-    return yield* DistributionCheckFailed.make({
-      reason: "Installed CLI must not resolve to a workspace symlink",
-    });
-  }
   const cliProject = path.join(cliConsumer, "project");
   const cliHome = path.join(cliConsumer, "home");
   yield* fs.makeDirectory(cliProject);
@@ -244,6 +318,10 @@ const main = Effect.gen(function* () {
   const dotai = path.join(cliConsumer, "node_modules/.bin/dotai");
   const runCli = (args: ReadonlyArray<string>, expectedExit = 0) =>
     run(cliProject, dotai, args, { home: cliHome, expectedExit });
+  yield* run(cliProject, dotai, ["--version"], {
+    home: cliHome,
+    expectedStdout: `dotai v${cli.version}\n`,
+  });
   yield* expectOutput(yield* runCli(["--help"]), "registry");
   yield* expectOutput(yield* runCli(["registry", "discover", source]), "alpha");
   yield* expectOutput(
@@ -259,8 +337,8 @@ const main = Effect.gen(function* () {
   yield* runCli(["context", "status"]);
   yield* runCli(["skills", "remove", "alpha", "--non-interactive"]);
   yield* runCli(["registry", "unregister", "alpha", "--non-interactive"]);
-  yield* expectOutput(yield* runCli(["repos", "init"]), "~/.dotai/repos created");
-  yield* expectOutput(yield* runCli(["repos", "list"]), "no repos found");
+  yield* expectOutput(yield* runCli(["repos", "init"]), "✓ ~/.dotai/repos    Created");
+  yield* expectOutput(yield* runCli(["repos", "list"]), "REPOSITORIES  0");
   const config = yield* Schema.decodeEffect(
     Schema.fromJsonString(Schema.Struct({ access: Schema.Literals(["public", "restricted"]) })),
   )(yield* fs.readFileString(path.join(root, ".changeset/config.json")));
@@ -299,23 +377,40 @@ const main = Effect.gen(function* () {
   const probeBin = path.join(isolated, "probe-bin");
   const probeLog = path.join(isolated, "publish-probe.txt");
   yield* fs.makeDirectory(probeBin);
-  yield* fs.copyFile(
-    path.join(root, "scripts/fixtures/publish-probe.sh"),
-    path.join(probeBin, "npm"),
-  );
-  yield* fs.chmod(path.join(probeBin, "npm"), 0o755);
-  const inheritedPath = yield* Config.String("PATH").pipe(Config.withDefault(""));
+  // Changesets selects a publisher from the workspace. Give it no real package
+  // managers, Git, inherited credentials, user config, or network permissions.
+  const publisher = path.join(probeBin, "pnpm");
+  yield* fs.copyFile(path.join(root, "scripts/fixtures/publish-probe.sh"), publisher);
+  yield* fs.chmod(publisher, 0o755);
+  const changeset = yield* path.fromFileUrl(new URL(import.meta.resolve("@changesets/cli/bin.js")));
   yield* run(
     root,
-    path.join(root, "node_modules/.bin/changeset"),
-    ["publish", "--from-pack-dir", artifacts, "--no-git-tag"],
+    process.execPath,
+    [
+      "--permission",
+      "--allow-fs-read=*",
+      "--allow-child-process",
+      changeset,
+      "publish",
+      "--from-pack-dir",
+      artifacts,
+      "--no-git-tag",
+    ],
     {
-      env: { PATH: `${probeBin}:${inheritedPath}`, DOTAI_PUBLISH_PROBE: probeLog },
+      home: isolated,
+      isolatedEnv: {
+        PATH: probeBin,
+        DOTAI_PNPM_VERSION: (yield* run(root, "pnpm", ["--version"])).trim(),
+        DOTAI_PUBLISH_PROBE: probeLog,
+      },
     },
   );
-  const publishArguments = yield* fs.readFileString(probeLog);
-  yield* expectOutput(publishArguments, "core.tgz");
-  yield* expectOutput(publishArguments, "cli.tgz");
+  const publishedPaths = yield* fs.readFileString(probeLog);
+  if (publishedPaths !== `${coreArchive}\n${cliArchive}\n`) {
+    return yield* DistributionCheckFailed.make({
+      reason: "Changesets must hand off exactly the verified core and CLI tarballs in order",
+    });
+  }
   if (artifactOptions.length === 2) {
     const output = path.resolve(root, artifactOptions[1]);
     if (output === root || output === isolated || output === artifacts) {
@@ -330,12 +425,12 @@ const main = Effect.gen(function* () {
     yield* Effect.log(`Verified release artifacts written to ${output}`);
   }
   yield* Effect.log(
-    "Distribution checks passed: concrete packed manifests, isolated public consumer/typecheck, private export rejection, installed CLI workflows, and Changesets artifact handoff (local npm probe; no publication or git tags).",
+    "Distribution checks passed: concrete packed manifests, isolated public consumer/typecheck, private export rejection, installed CLI workflows, and Changesets artifact handoff (isolated pnpm probe; no publication or git tags).",
   );
 }).pipe(Effect.scoped);
 
-const runtime = ManagedRuntime.make(Layer.mergeAll(BunServices.layer, BunCrypto.layerDigest));
-BunRuntime.runMain(
+const runtime = ManagedRuntime.make(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest));
+NodeRuntime.runMain(
   runtime.contextEffect.pipe(
     Effect.flatMap((context) => Effect.provideContext(main, context)),
     Effect.ensuring(runtime.disposeEffect),

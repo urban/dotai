@@ -24,18 +24,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          package-manager-cache: false
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-maple
       - name: Create or update release pull request
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           github-token: ${{ github.token }}
           # Validate here because PRs created by GITHUB_TOKEN do not trigger CI.
-          version-script: bun run release:version && bun run check
+          version-script: pnpm run release:version && pnpm check
           commit-message: "chore: version packages"
           pr-title: "chore: version packages"
           create-github-releases: false
