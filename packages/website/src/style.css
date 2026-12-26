@@ -434,6 +434,9 @@ code {
   padding: 0.06em 0.28em;
   color: var(--ink);
 }
+article a code {
+  text-decoration: inherit;
+}
 article :not(pre) > code {
   display: inline-block;
   max-width: 100%;
