@@ -30,11 +30,10 @@ const check = Effect.gen(function* () {
       }
     });
     if (href === "/") {
-      assert.equal($('main a[href="/docs/installation/"]').first().text().trim(), "Get started");
-      assert.equal(
-        $('main a[href="https://github.com/urban/dotai"]').text().trim(),
-        "View on GitHub",
-      );
+      assert.equal($('main a[href="/docs/installation/"]').text().trim(), "Get started");
+      assert.equal($('main a[href="/docs/reference/"]').text().trim(), "Command reference");
+      assert.equal($('header a[href="https://github.com/urban/dotai"]').text().trim(), "GitHub");
+      assert.equal($('header a[href="/docs/"]').text().trim(), "Docs");
       assert.equal($("header [aria-current]").length, 0);
     }
     if (href.startsWith("/docs/")) {
