@@ -1,7 +1,7 @@
-const footer = document.querySelector("footer");
-if (footer !== null) {
+const theme = document.querySelector<HTMLFieldSetElement>("footer fieldset");
+if (theme !== null) {
   const root = document.documentElement;
-  const options = footer.querySelectorAll<HTMLInputElement>('input[name="theme"]');
+  const options = theme.querySelectorAll<HTMLInputElement>('input[name="theme"]');
   const key = "dotai-theme";
   const select = (choice: string | null) => {
     if (choice === "light" || choice === "dark") {
@@ -41,7 +41,7 @@ if (footer !== null) {
       }
     });
   });
-  footer.hidden = false;
+  theme.hidden = false;
 }
 
 const message = document.querySelector('[role="status"]');

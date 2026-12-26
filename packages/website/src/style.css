@@ -146,7 +146,8 @@ figcaption {
   height: 4.35rem;
   gap: clamp(1rem, 3.8vw, 2.35rem);
 }
-.mast a {
+.mast a,
+footer a {
   display: flex;
   align-items: center;
   min-height: 2.25rem;
@@ -175,10 +176,8 @@ figcaption {
   height: 2px;
   background: var(--accent);
 }
-.llms {
-  margin-left: auto;
-}
 .project {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -201,10 +200,14 @@ footer {
   border-top: 1px solid var(--line);
 }
 footer .frame {
-  justify-content: end;
+  column-gap: clamp(0.5rem, 2.25vw, 1.5rem);
   padding-block: 1.125rem;
 }
-footer fieldset {
+footer small {
+  margin-right: auto;
+  font-size: 0.775rem;
+}
+footer fieldset:not([hidden]) {
   display: flex;
   margin: 0;
   border: 0;
@@ -497,6 +500,7 @@ pre code {
   display: block;
   color: var(--body);
 }
+footer a,
 .actions,
 .pager small {
   font: 400 0.775rem/1.7 var(--mono);
@@ -598,6 +602,19 @@ pre code {
   }
   .pager a {
     padding: 0.65rem;
+  }
+}
+@media (max-width: 24rem) {
+  footer .frame {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  footer a {
+    justify-self: start;
+  }
+  footer fieldset {
+    grid-column: 2;
+    grid-row: 1 / 3;
   }
 }
 @media (max-width: 23rem) {

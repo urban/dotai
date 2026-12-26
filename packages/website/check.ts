@@ -31,17 +31,23 @@ const check = Effect.gen(function* () {
       }
     });
     const github = "https://github.com/urban/dotai";
-    assert.equal($('header a[href="/"]').text(), "dotai", href);
-    assert.equal($('header a[href="/docs/"]').text(), "Docs", href);
-    assert.equal($('header a[href="/llms.txt"]').text(), "llms.txt", href);
-    assert.equal($(`header a[href="${github}"]`).attr("aria-label"), "GitHub", href);
-    assert.equal(
-      $(`header a[href="${github}/blob/main/docs/releases/${cli.version}.md"]`).text(),
-      `v${cli.version}`,
+    assert.deepEqual(
+      $("header a")
+        .toArray()
+        .map((link) => [$(link).attr("href"), $(link).text().trim()]),
+      [
+        ["/", "dotai"],
+        ["/docs/", "Docs"],
+        [`${github}/blob/main/docs/releases/${cli.version}.md`, `v${cli.version}`],
+        [github, ""],
+      ],
       href,
     );
+    assert.equal($(`header a[href="${github}"][aria-label="GitHub"] svg`).length, 1, href);
+    assert.match($("footer").text(), /© \d{4} Urban Faubion/u, href);
+    assert.equal($('footer:not([hidden]) a[href="/llms.txt"]').text(), "llms.txt", href);
     assert.deepEqual(
-      $('footer [aria-label="Theme"] input[type="radio"]')
+      $('footer [aria-label="Theme"][hidden] input[type="radio"]')
         .toArray()
         .map((input) => $(input).attr("aria-label")),
       ["System", "Light", "Dark"],

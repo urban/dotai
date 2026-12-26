@@ -247,8 +247,11 @@ See [website development](README.md#documentation-website) to run the site.
 The [layout](packages/website/src/layout.ts) gives every page the same skip link,
 sticky masthead and footer. Keep the orange **dot** and foreground **ai** together
 as one wordmark. Follow **Docs** from the homepage and check that the links stay
-in place when the scrollbar appears. The GitHub icon opens the repository and
-the CLI version beside it links to that version’s release notes.
+in place when the scrollbar appears. The CLI version links to its release
+notes and comes before the GitHub icon, which opens the repository.
+The footer shows the copyright on the left and links to `llms.txt` before
+the theme control. Check that the notice and link remain visible and the
+link opens the Markdown index with JavaScript disabled.
 
 The [shared styles](packages/website/src/style.css) set the type and palette
 for both the homepage and manual. Link underlines match the text at rest

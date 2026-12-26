@@ -1,4 +1,5 @@
 import cli from "@urban/dotai/package.json" with { type: "json" };
+import { DateTime } from "effect";
 import { escapeHtml } from "./content.js";
 
 export type Assets = {
@@ -14,10 +15,9 @@ export const arrow = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13
 const header = (section: Section) => `<header class="mast"><div class="frame">
  <a href="/" class="mark" aria-label="dotai home"><span>dot</span>ai</a>
  <a href="/docs/" class="docs"${section === "docs" ? ' aria-current="location"' : ""}>Docs</a>
- <a href="/llms.txt" class="llms">llms.txt</a>
  <div class="project">
-  <a href="${github}" aria-label="GitHub">${githubMark}</a>
   <a href="${github}/blob/main/docs/releases/${cli.version}.md" aria-label="v${cli.version} release notes">v${cli.version}</a>
+  <a href="${github}" aria-label="GitHub">${githubMark}</a>
  </div>
  </div></header>`;
 
@@ -25,8 +25,10 @@ const themeOption = (name: "System" | "Light" | "Dark", icon: string) =>
   `<label title="${name}"><input type="radio" autocomplete="off" name="theme" value="${name.toLowerCase()}" aria-label="${name}">
    <svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></label>`;
 
-const footer = `<footer hidden><div class="frame">
- <fieldset aria-label="Theme">
+const footer = `<footer><div class="frame">
+ <small>© ${DateTime.getPartUtc(DateTime.nowUnsafe(), "year")} Urban Faubion</small>
+ <a href="/llms.txt">llms.txt</a>
+ <fieldset hidden aria-label="Theme">
   ${themeOption("System", '<rect x="2.5" y="3.5" width="19" height="13.5" rx="1.5"/><path d="M6.5 20.5h11"/>')}
   ${themeOption("Light", '<circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>')}
   ${themeOption("Dark", '<path d="M21 15a10 10 0 0 1-12-12 9.5 9.5 0 1 0 12 12Z"/>')}
