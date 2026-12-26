@@ -1,10 +1,3 @@
-:root {
-  --paper: light-dark(#fafaf9, #101011);
-  --ink: light-dark(#141414, #fafaf9);
-  --body: light-dark(#545454, #bdbdbc);
-  --line: light-dark(#dfdfdd, #303031);
-  --accent: #ff4821;
-}
 body {
   min-height: 100svh;
 }
@@ -15,15 +8,10 @@ body {
 footer {
   position: static;
   border: 0;
-  font: 400 0.835rem/1.5 var(--mono);
-  letter-spacing: 0;
 }
 .mast .frame {
   height: clamp(4.5rem, 10vh, 6.5rem);
   gap: clamp(1rem, 2.5vw, 2.25rem);
-}
-.mark svg {
-  width: 3rem;
 }
 .docs {
   margin-left: auto;
@@ -31,7 +19,6 @@ footer {
 .github {
   margin-left: 0;
 }
-.github svg,
 .cta svg {
   width: 0.9rem;
   height: 0.9rem;
@@ -42,29 +29,11 @@ footer {
   margin-inline: -0.6rem;
   border: 0;
 }
-#theme svg {
-  stroke-width: 1.5;
-}
 footer .frame {
   justify-content: end;
-  color: var(--body);
-  font-size: 0.775rem;
   border-top: 1px solid var(--line);
   gap: 2rem;
   padding-block: 1.5rem;
-}
-a:hover,
-button:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-}
-#theme:hover {
-  color: var(--accent);
-}
-::selection {
-  color: var(--paper);
-  background: var(--ink);
 }
 .home {
   flex: 1;
@@ -75,8 +44,6 @@ button:hover {
 }
 .home h1 {
   font-size: clamp(2.75rem, 5vw, 4.5rem);
-  font-weight: 350;
-  letter-spacing: -0.045em;
   line-height: 1.07;
 }
 .home p {

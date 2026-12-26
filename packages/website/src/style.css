@@ -13,14 +13,12 @@
 }
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fdfefd, #101416);
-  --ink: light-dark(#12181d, #f1f5f6);
-  --body: light-dark(#38434b, #c3ced3);
-  --muted: light-dark(#58676f, #a1b0b6);
-  --line: light-dark(#dde3e5, #303b40);
-  --soft: light-dark(#f4f7f7, #192024);
-  --accent: light-dark(#00766e, #50e0cc);
-  --wash: light-dark(#e2f6f2, #153534);
+  --paper: light-dark(#fafaf9, #101011);
+  --ink: light-dark(#141414, #fafaf9);
+  --body: light-dark(#545454, #bdbdbc);
+  --line: light-dark(#dfdfdd, #303031);
+  --accent: #ff4821;
+  --soft: light-dark(#f2f2f0, #1b1b1c);
   --mono: "JetBrains Mono", monospace;
   font:
     16px/1.7 Inter,
@@ -80,17 +78,23 @@ button {
 a:hover,
 button:hover,
 summary:hover {
-  color: var(--accent);
+  color: var(--ink);
+  text-decoration-line: underline;
+  text-underline-offset: 0.3em;
 }
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.rail :focus-visible,
+pre:focus-visible {
+  outline-offset: -2px;
+}
 main:focus {
   outline: none;
 }
 ::selection {
-  background: var(--accent);
+  background: var(--ink);
   color: var(--paper);
 }
 svg {
@@ -120,8 +124,8 @@ svg {
 }
 .mast,
 footer {
-  font-size: 0.91rem;
-  font-weight: 550;
+  font: 400 0.835rem/1.5 var(--mono);
+  letter-spacing: 0;
 }
 .mast {
   background: var(--paper);
@@ -147,7 +151,7 @@ figcaption,
   color: var(--ink);
 }
 .mark svg {
-  width: 3.6rem;
+  width: 3rem;
   height: 2rem;
   stroke: none;
 }
@@ -168,12 +172,21 @@ figcaption,
   margin-left: auto;
 }
 .github svg {
-  width: 0.85rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  stroke-width: 1.45;
   margin-left: 0.16rem;
 }
 #theme {
   border-left: 1px solid var(--line);
   padding-left: 1.35rem;
+}
+#theme svg {
+  stroke-width: 1.5;
+}
+#theme:hover,
+figcaption button:hover {
+  color: var(--accent);
 }
 #theme[aria-pressed="true"] .moon,
 #theme[aria-pressed="false"] .sun,
@@ -183,9 +196,9 @@ figcaption,
 footer {
   margin-top: auto;
   border-top: 1px solid var(--line);
-  color: var(--muted);
 }
 footer .frame {
+  font-size: 0.775rem;
   flex-wrap: wrap;
   padding-block: 1.9rem;
   gap: 1.25rem;
@@ -210,14 +223,18 @@ footer svg {
   overflow: auto;
 }
 .rail,
-.mobile,
-.actions {
+.mobile {
   font-size: 0.88rem;
-  color: var(--muted);
-  font-weight: 480;
 }
 .manual strong {
-  font-weight: 650;
+  font-weight: 550;
+}
+.rail strong,
+.mobile strong,
+.mobile > details > summary,
+.category {
+  font: 450 0.8rem/1.8 var(--mono);
+  letter-spacing: 0;
 }
 .rail strong,
 .mobile strong {
@@ -254,28 +271,34 @@ nav summary {
   background: var(--soft);
 }
 [aria-current="page"] {
-  color: var(--accent);
-  background: var(--wash);
-  font-weight: 610;
+  color: var(--ink);
+  background: var(--soft);
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 500;
 }
 .outline nav {
   border-left: 1px solid var(--line);
   padding-left: 1rem;
 }
-.category {
-  font: 600 0.8rem/1.8 var(--mono);
-  color: var(--accent);
+.category::before {
+  content: "";
+  display: inline-block;
+  width: 0.44rem;
+  height: 0.44rem;
+  margin-right: 0.55rem;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.06rem;
 }
 h1 {
   margin-block: 0.65rem 1.1rem;
   font-size: clamp(2.3rem, 4vw, 3.1rem);
   line-height: 1.12;
   letter-spacing: -0.045em;
-  font-weight: 690;
+  font-weight: 350;
 }
 .actions {
   gap: 1rem;
-  font-size: 0.8rem;
   margin-bottom: 1.8rem;
 }
 .actions button:not([hidden]) {
@@ -288,11 +311,6 @@ h1 {
 }
 .actions svg {
   width: 0.95rem;
-}
-.source {
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 0.25rem;
 }
 article {
   overflow-wrap: anywhere;
@@ -311,20 +329,28 @@ h3 {
   font-size: 1.53rem;
   line-height: 1.28;
   letter-spacing: -0.036em;
-  font-weight: 670;
+  font-weight: 425;
 }
 h3 {
   font-size: 1.23rem;
+  font-weight: 475;
 }
 h2 + p,
 h3 + p {
   margin-top: 0.78rem;
 }
 article a {
-  color: var(--accent);
-  font-weight: 530;
-  text-decoration: underline;
-  text-underline-offset: 0.21rem;
+  color: var(--ink);
+  font-weight: 450;
+}
+article a,
+.source {
+  text-decoration: underline var(--accent);
+  text-underline-offset: 0.23rem;
+}
+article a:hover,
+.source:hover {
+  text-decoration-thickness: 2px;
 }
 ul,
 ol {
@@ -338,7 +364,7 @@ li::marker {
   color: var(--accent);
 }
 code {
-  font: 500 0.86em/1.65 var(--mono);
+  font: 400 0.86em/1.65 var(--mono);
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: 0.3rem;
@@ -361,8 +387,7 @@ figcaption {
   height: 2.6rem;
   border-bottom: 1px solid var(--line);
   padding-inline: 1.12rem 0.65rem;
-  font: 500 0.76rem var(--mono);
-  color: var(--muted);
+  font: 400 0.76rem var(--mono);
   justify-content: space-between;
 }
 figcaption button {
@@ -381,7 +406,6 @@ pre code {
   border: 0;
   padding: 0;
   background: none;
-  font-weight: 450;
 }
 .pager {
   margin-top: 3rem;
@@ -389,13 +413,17 @@ pre code {
   border-top: 1px solid var(--line);
   gap: 1rem;
   font-size: 0.98rem;
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: 475;
+  color: var(--ink);
 }
 .pager small {
   display: block;
-  color: var(--muted);
-  font-weight: 450;
+  color: var(--body);
+}
+.actions,
+.pager small {
+  font: 400 0.775rem/1.7 var(--mono);
+  letter-spacing: 0;
 }
 .pager a[rel="next"] {
   margin-left: auto;
@@ -494,8 +522,7 @@ pre code {
   h1 {
     font-size: 2.15rem;
   }
-  .pager,
-  footer {
+  .pager {
     font-size: 0.84rem;
   }
   footer .frame {

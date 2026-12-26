@@ -245,7 +245,12 @@ remote. Repeating the command should turn a green check gray. See the
 
 See [website development](README.md#documentation-website) to run the site.
 The [layout](packages/website/src/layout.ts) owns the masthead, theme control,
-skip link and footer. The [homepage](packages/website/src/home.ts) at `/` introduces
+skip link, logo and footer. The [shared styles](packages/website/src/style.css)
+set the type and palette for both the homepage and manual. Use orange for
+accents such as link underlines and the current page marker, keeping text
+legible in both themes.
+
+The [homepage](packages/website/src/home.ts) at `/` introduces
 the CLI beside a [skill folder](packages/website/public/skill-library.svg).
 Keep the explanation short so the two paths into the manual are easy to find.
 Review the [layout](packages/website/src/home.css) in both themes at desktop
