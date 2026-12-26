@@ -41,6 +41,9 @@ const isCoveredByTypeScript = (path: string) =>
   (path.startsWith("packages/core/test/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/src/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/test/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/website/src/") && path.endsWith(".ts")) ||
+  path === "packages/website/vite.config.ts" ||
+  path === "packages/website/check.ts" ||
   (path.startsWith("scripts/") && path.endsWith(".ts")) ||
   rootToolFiles.has(path);
 

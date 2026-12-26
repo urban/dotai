@@ -1,0 +1,95 @@
+import { callbackify } from "node:util";
+import { NodeFileSystem } from "@effect/platform-node";
+import { Effect, FileSystem } from "effect";
+import { defineConfig } from "vite";
+import { article, overview } from "./src/content.js";
+import { renderDocs } from "./src/docs.js";
+
+type Assets = import("./src/layout.js").Assets;
+
+const files = (assets: Assets) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const pages = yield* Effect.forEach(
+      ["index", "installation", "first-skill", "how-it-works"],
+      (name) =>
+        fs.readFileString(`content/${name}.md`).pipe(
+          Effect.map((source) =>
+            article({
+              href: name === "index" ? "/docs/" : `/docs/${name}/`,
+              section: "Getting started",
+              source,
+            }),
+          ),
+        ),
+    );
+    const output = new Map<string, string>([["/llms.txt", overview(pages)]]);
+    for (const family of ["inter", "jetbrains-mono"]) {
+      output.set(
+        `/assets/${family}-LICENSE.txt`,
+        yield* fs.readFileString(`node_modules/@fontsource-variable/${family}/LICENSE`),
+      );
+    }
+    for (const page of pages) {
+      if (output.has(page.href)) {
+        throw new Error(`Duplicate route ${page.href}`);
+      }
+      const html = renderDocs({ assets, pages, current: page });
+      output.set(page.href, html);
+      output.set(`${page.href}index.md`, page.source);
+      if (page.href === "/docs/") {
+        output.set("/", html);
+      }
+    }
+    return output;
+  }).pipe(Effect.provide(NodeFileSystem.layer), Effect.runPromise);
+
+export default defineConfig({
+  appType: "mpa",
+  build: {
+    rolldownOptions: {
+      input: { client: "src/client.ts", style: "src/style.css" },
+      output: { entryFileNames: "[name].js", assetFileNames: "assets/[name][extname]" },
+    },
+  },
+  plugins: [
+    {
+      name: "dotai-pages",
+      configureServer(server) {
+        server.middlewares.use((request, response, next) => {
+          const path = request.url?.split("?")[0] ?? "";
+          if (!path.endsWith("/") && !path.endsWith(".md") && path !== "/llms.txt") {
+            return next();
+          }
+          callbackify(files)(
+            { script: "/src/client.ts", stylesheet: "/src/style.css" },
+            (error, output) => {
+              if (error !== null) {
+                return next(error);
+              }
+              const page = output.get(path);
+              if (page === undefined) {
+                return next();
+              }
+              const type = path.endsWith("/")
+                ? "html"
+                : path.endsWith(".md")
+                  ? "markdown"
+                  : "plain";
+              response.writeHead(200, { "Content-Type": `text/${type}; charset=utf-8` });
+              response.end(page);
+            },
+          );
+        });
+      },
+      generateBundle() {
+        return files({ script: "/client.js", stylesheet: "/assets/style.css" }).then((output) => {
+          for (const [path, source] of output) {
+            const fileName = path.slice(1) + (path.endsWith("/") ? "index.html" : "");
+            this.emitFile({ type: "asset", fileName, source });
+          }
+        });
+      },
+    },
+  ],
+});

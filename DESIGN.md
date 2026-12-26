@@ -240,3 +240,17 @@ Check an unchanged clone, an available fast-forward and a checkout without a
 remote. Repeating the command should turn a green check gray. See the
 [command tests](packages/cli/test/dotai-repos.test.ts) and
 [terminal tests](packages/cli/test/work-indicator.test.ts).
+
+## Documentation website
+
+See [website development](README.md#documentation-website) to run the site.
+The [layout](packages/website/src/layout.ts) owns the masthead, theme control,
+skip link and footer. The [manual](packages/website/src/docs.ts) adds navigation,
+the article, code examples and links to its Markdown. Review `/docs/first-skill/`
+at desktop and phone widths, including both mobile menus with JavaScript off.
+
+The [browser script](packages/website/src/client.ts) enables copying when the
+clipboard is available and remembers an explicit theme across pages. Try both
+themes, reload and clear site storage to return to the system preference.
+Without storage the toggle lasts for the current page. Without clipboard access,
+readers can select code or open the Markdown directly.

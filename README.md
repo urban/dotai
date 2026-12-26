@@ -61,7 +61,7 @@ pnpm check
 
 `pnpm check` runs the source guard, lint probes, formatting, type-aware
 Cloudflare and Effect linting, the TypeScript build, TSRS type checks,
-Vitest, trace checks and distribution verification. Run
+Vitest, website checks, trace checks and distribution verification. Run
 `pnpm run check:diagnostics` to verify that the presets reject dropped Effects,
 missing services, lost promises, unsafe assignments and loose equality in
 source and test files. It also verifies that Oxlint rejects assertion-free
@@ -89,6 +89,19 @@ Review automatic fixes before committing. CI rejects uncommitted repairs.
 Use `pnpm run test:watch` while working on tests. To enable the pre-commit
 check, inspect any existing hooks and run `pnpm run hooks:install`. Lefthook
 stages fixes on paths already staged and stops on conflicts with local edits.
+
+### Documentation website
+
+Run `pnpm website:dev` and open `/docs/` at the printed local URL. Refresh after
+editing an article. Run `pnpm website:build` to generate the static site in
+`packages/website/dist/`. Serve that directory at the site root with directory
+indexes enabled. `pnpm check:website` rebuilds and checks internal links, anchors
+and Markdown companions.
+
+Write articles in [content](packages/website/content/) with one plain-text title,
+an opening paragraph and distinct section headings. Add each article to the
+ordered list in [vite.config.ts](packages/website/vite.config.ts). The same
+source supplies HTML, a neighboring `index.md` and an entry in `/llms.txt`.
 
 ### Local traces
 

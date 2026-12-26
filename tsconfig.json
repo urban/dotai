@@ -15,6 +15,9 @@
     },
     {
       "path": "./packages/cli/tsconfig.test.json"
+    },
+    {
+      "path": "./packages/website"
     }
   ]
 }
