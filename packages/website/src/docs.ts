@@ -39,26 +39,17 @@ export const renderDocs = ({
     entries
       .map(
         (page) =>
-          `<a href="${page.href}"${page === current ? ' aria-current="page"' : ""}${page.command === undefined ? "" : ` aria-label="${escapeHtml(page.title)}"`}>${escapeHtml(page.command?.name ?? page.title)}</a>`,
+          `<a href="${page.href}"${page === current ? ' aria-current="page"' : ""}${page.command === undefined ? "" : ` class="command" aria-label="${escapeHtml(page.title)}"`}>${escapeHtml(page.command?.name ?? page.title)}</a>`,
       )
       .join("");
-  const menu = `<nav aria-label="Documentation">${Object.entries(
-    Object.groupBy(pages, (page) => page.section),
-  )
-    .map(([section, entries]) => {
-      const groups = Object.groupBy(entries ?? [], (page) => page.command?.group ?? "");
-      const itemsByGroup = Object.entries(groups)
-        .map(([group, items]) =>
-          group === ""
-            ? links(items ?? [])
-            : `<details class="commands"${current.command?.group === group ? " open" : ""}><summary>dotai ${escapeHtml(group)}</summary>${links(items ?? [])}</details>`,
-        )
-        .join("");
-      return section === current.section
-        ? `<strong>${escapeHtml(section)}</strong>${itemsByGroup}`
-        : `<details><summary>${escapeHtml(section)}</summary>${itemsByGroup}</details>`;
-    })
-    .join("")}</nav>`;
+  const sections = Map.groupBy(pages, (page) =>
+    page.command === undefined ? page.section : `dotai ${page.command.group}`,
+  );
+  const menu = `<nav aria-label="Documentation">${Array.from(
+    sections,
+    ([section, entries]) =>
+      `<details open><summary>${escapeHtml(section)}</summary>${links(entries)}</details>`,
+  ).join("")}</nav>`;
   const outline = `<nav aria-label="On this page">${current.headings
     .map(({ id, text }) => `<a href="#${escapeHtml(id)}">${escapeHtml(text)}</a>`)
     .join("")}</nav>`;

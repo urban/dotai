@@ -269,15 +269,13 @@ footer label:has(:focus-visible) {
 .manual strong {
   font-weight: 550;
 }
-.rail strong,
-.mobile strong,
+.outline strong,
 .mobile > details > summary,
 .category {
   font: 450 0.8rem/1.8 var(--mono);
   letter-spacing: 0;
 }
-.rail strong,
-.mobile strong {
+.outline strong {
   display: block;
   margin-bottom: 0.7rem;
 }
@@ -286,10 +284,7 @@ footer label:has(:focus-visible) {
   padding: 0.34rem 0;
   line-height: 1.55;
 }
-.manual :where(nav:not(.pager)) :is(a, details) + strong {
-  margin-top: 1.5rem;
-}
-.manual :where(.sidebar, .mobile > details:first-child) nav a {
+.manual nav :where(details) > a {
   padding: 0.43rem 0.8rem;
   border-radius: 0.45rem;
   margin-block: 0.12rem;
@@ -314,21 +309,23 @@ summary::before {
 details[open] > summary::before {
   transform: translateY(-0.1rem) rotate(135deg);
 }
-nav summary {
-  padding: 0.43rem 0.8rem;
-  color: var(--ink);
+nav details + details {
+  margin-top: 0.9rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
 }
-nav details[open] > summary {
+nav summary {
+  padding: 0.35rem 0.35rem 0.35rem 0;
+  color: var(--ink);
   font-weight: 550;
 }
-nav details > :is(a, details) {
-  margin-left: 1.65rem;
+nav summary::before {
+  order: 1;
+  margin-left: auto;
+  color: var(--body);
 }
-.commands a {
+nav .command {
   font-family: var(--mono);
-}
-.sidebar strong {
-  padding-left: 0.8rem;
 }
 .sidebar a:hover,
 .mobile a:hover {

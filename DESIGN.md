@@ -267,16 +267,20 @@ and **Command reference** to the command list. Docs should become active on
 entering the manual.
 
 The [manual](packages/website/src/docs.ts) adds navigation,
-the article, code examples and links to its Markdown. Review `/docs/first-skill/`
+the article, code examples and links to its Markdown. Keep navigation two levels
+deep. **Getting started**, **Guides**, **Reference** and each command group
+open by default with page links directly below them. Separate sections with
+fine rules and put the chevron at the end of each heading. Review `/docs/first-skill/`
 at desktop and phone widths, including both mobile menus with JavaScript off.
 
 The [command reference](packages/website/src/reference.ts) generates an overview
-and one article per subcommand. From `/docs/reference/`, expand a command group
-with the keyboard. Check that the chevron turns down and the commands appear
+and one article per subcommand. From `/docs/reference/`, collapse and reopen a
+command group with the keyboard. Check that the chevron turns down and the commands appear
 indented. Hover over **Previous** and **Next** and check that the background
 changes without underlining the text. Follow a command link.
-On `/docs/reference/repos/delete/` the repository group should open with the
-current command marked. Check this in the sidebar and in **Browse docs** on a phone.
+On `/docs/reference/repos/delete/` the sidebar should scroll to show the current
+command without moving the article or focus. Check that **Browse docs** on a
+phone marks the same command.
 
 The [browser script](packages/website/src/client.ts) enables copying when the
 clipboard is available and remembers an explicit theme across pages. In the

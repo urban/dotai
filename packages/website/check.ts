@@ -4,9 +4,21 @@ import cli from "@urban/dotai/package.json" with { type: "json" };
 import { load } from "cheerio";
 import { Effect, FileSystem } from "effect";
 
+const commandGroups = {
+  registry: ["discover", "register", "list", "update", "unregister"],
+  skills: ["add", "list", "refresh", "remove"],
+  repos: ["init", "add", "list", "update", "link", "unlink", "delete"],
+  context: ["add", "sync", "remove", "status"],
+};
+const pageHref = (file: string) => "/" + file.slice(0, -"index.html".length);
+
 const check = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const files = new Set(yield* fs.readDirectory("packages/website/dist", { recursive: true }));
+  const docs = Array.from(files)
+    .filter((file) => file.startsWith("docs/") && file.endsWith("index.html"))
+    .map(pageHref)
+    .toSorted();
   const read = (path: string) => fs.readFileString(`packages/website/dist/${path}`);
   const overview = yield* read("llms.txt");
   const pages = new Map<string, Set<string>>();
@@ -15,7 +27,7 @@ const check = Effect.gen(function* () {
     if (!file.endsWith("index.html")) {
       continue;
     }
-    const href = "/" + file.slice(0, -"index.html".length);
+    const href = pageHref(file);
     const $ = load(yield* read(file));
     assert.equal($("main h1").length, 1, href);
     const ids = $("[id]")
@@ -60,10 +72,38 @@ const check = Effect.gen(function* () {
     }
     if (href.startsWith("/docs/")) {
       assert.equal($('header a[aria-current="location"][href="/docs/"]').length, 1, href);
-      assert.ok(
-        $(`nav[aria-label="Documentation"] a[aria-current="page"][href="${href}"]`).length > 0,
-        href,
-      );
+      const menus = $('nav[aria-label="Documentation"]');
+      assert.equal(menus.length, 2, href);
+      menus.each((_, menu) => {
+        const groups = $(menu).children("details[open]");
+        assert.equal($(menu).find("details details").length, 0, href);
+        assert.deepEqual(
+          groups
+            .children("summary")
+            .toArray()
+            .map((heading) => $(heading).text()),
+          [
+            "Getting started",
+            "Guides",
+            "Reference",
+            ...Object.keys(commandGroups).map((group) => `dotai ${group}`),
+          ],
+          href,
+        );
+        const entries = groups.children("a");
+        assert.deepEqual(
+          entries
+            .toArray()
+            .map((link) => $(link).attr("href") ?? "")
+            .toSorted(),
+          docs,
+          href,
+        );
+        const current = entries.filter('[aria-current="page"]');
+        assert.equal(current.length, 1, href);
+        assert.equal(current.attr("href"), href);
+        assert.equal(current.attr("aria-label") ?? current.text(), $("main h1").text(), href);
+      });
       if (href.startsWith("/docs/guides/")) {
         assert.ok(
           $("article a")
@@ -83,19 +123,13 @@ const check = Effect.gen(function* () {
     }
   }
   const reference = load(yield* read("docs/reference/index.html"));
-  for (const [group, commands] of Object.entries({
-    registry: ["discover", "register", "list", "update", "unregister"],
-    skills: ["add", "list", "refresh", "remove"],
-    context: ["add", "sync", "remove", "status"],
-    repos: ["init", "add", "list", "update", "link", "unlink", "delete"],
-  })) {
+  for (const [group, commands] of Object.entries(commandGroups)) {
     for (const command of commands) {
       const href = `/docs/reference/${group}/${command}/`;
       const title = `dotai ${group} ${command}`;
       assert.equal(reference(`article a[href="${href}"]`).text(), title);
       const $ = load(yield* read(href.slice(1) + "index.html"));
       assert.equal($("main h1").text(), title);
-      assert.ok($(`nav details[open] a[aria-current="page"][href="${href}"]`).length > 0, href);
       assert.ok($("article #examples").nextAll("figure").text().includes(title), href);
       assert.ok($("article").text().includes("--help, -h"), href);
       assert.ok(!$("article").text().includes("--wizard"), href);

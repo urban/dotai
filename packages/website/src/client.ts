@@ -44,6 +44,19 @@ if (theme !== null) {
   theme.hidden = false;
 }
 
+const sidebar = document.querySelector(".sidebar");
+if (sidebar !== null) {
+  const current = sidebar.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+  if (
+    current !== null &&
+    current.getBoundingClientRect().bottom > sidebar.getBoundingClientRect().bottom
+  ) {
+    const sectionTop = current.closest("details")?.offsetTop ?? 0;
+    const centered = current.offsetTop - (sidebar.clientHeight - current.offsetHeight) / 2;
+    sidebar.scrollTop = Math.max(sectionTop, centered);
+  }
+}
+
 const message = document.querySelector('[role="status"]');
 let timer: number | undefined;
 const notify = (text: string) => {
