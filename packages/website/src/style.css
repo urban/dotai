@@ -153,6 +153,7 @@ footer a {
   min-height: 2.25rem;
 }
 .mark {
+  column-gap: 0.04em;
   font:
     425 1.8125rem/1 Inter,
     system-ui,
