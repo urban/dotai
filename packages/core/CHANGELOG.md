@@ -1,5 +1,15 @@
 # @urban/dotai-core
 
+## 0.2.1
+
+### Patch Changes
+
+- c4c9c59: Prevent overlapping context changes from overwriting each other's routes and tracked skills. If another writer changes the project after preview, run the command again to review the updated plan.
+- c4c9c59: Ship only current JavaScript and type declarations in both packages, even when an earlier build left files from renamed or deleted modules.
+- c4c9c59: Keep the writer lock through an interrupted registry change, skill installation, refresh, removal or project move. Finish the current change before stopping so a late write cannot overwrite a later command's changes.
+- c4c9c59: Prevent registry and skill changes from starting when their shared lock becomes available too late. The five-second limit applies to acquiring the lock. Batches already in progress can finish.
+- c4c9c59: Keep skill selection read-only when a project moves. Running `dotai skills list` still records and announces a verified move. Local tracing now shows the listing and its registry save.
+
 ## 0.2.0
 
 ### Minor Changes
