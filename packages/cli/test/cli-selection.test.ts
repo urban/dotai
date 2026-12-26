@@ -609,7 +609,10 @@ layer(nodeCoreLayer)("registry and activation selection", (platformIt) => {
               }),
             ),
           );
+          const state = path.join(fixture.homeRoot, ".dotai", "skills-state.json");
+          const before = yield* fs.readFileString(state);
           const output = yield* runSelection(fixture, ["skills", "remove", "--all-targets"]);
+          expect(yield* fs.readFileString(state)).toBe(before);
           expect(output).toContain("Remove skills across all known targets");
           const unwrapped = stripVTControlCharacters(output).replaceAll(/\n {4}/g, "");
           expect(unwrapped).toContain(fixture.projectRoot);

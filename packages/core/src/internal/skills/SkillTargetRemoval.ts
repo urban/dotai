@@ -35,7 +35,7 @@ export const makeSkillTargetRemoval = Effect.gen(function* () {
         continue;
       }
       const { target } = yield* ownership.resolveKnown({ targetId, targetPath: recorded.path });
-      results.push(yield* activations.list(targetInput(target)));
+      results.push(yield* activations.inspect(targetInput(target)));
     }
     return results;
   });

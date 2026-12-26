@@ -275,7 +275,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
         }
         return yield* store.withWriter(
           Option.map(initialState, (state) => state.generation),
-          (current) =>
+          (current, publish) =>
             Effect.gen(function* () {
               const currentManifest = yield* ownership.read(target);
               if (!Equal.equals(initialManifest, currentManifest)) {
@@ -404,13 +404,8 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                   });
                 }
                 const destination = path.join(target.skillsPath, entry.name);
-                let backup:
-                  | {
-                      readonly path: string;
-                      readonly identity: PathIdentity;
-                      readonly digest: ToolboxDigest;
-                    }
-                  | undefined;
+                const previous = manifest;
+                let priorCopy: Extract<OwnedPath, { readonly kind: "copy" }> | undefined;
                 published = true;
                 if (entry.kind === "remove-link") {
                   const actual = yield* ownership.inspect(target, entry.name, entry.activation);
@@ -426,7 +421,6 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                       issue: "changed",
                     });
                   }
-                  yield* fs.remove(destination);
                 } else if (entry.kind !== "remove-missing-link" && entry.observed.kind === "copy") {
                   const actual = yield* ownership.inspect(target, entry.name, entry.activation);
                   if (
@@ -441,9 +435,7 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                       issue: "changed",
                     });
                   }
-                  const retainedPath = yield* writes.retain(destination);
-                  backup = { path: retainedPath, identity: actual.identity, digest: actual.digest };
-                  backups.push(backup);
+                  priorCopy = actual;
                 } else if (Option.isSome(yield* evidence.optional(destination))) {
                   return yield* TargetOwnershipError.make({
                     path: destination,
@@ -452,104 +444,123 @@ const makeSkillActivationMaintenance = Effect.gen(function* () {
                     issue: "changed",
                   });
                 }
-                const nextSkills = { ...manifest.skills };
-                if (entry.kind === "refresh-copy") {
-                  yield* fs.makeDirectory(target.skillsPath, { recursive: true });
-                  yield* fs.rename(entry.staged, destination);
-                  nextSkills[entry.name] = { kind: "copy", snapshot: entry.skill.snapshot };
-                } else {
-                  delete nextSkills[entry.name];
-                }
-                manifest = yield* targets.save(target, { ...manifest, skills: nextSkills });
-                const recorded = state.targets[manifest.targetId];
-                if (entry.kind === "refresh-copy") {
-                  state = yield* store.save({
-                    ...state,
-                    targets: {
-                      ...state.targets,
-                      [manifest.targetId]: {
-                        path: target.rootPath,
-                        skills: {
-                          ...recorded?.skills,
-                          [entry.name]: {
-                            mode: "copy",
-                            registrationId: entry.skill.registrationId,
+                yield* publish((save) =>
+                  Effect.gen(function* () {
+                    let backup: (typeof backups)[number] | undefined;
+                    if (entry.kind === "remove-link") {
+                      yield* fs.remove(destination);
+                    } else if (priorCopy !== undefined) {
+                      const retainedPath = yield* writes.retain(destination);
+                      backup = {
+                        path: retainedPath,
+                        identity: priorCopy.identity,
+                        digest: priorCopy.digest,
+                      };
+                      backups.push(backup);
+                    }
+                    const nextSkills = { ...previous.skills };
+                    if (entry.kind === "refresh-copy") {
+                      yield* fs.makeDirectory(target.skillsPath, { recursive: true });
+                      yield* fs.rename(entry.staged, destination);
+                      nextSkills[entry.name] = { kind: "copy", snapshot: entry.skill.snapshot };
+                    } else {
+                      delete nextSkills[entry.name];
+                    }
+                    manifest = yield* targets.save(target, { ...previous, skills: nextSkills });
+                    const recorded = state.targets[manifest.targetId];
+                    if (entry.kind === "refresh-copy") {
+                      state = yield* save({
+                        ...state,
+                        targets: {
+                          ...state.targets,
+                          [manifest.targetId]: {
+                            path: target.rootPath,
+                            skills: {
+                              ...recorded?.skills,
+                              [entry.name]: {
+                                mode: "copy",
+                                registrationId: entry.skill.registrationId,
+                              },
+                            },
                           },
                         },
-                      },
-                    },
-                  });
-                  authority = Option.some(state);
-                } else if (recorded !== undefined) {
-                  const skills = { ...recorded.skills };
-                  delete skills[entry.name];
-                  state = yield* store.save({
-                    ...state,
-                    targets: {
-                      ...state.targets,
-                      [manifest.targetId]: { path: target.rootPath, skills },
-                    },
-                  });
-                  authority = Option.some(state);
-                }
-                if (entry.kind === "refresh-copy") {
-                  const actual = yield* ownership.inspect(target, entry.name, {
-                    kind: "copy",
-                    snapshot: entry.skill.snapshot,
-                  });
-                  if (
-                    actual.kind !== "copy" ||
-                    !sameDigest(actual.digest, entry.skill.snapshot.digest)
-                  ) {
-                    return yield* TargetOwnershipError.make({
-                      path: destination,
-                      reason: "Refreshed copy could not be verified.",
-                    });
-                  }
-                } else if (Option.isSome(yield* evidence.optional(destination))) {
-                  return yield* TargetOwnershipError.make({
-                    path: destination,
-                    reason:
-                      "Removed path unexpectedly reappeared; preserve it and inspect ownership.",
-                  });
-                }
-                yield* targets.verifySaved(target, manifest, authority);
+                      });
+                      authority = Option.some(state);
+                    } else if (recorded !== undefined) {
+                      const skills = { ...recorded.skills };
+                      delete skills[entry.name];
+                      state = yield* save({
+                        ...state,
+                        targets: {
+                          ...state.targets,
+                          [manifest.targetId]: { path: target.rootPath, skills },
+                        },
+                      });
+                      authority = Option.some(state);
+                    }
+                    if (entry.kind === "refresh-copy") {
+                      const actual = yield* ownership.inspect(target, entry.name, {
+                        kind: "copy",
+                        snapshot: entry.skill.snapshot,
+                      });
+                      if (
+                        actual.kind !== "copy" ||
+                        !sameDigest(actual.digest, entry.skill.snapshot.digest)
+                      ) {
+                        return yield* TargetOwnershipError.make({
+                          path: destination,
+                          reason: "Refreshed copy could not be verified.",
+                        });
+                      }
+                    } else if (Option.isSome(yield* evidence.optional(destination))) {
+                      return yield* TargetOwnershipError.make({
+                        path: destination,
+                        reason:
+                          "Removed path unexpectedly reappeared; preserve it and inspect ownership.",
+                      });
+                    }
+                    yield* targets.verifySaved(target, manifest, authority);
+                    if (backup !== undefined) {
+                      const prior = backup;
+                      yield* Effect.gen(function* () {
+                        if (!sameDigest(yield* toolbox.digest(prior.path), prior.digest)) {
+                          return yield* TargetOwnershipError.make({
+                            path: prior.path,
+                            reason: "Retained prior copy changed; preserve it.",
+                          });
+                        }
+                        yield* writes.removeDirectory(prior.path, prior.identity);
+                        backups = backups.filter((entry) => entry.path !== prior.path);
+                      }).pipe(
+                        Effect.catch((error) =>
+                          Effect.sync(() => {
+                            retained.push({ path: prior.path, reason: String(error) });
+                          }),
+                        ),
+                      );
+                    }
+                  }),
+                );
                 yield* report(entry.name, "Changed");
                 completed.push({
                   name: entry.name,
                   status: entry.kind === "refresh-copy" ? "refreshed" : "removed",
                 });
                 changed = true;
-                if (backup !== undefined) {
-                  const prior = backup;
-                  yield* Effect.gen(function* () {
-                    if (!sameDigest(yield* toolbox.digest(prior.path), prior.digest)) {
-                      return yield* TargetOwnershipError.make({
-                        path: prior.path,
-                        reason: "Retained prior copy changed; preserve it.",
-                      });
-                    }
-                    yield* writes.removeDirectory(prior.path, prior.identity);
-                    backups = backups.filter((entry) => entry.path !== prior.path);
-                  }).pipe(
-                    Effect.catch((error) =>
-                      Effect.sync(() => {
-                        retained.push({ path: prior.path, reason: String(error) });
-                      }),
-                    ),
-                  );
-                }
               }
               if (moved && !changed && manifest !== undefined) {
-                const recorded = state.targets[manifest.targetId];
+                const { targetId } = manifest;
+                const recorded = state.targets[targetId];
                 if (recorded !== undefined) {
-                  yield* store.save({
-                    ...state,
-                    targets: {
-                      ...state.targets,
-                      [manifest.targetId]: { ...recorded, path: target.rootPath },
-                    },
-                  });
+                  yield* publish((save) =>
+                    save({
+                      ...state,
+                      targets: {
+                        ...state.targets,
+                        [targetId]: { ...recorded, path: target.rootPath },
+                      },
+                    }),
+                  );
                 }
               }
               return { target, reconciled: moved, outcomes: completed, retained };

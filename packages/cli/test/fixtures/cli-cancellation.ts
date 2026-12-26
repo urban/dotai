@@ -1,5 +1,5 @@
 import { NodeCrypto, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Effect, Layer, ManagedRuntime, Queue, Schema, Stdio, Terminal } from "effect";
+import { Effect, Layer, ManagedRuntime, Queue, Stdio, Terminal } from "effect";
 import { MainLayer, SelectionLayer } from "../../dist/MainLayer.js";
 import { runDotaiCli } from "../../dist/commands/root.js";
 import { InteractiveInput } from "../../dist/prompts/PromptEnvironment.js";
@@ -33,13 +33,9 @@ const appLayer = Layer.mergeAll(
   Layer.succeed(InteractiveInput, true),
 ).pipe(Layer.provideMerge(terminal));
 
-const cancellation = Stdio.Stdio.use(({ args }) =>
-  Effect.gen(function* () {
-    const values = yield* args;
-    const source = yield* Schema.decodeUnknownEffect(Schema.String)(values[0]);
-    yield* runDotaiCli(["registry", "register", source]);
-  }),
-).pipe(Effect.scoped);
+const cancellation = Stdio.Stdio.use(({ args }) => Effect.flatMap(args, runDotaiCli)).pipe(
+  Effect.scoped,
+);
 
 const runtime = ManagedRuntime.make(
   appLayer.pipe(

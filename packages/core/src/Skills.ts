@@ -35,6 +35,10 @@ export interface SkillTargetInput {
   readonly global?: boolean;
   readonly target?: string;
 }
+export interface ListSkillsInput extends SkillTargetInput {
+  /** By default, listing records verified project moves. Use read-only for discovery. */
+  readonly locationPolicy?: "read-only" | "reconcile";
+}
 export interface SkillTarget {
   readonly kind: "local" | "global";
   readonly rootPath: string;
@@ -70,7 +74,7 @@ export class Skills extends Context.Service<
   Skills,
   {
     readonly list: (
-      input: SkillTargetInput,
+      input: ListSkillsInput,
     ) => Effect<ListSkillsResult, RegistryError | RegistryInputError>;
     readonly listAllTargets: Effect<
       ReadonlyArray<ListSkillsResult>,

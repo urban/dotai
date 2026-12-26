@@ -260,6 +260,59 @@ layer(nodeCoreLayer)("CLI process exits", (it) => {
     // Registration, activation, replay and conflict each start a separate Node process.
     { timeout: 20_000 },
   );
+  it.effect(
+    "records a moved project once on explicit list after refused and cancelled selection",
+    () =>
+      withFixture((fixture) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* writeSkillFixture(fixture.sourceRoot, "alpha", {
+            name: "alpha",
+            description: "A local skill",
+          });
+          const register = ["registry", "register", fixture.sourceRoot, "alpha"];
+          expect((yield* runCli(fixture, register)).code).toBe(0);
+          expect((yield* runCli(fixture, ["skills", "add", "alpha", "--copy"])).code).toBe(0);
+          const moved = path.join(fixture.fixtureRoot, "moved");
+          yield* fs.rename(fixture.projectRoot, moved);
+          const project = { ...fixture, projectRoot: moved };
+          const state = path.join(fixture.homeRoot, ".dotai", "skills-state.json");
+          const before = yield* fs.readFileString(state);
+          const refused = yield* runCli(project, ["skills", "remove", "--non-interactive"]);
+          expect(refused.code).toBe(2);
+          expect(refused.output).toBe("");
+          expect(refused.error).toContain("Selection input is unavailable.");
+          expect(yield* fs.readFileString(state)).toBe(before);
+
+          const cancelled = yield* runCli(
+            project,
+            ["skills", "refresh"],
+            "./fixtures/cli-cancellation.ts",
+          );
+          expect(cancelled.code).toBe(130);
+          expect(cancelled.output.trim()).toBe("Cancelled. No changes made.");
+          expect(cancelled.error).toBe("");
+          expect(yield* fs.readFileString(state)).toBe(before);
+
+          const list = ["skills", "list"];
+          const listed = yield* runCli(project, list);
+          expect(listed.code).toBe(0);
+          expect(listed.error).toBe("");
+          expect(listed.output).toMatch(/alpha +Copied +Current/);
+          const notice = "Updated the registered location of this project.";
+          expect(listed.output.split(notice)).toHaveLength(2);
+          const saved = yield* fs.readFileString(state);
+          expect(saved).not.toBe(before);
+          const restarted = yield* runCli(project, list);
+          expect(restarted.code).toBe(0);
+          expect(restarted.error).toBe("");
+          expect(restarted.output).not.toContain(notice);
+          expect(yield* fs.readFileString(state)).toBe(saved);
+        }),
+      ),
+    { timeout: 20_000 },
+  );
   it.effect("preserves unmanaged content when removal exits 1", () =>
     withFixture((fixture) =>
       Effect.gen(function* () {
@@ -284,7 +337,7 @@ layer(nodeCoreLayer)("CLI process exits", (it) => {
         });
         const result = yield* runCli(
           fixture,
-          [fixture.sourceRoot],
+          ["registry", "register", fixture.sourceRoot],
           "./fixtures/cli-cancellation.ts",
         );
         expect(result.code).toBe(130);

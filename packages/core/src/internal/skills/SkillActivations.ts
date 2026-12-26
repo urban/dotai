@@ -65,45 +65,11 @@ const makeSkillActivations = Effect.gen(function* () {
   const toolbox = yield* Toolbox;
   const writes = yield* SafeWrites;
 
-  const list = Effect.fnUntraced(function* (input: ActivationTargetInput) {
+  const inventory = Effect.fnUntraced(function* (input: ActivationTargetInput) {
     const target = yield* targets.resolve(input);
-    let manifest = yield* ownership.read(target);
-    let state = yield* store.read;
-    const reconciled = yield* targets.checkIdentity(target, manifest, state);
-    if (reconciled && Option.isSome(manifest)) {
-      const expected = manifest.value;
-      state = Option.some(
-        yield* store.withWriter(
-          Option.map(state, (value) => value.generation),
-          (current) =>
-            Effect.gen(function* () {
-              const observed = yield* ownership.read(target);
-              if (!Equal.equals(observed, manifest)) {
-                return yield* TargetOwnershipError.make({
-                  path: target.manifestPath,
-                  reason: "Target ownership changed during location reconciliation; retry.",
-                });
-              }
-              yield* targets.checkIdentity(target, observed, Option.some(current));
-              const previous = current.targets[expected.targetId];
-              if (previous === undefined) {
-                return yield* TargetOwnershipError.make({
-                  path: target.manifestPath,
-                  reason: "Moved target no longer has known central usage.",
-                });
-              }
-              return yield* store.save({
-                ...current,
-                targets: {
-                  ...current.targets,
-                  [expected.targetId]: { ...previous, path: target.rootPath },
-                },
-              });
-            }),
-        ),
-      );
-      manifest = yield* ownership.read(target);
-    }
+    const manifest = yield* ownership.read(target);
+    const state = yield* store.read;
+    const moved = yield* targets.checkIdentity(target, manifest, state);
     const entries: Array<ActivationListEntry> = [];
     if (Option.isSome(manifest)) {
       for (const [name, activation] of Records.toEntries(manifest.value.skills).sort(([a], [b]) =>
@@ -333,7 +299,53 @@ const makeSkillActivations = Effect.gen(function* () {
       }
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    return { target, reconciled, entries };
+
+    return { target, entries, manifest, state, moved };
+  });
+
+  const inspect = (input: ActivationTargetInput) =>
+    inventory(input).pipe(
+      Effect.map(({ target, entries }) => ({ target, entries, reconciled: false })),
+    );
+
+  const list = Effect.fnUntraced(function* (input: ActivationTargetInput) {
+    // Finish the inventory before committing a move so a failed scan never consumes the notice.
+    const { target, entries, manifest, state, moved } = yield* inventory(input);
+    if (!moved || Option.isNone(manifest)) {
+      return { target, reconciled: false, entries };
+    }
+    const { targetId } = manifest.value;
+    yield* store.withWriter(
+      Option.map(state, (value) => value.generation),
+      (current, publish) =>
+        Effect.gen(function* () {
+          const observed = yield* ownership.read(target);
+          if (!Equal.equals(observed, manifest)) {
+            return yield* TargetOwnershipError.make({
+              path: target.manifestPath,
+              reason: "Target ownership changed during location reconciliation; retry.",
+            });
+          }
+          yield* targets.checkIdentity(target, observed, Option.some(current));
+          const previous = current.targets[targetId];
+          if (previous === undefined) {
+            return yield* TargetOwnershipError.make({
+              path: target.manifestPath,
+              reason: "Moved target no longer has known central usage.",
+            });
+          }
+          yield* publish((save) =>
+            save({
+              ...current,
+              targets: {
+                ...current.targets,
+                [targetId]: { ...previous, path: target.rootPath },
+              },
+            }),
+          );
+        }),
+    );
+    return { target, reconciled: true, entries };
   });
 
   const add = Effect.fnUntraced(function* (
@@ -449,7 +461,7 @@ const makeSkillActivations = Effect.gen(function* () {
       }
       return yield* store.withWriter(
         Option.map(initialState, (state) => state.generation),
-        (current) =>
+        (current, publish) =>
           Effect.gen(function* () {
             const observedManifest = yield* ownership.read(target);
             if (!Equal.equals(observedManifest, initialManifest)) {
@@ -535,56 +547,60 @@ const makeSkillActivations = Effect.gen(function* () {
                   reason: "Destination appeared before publication; preserved.",
                 });
               }
-              yield* fs.makeDirectory(target.skillsPath, { recursive: true });
-              published = true;
-              if (entry.kind === "link") {
-                yield* writes.publishLink(destination, entry.reference);
-              } else {
-                yield* fs.rename(entry.staged, destination);
-              }
-              const activation: Activation =
-                input.mode === "link"
-                  ? {
-                      kind: "link",
-                      registryId: state.registryId,
-                      registrationId: entry.skill.registrationId,
-                    }
-                  : { kind: "copy", snapshot: entry.skill.snapshot };
-              manifest = yield* targets.save(target, {
-                ...manifest,
-                skills: { ...manifest.skills, [entry.name]: activation },
-              });
-              state = yield* store.save({
-                ...state,
-                targets: {
-                  ...state.targets,
-                  [manifest.targetId]: {
-                    path: target.rootPath,
-                    skills: {
-                      ...state.targets[manifest.targetId]?.skills,
-                      [entry.name]: {
-                        mode: input.mode,
-                        registrationId: entry.skill.registrationId,
+              yield* publish((save) =>
+                Effect.gen(function* () {
+                  yield* fs.makeDirectory(target.skillsPath, { recursive: true });
+                  published = true;
+                  if (entry.kind === "link") {
+                    yield* writes.publishLink(destination, entry.reference);
+                  } else {
+                    yield* fs.rename(entry.staged, destination);
+                  }
+                  const activation: Activation =
+                    input.mode === "link"
+                      ? {
+                          kind: "link",
+                          registryId: state.registryId,
+                          registrationId: entry.skill.registrationId,
+                        }
+                      : { kind: "copy", snapshot: entry.skill.snapshot };
+                  manifest = yield* targets.save(target, {
+                    ...manifest,
+                    skills: { ...manifest.skills, [entry.name]: activation },
+                  });
+                  state = yield* save({
+                    ...state,
+                    targets: {
+                      ...state.targets,
+                      [manifest.targetId]: {
+                        path: target.rootPath,
+                        skills: {
+                          ...state.targets[manifest.targetId]?.skills,
+                          [entry.name]: {
+                            mode: input.mode,
+                            registrationId: entry.skill.registrationId,
+                          },
+                        },
                       },
                     },
-                  },
-                },
-              });
-              const actual = yield* ownership.inspect(target, entry.name, activation);
-              if (
-                (activation.kind === "link" &&
-                  (actual.kind !== "link" || actual.target !== entry.reference)) ||
-                (activation.kind === "copy" &&
-                  (actual.kind !== "copy" ||
-                    !sameDigest(actual.digest, activation.snapshot.digest)))
-              ) {
-                return yield* TargetOwnershipError.make({
-                  path: destination,
-                  reason:
-                    "Published activation could not be verified against saved ownership/usage.",
-                });
-              }
-              yield* targets.verifySaved(target, manifest, Option.some(state));
+                  });
+                  const actual = yield* ownership.inspect(target, entry.name, activation);
+                  if (
+                    (activation.kind === "link" &&
+                      (actual.kind !== "link" || actual.target !== entry.reference)) ||
+                    (activation.kind === "copy" &&
+                      (actual.kind !== "copy" ||
+                        !sameDigest(actual.digest, activation.snapshot.digest)))
+                  ) {
+                    return yield* TargetOwnershipError.make({
+                      path: destination,
+                      reason:
+                        "Published activation could not be verified against saved ownership/usage.",
+                    });
+                  }
+                  yield* targets.verifySaved(target, manifest, Option.some(state));
+                }),
+              );
               changed = true;
               yield* report(entry.name, "Changed");
               completed.push({ name: entry.name, mode: input.mode, status: "added" });
@@ -592,13 +608,15 @@ const makeSkillActivations = Effect.gen(function* () {
             if (moved && !changed) {
               const previous = state.targets[manifest.targetId];
               if (previous !== undefined) {
-                yield* store.save({
-                  ...state,
-                  targets: {
-                    ...state.targets,
-                    [manifest.targetId]: { ...previous, path: target.rootPath },
-                  },
-                });
+                yield* publish((save) =>
+                  save({
+                    ...state,
+                    targets: {
+                      ...state.targets,
+                      [manifest.targetId]: { ...previous, path: target.rootPath },
+                    },
+                  }),
+                );
               }
             }
             return { target, reconciled: moved, outcomes: completed, retained };
@@ -661,7 +679,7 @@ const makeSkillActivations = Effect.gen(function* () {
       ),
     );
   });
-  return { add, list };
+  return { add, inspect, list };
 });
 
 export class SkillActivations extends Context.Service<

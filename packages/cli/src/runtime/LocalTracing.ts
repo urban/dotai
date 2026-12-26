@@ -25,6 +25,7 @@ const operations = new Set([
   "Registry.register",
   "Registry.update",
   "Registry.unregister",
+  "Skills.list",
   "Skills.add",
   "Skills.refresh",
   "Skills.remove",

@@ -77,7 +77,7 @@ stages fixes on paths already staged and stops on conflicts with local edits.
 ### Local traces
 
 `pnpm run check:maple` runs the compiled CLI in disposable homes and projects.
-It checks 34 cases in raw OTLP and repeats them against a fresh offline Maple
+It checks 36 cases in raw OTLP and repeats them against a fresh offline Maple
 instance. It checks span timing and parentage, verifies each stored trace by ID,
 reports span IDs and statuses, checks for leaked fixture data and removes the
 temporary store.
@@ -91,6 +91,7 @@ temporary store.
 | `repos update`                                            | `Repos.update` with `RepositoryUpdates.run`                                                                                        |
 | `repos link`, `unlink`, `delete`                          | `Repos.link`, `Repos.unlink` or `Repos.delete` with `RepoLinkRegistry.save` when the saved links change                            |
 | `registry register`, `update`, `unregister`               | `Registry.register`, `Registry.update` or `Registry.unregister` with `RegistryStore.save`                                          |
+| `skills list`                                             | `Skills.list` with `RegistryStore.save` when a verified project move is recorded                                                   |
 | `skills add`, `refresh`, `remove`, `remove --all-targets` | `Skills.add`, `Skills.refresh`, `Skills.remove` or `Skills.removeAllTargets` with `ActivationTarget.save` and `RegistryStore.save` |
 
 Context mutation spans start after confirmation and end after application.
@@ -104,6 +105,11 @@ A completed update batch can include skipped checkouts. The check verifies
 a fast-forward, a refused dirty deletion and cleanup of a registered link.
 
 Each save gets a child span. A refusal before a save has no save span.
+For a moved project, the check simulates a denied filesystem rename during
+`skills list`. Both `Skills.list` and `RegistryStore.save` must show `Error`.
+A fresh process records and announces the move, then removal across targets
+uses the new location.
+
 The check also denies a project manifest write after copying a skill. It
 expects an `Error` on both `Skills.add` and `ActivationTarget.save` and checks
 that a restart preserves the unrecorded copy. It then backs up local edits,

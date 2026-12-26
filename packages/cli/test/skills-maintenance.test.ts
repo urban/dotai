@@ -1,5 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest";
-import { Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
+import { Console, Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect";
 import { runDotaiCli } from "../src/commands/root.js";
 import { Registry } from "@urban/dotai-core/Registry";
 
@@ -7,6 +7,10 @@ import { Skills as SkillActivations } from "@urban/dotai-core/Skills";
 import {
   nodeCommandLayer,
   nodeCoreLayer,
+  nodeCliTestLayer,
+  makeConsoleOutput,
+  makePromptTerminalLayer,
+  promptInput,
   makeDotaiCommandTestLayer,
   makeDotaiFixturePaths,
   writeSkillFixture,
@@ -24,6 +28,53 @@ const runWithServices = <A, E, R>(
 
 describe("registered activation maintenance", () => {
   layer(nodeCoreLayer)("Node platform", (it) => {
+    it.effect(
+      "records a move on removal, after ineligible and unchecked selections leave it pending",
+      () =>
+        Effect.gen(function* () {
+          const paths = yield* makeDotaiFixturePaths("dotai-moved-selections-");
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          yield* Effect.addFinalizer(() =>
+            fs.remove(paths.fixtureRoot, { recursive: true }).pipe(Effect.orDie),
+          );
+          yield* writeSkillFixture(paths.sourceRoot, "alpha", {
+            name: "alpha",
+            description: "Alpha",
+          });
+          const moved = path.join(paths.fixtureRoot, "moved");
+          const state = path.join(paths.homeRoot, ".dotai", "skills-state.json");
+          const terminal = makePromptTerminalLayer([promptInput.enter()], []);
+          yield* runWithServices(
+            makeDotaiCommandTestLayer(paths).pipe(
+              Layer.provideMerge(Layer.merge(nodeCliTestLayer, terminal)),
+            ),
+            Effect.gen(function* () {
+              yield* (yield* Registry).register({ source: paths.sourceRoot, names: ["alpha"] });
+              yield* (yield* SkillActivations).add({ names: ["alpha"], mode: "link" });
+              yield* fs.rename(paths.projectRoot, moved);
+              const before = yield* fs.readFileString(state);
+              const run = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+                const captured = yield* makeConsoleOutput;
+                yield* runDotaiCli(["skills", ...args, "--target", moved]).pipe(
+                  Effect.provideService(Console.Console, captured.console),
+                );
+                expect(captured.stderr).toEqual([]);
+                return captured.stdout.join("\n");
+              });
+              expect(yield* run(["refresh", "--all"])).toContain("No eligible copies to refresh.");
+              expect(yield* fs.readFileString(state)).toBe(before);
+              expect(yield* run(["remove"])).toContain("No skills selected.");
+              expect(yield* fs.readFileString(state)).toBe(before);
+
+              const removed = yield* run(["remove", "--all"]);
+              expect(removed).toMatch(/alpha +Removed/);
+              expect(removed).toContain("Updated the registered location of this project.");
+              expect(yield* run(["list"])).not.toContain("Updated the registered location");
+            }),
+          );
+        }),
+    );
     it.effect("explains a replaced link without exposing storage or platform errors", () =>
       Effect.scoped(
         Effect.gen(function* () {
