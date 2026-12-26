@@ -244,9 +244,14 @@ remote. Repeating the command should turn a green check gray. See the
 ## Documentation website
 
 See [website development](README.md#documentation-website) to run the site.
-The [layout](packages/website/src/layout.ts) owns the masthead, theme control,
-skip link, logo and footer. The [shared styles](packages/website/src/style.css)
-set the type and palette for both the homepage and manual. Use orange for
+The [layout](packages/website/src/layout.ts) gives every page the same skip link,
+sticky masthead and footer. Keep the orange **dot** and foreground **ai** together
+as one wordmark. Follow **Docs** from the homepage and check that the links stay
+in place when the scrollbar appears. The GitHub icon opens the repository and
+the CLI version beside it links to that version’s release notes.
+
+The [shared styles](packages/website/src/style.css) set the type and palette
+for both the homepage and manual. Use orange for
 accents such as link underlines and the current page marker, keeping text
 legible in both themes.
 
@@ -269,7 +274,9 @@ repository group should open with the current command marked. Check this in
 the sidebar and in **Browse docs** on a phone.
 
 The [browser script](packages/website/src/client.ts) enables copying when the
-clipboard is available and remembers an explicit theme across pages. Try both
-themes, reload and clear site storage to return to the system preference.
-Without storage the toggle lasts for the current page. Without clipboard access,
-readers can select code or open the Markdown directly.
+clipboard is available and remembers an explicit theme across pages. In the
+footer, use the arrow keys to choose **Light** or **Dark**, then reload.
+Choose **System** to clear the override and follow system changes again.
+Without storage the selection lasts for the current page. Without JavaScript
+the site follows the system and hides the theme control. Without clipboard
+access, readers can select code or open the Markdown directly.

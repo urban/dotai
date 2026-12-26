@@ -27,6 +27,7 @@
   letter-spacing: -0.012em;
   background: var(--paper);
   color: var(--body);
+  scrollbar-gutter: stable;
   scroll-padding-top: 6rem;
 }
 :root[data-theme="light"] {
@@ -50,7 +51,7 @@ ol {
   margin: 0;
 }
 body {
-  min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
 }
@@ -122,12 +123,9 @@ svg {
   width: min(100% - 8vw, 78rem);
   margin-inline: auto;
 }
-.mast,
-footer {
+.mast {
   font: 400 0.835rem/1.5 var(--mono);
   letter-spacing: 0;
-}
-.mast {
   background: var(--paper);
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -144,21 +142,28 @@ figcaption,
 }
 .mast .frame {
   height: 4.35rem;
-  gap: 1.35rem;
+  gap: clamp(1rem, 3.8vw, 2.35rem);
+}
+.mast a {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
 }
 .mark {
-  display: inline-flex;
-  color: var(--ink);
+  font:
+    425 1.8125rem/1 Inter,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.045em;
 }
-.mark svg {
-  width: 3rem;
-  height: 2rem;
-  stroke: none;
+.mark:hover {
+  text-decoration: none;
+}
+.mark span {
+  color: var(--accent);
 }
 .docs {
-  margin-left: 1rem;
   position: relative;
-  align-content: center;
   height: 100%;
 }
 .docs[aria-current]::after {
@@ -168,28 +173,24 @@ figcaption,
   height: 2px;
   background: var(--accent);
 }
-.github {
+.llms {
   margin-left: auto;
 }
-.github svg {
-  width: 0.9rem;
-  height: 0.9rem;
-  stroke-width: 1.45;
-  margin-left: 0.16rem;
+.project {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--body);
 }
-#theme {
-  border-left: 1px solid var(--line);
-  padding-left: 1.35rem;
+.project svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke: none;
+  fill: var(--ink);
 }
-#theme svg {
-  stroke-width: 1.5;
-}
-#theme:hover,
 figcaption button:hover {
   color: var(--accent);
 }
-#theme[aria-pressed="true"] .moon,
-#theme[aria-pressed="false"] .sun,
 .mobile {
   display: none;
 }
@@ -198,16 +199,50 @@ footer {
   border-top: 1px solid var(--line);
 }
 footer .frame {
-  font-size: 0.775rem;
-  flex-wrap: wrap;
-  padding-block: 1.9rem;
-  gap: 1.25rem;
+  justify-content: end;
+  padding-block: 1.125rem;
 }
-footer .mark {
-  margin-right: auto;
+footer fieldset {
+  display: flex;
+  margin: 0;
+  border: 0;
+  padding: 2px;
+  border-radius: 2rem;
+  background: light-dark(#eaeae7, #262627);
 }
-footer svg {
-  max-width: 2.6rem;
+footer label {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 2.75rem;
+  height: 2.0625rem;
+  border-radius: inherit;
+  color: var(--body);
+}
+footer input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+footer label:hover {
+  color: var(--ink);
+}
+footer label:has(:checked) {
+  color: var(--ink);
+  background: light-dark(#d5d5d2, #464647);
+}
+footer label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  footer label:has(:checked) {
+    border: 1px solid ButtonText;
+  }
 }
 .manual {
   display: grid;
@@ -507,12 +542,6 @@ pre code {
     height: 3.65rem;
     gap: 1rem;
   }
-  .docs {
-    margin-left: 0;
-  }
-  #theme {
-    padding-left: 0.85rem;
-  }
   article > p:first-child {
     font-size: 1.1rem;
   }
@@ -525,7 +554,15 @@ pre code {
   .pager {
     font-size: 0.84rem;
   }
-  footer .frame {
-    gap: clamp(0.4rem, 10vw - 1.6rem, 0.85rem);
+}
+@media (max-width: 23rem) {
+  .mast {
+    font-size: 0.75rem;
+  }
+  .mast .frame {
+    gap: 0.75rem;
+  }
+  .mark {
+    font-size: 1.6rem;
   }
 }

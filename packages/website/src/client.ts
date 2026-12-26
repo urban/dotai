@@ -1,31 +1,47 @@
-const root = document.documentElement;
-const theme = document.querySelector<HTMLButtonElement>("#theme");
-const dark = window.matchMedia("(prefers-color-scheme: dark)");
-const currentDark = () =>
-  root.dataset["theme"] === "dark" || (root.dataset["theme"] === undefined && dark.matches);
-const refresh = () => theme?.setAttribute("aria-pressed", String(currentDark()));
-if (theme !== null) {
-  try {
-    const choice = localStorage.getItem("dotai-theme");
+const footer = document.querySelector("footer");
+if (footer !== null) {
+  const root = document.documentElement;
+  const options = footer.querySelectorAll<HTMLInputElement>('input[name="theme"]');
+  const key = "dotai-theme";
+  const select = (choice: string | null) => {
     if (choice === "light" || choice === "dark") {
       root.dataset["theme"] = choice;
+    } else {
+      delete root.dataset["theme"];
     }
-  } catch {
-    // Private browsing can disable storage.
-  }
-  refresh();
-  dark.addEventListener("change", refresh);
-  theme.addEventListener("click", () => {
-    const scheme = currentDark() ? "light" : "dark";
-    root.dataset["theme"] = scheme;
-    refresh();
+    options.forEach((option) => {
+      option.checked = option.value === (root.dataset["theme"] ?? "system");
+    });
+  };
+  const restore = () => {
     try {
-      localStorage.setItem("dotai-theme", scheme);
+      select(localStorage.getItem(key));
     } catch {
-      // Retain the selected theme for this page.
+      // Storage can be disabled. Keep the choice for this page.
+      select(root.dataset["theme"] ?? "system");
+    }
+  };
+  restore();
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      restore();
     }
   });
-  theme.hidden = false;
+  options.forEach((option) => {
+    option.addEventListener("change", () => {
+      select(option.value);
+      try {
+        if (option.value === "system") {
+          localStorage.removeItem(key);
+        } else {
+          localStorage.setItem(key, option.value);
+        }
+      } catch {
+        // The current page still reflects the selection.
+      }
+    });
+  });
+  footer.hidden = false;
 }
 
 const message = document.querySelector('[role="status"]');

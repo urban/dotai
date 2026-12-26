@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { NodeFileSystem, NodeRuntime } from "@effect/platform-node";
+import cli from "@urban/dotai/package.json" with { type: "json" };
 import { load } from "cheerio";
 import { Effect, FileSystem } from "effect";
 
@@ -29,11 +30,26 @@ const check = Effect.gen(function* () {
         links.push({ from: href, target });
       }
     });
+    const github = "https://github.com/urban/dotai";
+    assert.equal($('header a[href="/"]').text(), "dotai", href);
+    assert.equal($('header a[href="/docs/"]').text(), "Docs", href);
+    assert.equal($('header a[href="/llms.txt"]').text(), "llms.txt", href);
+    assert.equal($(`header a[href="${github}"]`).attr("aria-label"), "GitHub", href);
+    assert.equal(
+      $(`header a[href="${github}/blob/main/docs/releases/${cli.version}.md"]`).text(),
+      `v${cli.version}`,
+      href,
+    );
+    assert.deepEqual(
+      $('footer [aria-label="Theme"] input[type="radio"]')
+        .toArray()
+        .map((input) => $(input).attr("aria-label")),
+      ["System", "Light", "Dark"],
+      href,
+    );
     if (href === "/") {
       assert.equal($('main a[href="/docs/installation/"]').text().trim(), "Get started");
       assert.equal($('main a[href="/docs/reference/"]').text().trim(), "Command reference");
-      assert.equal($('header a[href="https://github.com/urban/dotai"]').text().trim(), "GitHub");
-      assert.equal($('header a[href="/docs/"]').text().trim(), "Docs");
       assert.equal($("header [aria-current]").length, 0);
     }
     if (href.startsWith("/docs/")) {
