@@ -29,7 +29,16 @@ const check = Effect.gen(function* () {
         links.push({ from: href, target });
       }
     });
+    if (href === "/") {
+      assert.equal($('main a[href="/docs/installation/"]').first().text().trim(), "Get started");
+      assert.equal(
+        $('main a[href="https://github.com/urban/dotai"]').text().trim(),
+        "View on GitHub",
+      );
+      assert.equal($("header [aria-current]").length, 0);
+    }
     if (href.startsWith("/docs/")) {
+      assert.equal($('header a[aria-current="location"][href="/docs/"]').length, 1, href);
       assert.ok(
         $(`nav[aria-label="Documentation"] a[aria-current="page"][href="${href}"]`).length > 0,
         href,

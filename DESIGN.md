@@ -245,7 +245,13 @@ remote. Repeating the command should turn a green check gray. See the
 
 See [website development](README.md#documentation-website) to run the site.
 The [layout](packages/website/src/layout.ts) owns the masthead, theme control,
-skip link and footer. The [manual](packages/website/src/docs.ts) adds navigation,
+skip link and footer. The [homepage](packages/website/src/home.ts) at `/` shows
+terminal excerpts and traces one local skill into three projects. Review the
+[responsive layout](packages/website/src/home.css) at desktop and phone widths.
+Follow **Get started** to installation and **Follow the update** to the guide
+with JavaScript disabled. Docs should become active on entering the manual.
+
+The [manual](packages/website/src/docs.ts) adds navigation,
 the article, code examples and links to its Markdown. Review `/docs/first-skill/`
 at desktop and phone widths, including both mobile menus with JavaScript off.
 

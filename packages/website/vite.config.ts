@@ -4,6 +4,7 @@ import { Effect, FileSystem } from "effect";
 import { defineConfig } from "vite";
 import { article, overview } from "./src/content.js";
 import { decodeCommands, reference } from "./src/reference.js";
+import { renderHome } from "./src/home.js";
 import { renderDocs } from "./src/docs.js";
 
 type Assets = import("./src/layout.js").Assets;
@@ -44,7 +45,10 @@ const files = (assets: Assets) =>
       .readFileString("build/commands.json")
       .pipe(Effect.flatMap(decodeCommands));
     const pages = [...articles, ...reference(groups)];
-    const output = new Map<string, string>([["/llms.txt", overview(pages)]]);
+    const output = new Map<string, string>([
+      ["/", renderHome(assets)],
+      ["/llms.txt", overview(pages)],
+    ]);
     for (const family of ["inter", "jetbrains-mono"]) {
       output.set(
         `/assets/${family}-LICENSE.txt`,
@@ -58,9 +62,6 @@ const files = (assets: Assets) =>
       const html = renderDocs({ assets, pages, current: page });
       output.set(page.href, html);
       output.set(`${page.href}index.md`, page.source);
-      if (page.href === "/docs/") {
-        output.set("/", html);
-      }
     }
     return output;
   }).pipe(Effect.provide(NodeFileSystem.layer), Effect.runPromise);
@@ -69,7 +70,7 @@ export default defineConfig({
   appType: "mpa",
   build: {
     rolldownOptions: {
-      input: { client: "src/client.ts", style: "src/style.css" },
+      input: { client: "src/client.ts", style: "src/style.css", home: "src/home.css" },
       output: { entryFileNames: "[name].js", assetFileNames: "assets/[name][extname]" },
     },
   },
@@ -83,7 +84,11 @@ export default defineConfig({
             return next();
           }
           callbackify(files)(
-            { script: "/src/client.ts", stylesheet: "/src/style.css" },
+            {
+              script: "/src/client.ts",
+              stylesheet: "/src/style.css",
+              homeStylesheet: "/src/home.css",
+            },
             (error, output) => {
               if (error !== null) {
                 return next(error);
@@ -104,7 +109,11 @@ export default defineConfig({
         });
       },
       generateBundle() {
-        return files({ script: "/client.js", stylesheet: "/assets/style.css" }).then((output) => {
+        return files({
+          script: "/client.js",
+          stylesheet: "/assets/style.css",
+          homeStylesheet: "/assets/home.css",
+        }).then((output) => {
           for (const [path, source] of output) {
             const fileName = path.slice(1) + (path.endsWith("/") ? "index.html" : "");
             this.emitFile({ type: "asset", fileName, source });

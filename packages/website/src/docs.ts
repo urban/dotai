@@ -63,6 +63,7 @@ export const renderDocs = ({
     .map(({ id, text }) => `<a href="#${escapeHtml(id)}">${escapeHtml(text)}</a>`)
     .join("")}</nav>`;
   return layout({
+    section: "docs",
     assets,
     title: current.title,
     description: current.description,
