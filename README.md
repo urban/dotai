@@ -10,11 +10,15 @@ projects where your agents need them.
 
 ## Install
 
-Requires Node.js 24 or later. Git is required for Git-backed sources and
-reference repositories. Managed storage supports macOS and Linux local disks.
+`dotai` runs on Node.js 24 or later. Use Git and pnpm to build and link the
+CLI from a checkout. Git is also required for Git-backed sources and reference
+repositories. Managed storage supports macOS and Linux local disks.
 
-To run a checkout from any project, use pnpm with its global bin directory
-on your `PATH`.
+Run `pnpm bin -g` to find pnpm’s global bin directory. If it isn’t on your
+`PATH`, run `pnpm setup` and open a new terminal. For scripts, make sure the
+same directory is on the `PATH` your scripts inherit.
+
+Clone the repository or start at `pnpm install` from an existing checkout.
 
 ```sh
 git clone https://github.com/urban/dotai.git
@@ -22,11 +26,23 @@ cd dotai
 pnpm install --frozen-lockfile
 pnpm build
 pnpm add --global "link:$PWD/packages/cli"
+```
+
+From any other directory, check that `command -v dotai` points to `dotai` in
+the directory printed by `pnpm bin -g`.
+
+```sh
+command -v dotai
+dotai --version
 dotai --help
 ```
 
-The link points to the compiled CLI. Run `pnpm build` again after editing the
-source. Installed packages include their JavaScript and type declarations.
+If an older installation still runs, use `type -a dotai` to locate it and
+remove only the obsolete `dotai` link. Open a new terminal and check again.
+
+pnpm links the command to the compiled JavaScript in this checkout. Keep the
+checkout in place and run `pnpm build` after source changes. If you move the
+checkout, rerun the link command from its new root.
 
 ## Local Development
 
