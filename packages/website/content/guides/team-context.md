@@ -16,16 +16,16 @@ In [context add](/docs/reference/context/add/), move from **Select all** to **co
 
 ```sh
 dotai context status --verbose &&
-git status --short --untracked-files=all -- AGENTS.md .agents/context
+git status --short --untracked-files=all --ignored -- AGENTS.md .agents/context
 ```
 
-Look for **Copy intact** and **Source matches**. Check any tracking warnings from [context status](/docs/reference/context/status/). Inspect new files directly, since ordinary Git diffs omit untracked files.
-
-Review and commit these changes together using your usual Git workflow.
+Look for **Copy intact** and **Source matches**. Check any tracking warnings from [context status](/docs/reference/context/status/). Inspect untracked files (`??`) and ignored files (`!!`) directly before staging.
 
 - The marked section in `AGENTS.md` tells agents when to read the skill. Keep custom guidance outside that section.
-- `.agents/context/project-skills.json` records ownership and origin.
+- `.agents/context/project-skills.json` records ownership and origin. Check source paths and URLs for private information. If they’re sensitive, stop and recreate the context from a shareable source. Leave the generated manifest intact.
 - `.agents/context/project-skills/code-review/` contains the complete skill.
+
+Check the staged changes against the complete skill before committing all three together. Git omits empty directories, but they affect the skill’s digest. Remove unused empty directories or add a README to each required one in the source, then [update and sync](/docs/guides/updates/) so a fresh clone matches.
 
 Teammates can read the committed files without access to your registry. Personal [links and copies](/docs/guides/links-and-copies/) remain separate.
 
