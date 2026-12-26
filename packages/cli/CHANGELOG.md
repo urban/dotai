@@ -10,10 +10,6 @@
 - c4c9c59: Prevent registry and skill changes from starting when their shared lock becomes available too late. The five-second limit applies to acquiring the lock. Batches already in progress can finish.
 - c4c9c59: Keep skill selection read-only when a project moves. Running `dotai skills list` still records and announces a verified move. Local tracing now shows the listing and its registry save.
 - Updated dependencies [c4c9c59]
-- Updated dependencies [c4c9c59]
-- Updated dependencies [c4c9c59]
-- Updated dependencies [c4c9c59]
-- Updated dependencies [c4c9c59]
   - @urban/dotai-core@0.2.1
 
 ## 0.2.0
