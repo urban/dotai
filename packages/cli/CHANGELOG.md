@@ -20,15 +20,7 @@
 - 48d7ed7: Use the same final report rows for single and batch operations, including every `dotai repos` command. Resolve `github:` and `gitlab:` skill sources with optional Git refs. Repository commands now exit with status 1 on operational failures. A completed `repos update` reports skipped checkouts separately from unchanged ones and exits successfully.
 - 48d7ed7: Report the installed package version through `dotai --version`, `dotai -v` and the exported `cliVersion` value.
 - 8a7810f: Serialize repository link changes across projects sharing a home so concurrent links remain registered and `dotai repos delete` can clean them up. Report occupied locks and preserve existing registry data on failed saves.
-- Updated dependencies [48d7ed7]
-- Updated dependencies [48d7ed7]
-- Updated dependencies [48d7ed7]
-- Updated dependencies [d46b503]
-- Updated dependencies [30f812a]
-- Updated dependencies [30f812a]
-- Updated dependencies [1198ff2]
-- Updated dependencies [8a7810f]
-- Updated dependencies [8a7810f]
+- Updated dependencies [48d7ed7, d46b503, 30f812a, 1198ff2, 8a7810f]
   - @urban/dotai-core@0.2.0
 
 ## 0.1.0
