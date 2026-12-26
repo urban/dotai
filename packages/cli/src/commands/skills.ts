@@ -278,7 +278,11 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
         const skills = yield* Skills;
         const listed = allTargets
           ? yield* skills.listAllTargets.pipe(withActivity("Checking targets…"))
-          : [yield* skills.list(target).pipe(withActivity("Checking skills…"))];
+          : [
+              yield* skills
+                .list({ ...target, locationPolicy: "read-only" })
+                .pipe(withActivity("Checking skills…")),
+            ];
         const choices = listed
           .flatMap((result) => result.entries)
           .filter(
@@ -360,11 +364,11 @@ const maintenanceCommand = (action: "refresh" | "remove") =>
           });
         }
       }
+      if (names.length === 0) {
+        return yield* Console.log(noChange("No skills selected."));
+      }
       const maintenance = yield* Skills;
       if (allTargets) {
-        if (names.length === 0) {
-          return yield* Console.log(noChange("No skills selected."));
-        }
         const results = yield* maintenance
           .removeAllTargets(names)
           .pipe(withActivity({ label: "Checking targets…", action: "removeTargets" }));

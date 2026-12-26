@@ -24,6 +24,7 @@ const expectedChildren = {
   "Registry.register": registryWrite,
   "Registry.update": registryWrite,
   "Registry.unregister": registryWrite,
+  "Skills.list": { Unset: ["RegistryStore.save"], Error: ["RegistryStore.save"] },
   "Skills.add": { ...activationWrite, Error: ["ActivationTarget.save"] },
   "Skills.refresh": activationWrite,
   "Skills.remove": activationWrite,
@@ -47,6 +48,9 @@ const unknown = "unknown-private";
 const secrets = [
   "dotai-traces-",
   "PrivateProject",
+  "PrivateMoved",
+  ".dotai-write-",
+  "PermissionDenied",
   "RejectedTarget",
   "PrivateSource",
   "PrivateContents",
@@ -88,16 +92,18 @@ const localGit = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
+interface InvocationOptions {
+  readonly nodeArgs?: ReadonlyArray<string>;
+  readonly entry?: string;
+  readonly cwd?: string;
+}
+
 const invoke = Effect.fnUntraced(function* (
   directory: string,
   path: string,
   args: ReadonlyArray<string>,
   settings: Readonly<Record<string, string>>,
-  options?: {
-    readonly nodeArgs?: ReadonlyArray<string> | undefined;
-    readonly entry?: string;
-    readonly cwd?: string;
-  },
+  options?: InvocationOptions,
 ) {
   const paths = yield* Path.Path;
   const cli = yield* paths.fromFileUrl(
@@ -165,15 +171,9 @@ const checkSkills = Effect.fnUntraced(function* (directory: string, path: string
     args: ReadonlyArray<string>,
     code: 0 | 1 | 2,
     output: RegExp,
-    nodeArgs?: ReadonlyArray<string>,
+    options?: InvocationOptions,
   ) {
-    const result = yield* invoke(
-      home,
-      path,
-      args,
-      { DOTAI_MAPLE_PORT: String(port) },
-      { nodeArgs },
-    );
+    const result = yield* invoke(home, path, args, { DOTAI_MAPLE_PORT: String(port) }, options);
     assert.equal(result.code, code, operation + " " + result.stderr);
     assert.equal(code === 0 ? result.stderr : result.stdout, "");
     assert.match(code === 0 ? result.stdout : result.stderr, output);
@@ -231,14 +231,16 @@ const checkSkills = Effect.fnUntraced(function* (directory: string, path: string
   // The writer uses a child process to remove its empty lock directory.
   const agents = paths.join(project, ".agents");
   yield* fs.makeDirectory(agents);
-  yield* run("Skills.add", add, 1, /dotai-lock\.json[\s\S]*Manual inspection required/, [
-    "--permission",
-    "--allow-fs-read=*",
-    "--allow-child-process",
-    ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net"] : []),
-    "--allow-fs-write=" + paths.join(home, ".dotai"),
-    "--allow-fs-write=" + agents,
-  ]);
+  yield* run("Skills.add", add, 1, /dotai-lock\.json[\s\S]*Manual inspection required/, {
+    nodeArgs: [
+      "--permission",
+      "--allow-fs-read=*",
+      "--allow-child-process",
+      ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net"] : []),
+      "--allow-fs-write=" + paths.join(home, ".dotai"),
+      "--allow-fs-write=" + agents,
+    ],
+  });
   assert.equal(yield* fs.exists(paths.join(project, "dotai-lock.json")), false);
   assert.equal(yield* fs.readFileString(copy), updated);
   const replay = yield* invoke(home, path, add, {});
@@ -273,13 +275,36 @@ const checkSkills = Effect.fnUntraced(function* (directory: string, path: string
   const unregister = ["registry", "unregister", skill, "--non-interactive"];
   yield* run("Registry.unregister", unregister, 1, /active managed link/);
   assert.equal(yield* fs.realPath(copy), original);
+
+  const moved = paths.join(home, "PrivateMoved");
+  yield* fs.rename(project, moved);
+  const list = ["skills", "list", "--target", moved];
+  const state = paths.join(home, ".dotai", "skills-state.json");
+  const before = yield* fs.readFileString(state);
+  yield* run(
+    "Skills.list",
+    list,
+    1,
+    /^ERROR[\s\S]*skills-state\.json[\s\S]*retained temporary material/,
+    { entry: "../packages/cli/test/fixtures/maple-list.ts" },
+  );
+  assert.equal(yield* fs.readFileString(state), before);
+  const listed = yield* run(
+    "Skills.list",
+    list,
+    0,
+    /Updated the registered location of this project\./,
+  );
+  assert.match(listed, /private-skill +Linked +Current/);
+  const movedLink = paths.join(moved, ".agents", "skills", skill);
+  assert.equal(yield* fs.realPath(paths.join(movedLink, "SKILL.md")), original);
   yield* run(
     "Skills.removeAllTargets",
     removeAll,
     0,
     /REMOVAL TARGETS {2}1\n✓ .+ +Removed 1 skill[\s\S]*private-skill/,
   );
-  assert.equal(yield* fs.exists(installed), false);
+  assert.equal(yield* fs.exists(movedLink), false);
   yield* run("Registry.unregister", unregister, 0, /private-skill.*Unregistered/);
   assert.equal(yield* fs.readFileString(original), updated);
   assert.equal(yield* fs.readFileString(paths.join(backup, "SKILL.md")), edited);

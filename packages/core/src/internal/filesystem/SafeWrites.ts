@@ -24,6 +24,7 @@ export class SafeWrites extends Context.Service<
     readonly replaceFile: (
       destination: string,
       content: string,
+      beforePublish?: Effect.Effect<void, string>,
     ) => Effect.Effect<void, PlatformError | SafeWriteError>;
     readonly publishLink: (
       destination: string,
@@ -47,12 +48,17 @@ export class SafeWrites extends Context.Service<
       const secureRandom = yield* SecureRandom.SecureRandom;
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
       const evidence = yield* PathEvidence;
-      const replaceFile = Effect.fnUntraced(function* (destination: string, content: string) {
+      const replaceFile = Effect.fnUntraced(function* (
+        destination: string,
+        content: string,
+        beforePublish: Effect.Effect<void, string> = Effect.void,
+      ) {
         const temporary = path.join(
           path.dirname(destination),
           `.dotai-write-${yield* secureRandom.uuidV4()}`,
         );
         yield* fs.writeFileString(temporary, content, { flag: "wx", mode: 0o600 }).pipe(
+          Effect.andThen(beforePublish),
           Effect.andThen(fs.rename(temporary, destination)),
           Effect.mapError((error) =>
             SafeWriteError.make({ destination, retained: temporary, reason: String(error) }),

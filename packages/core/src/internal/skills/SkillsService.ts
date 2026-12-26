@@ -4,7 +4,7 @@ import { SkillActivationMaintenance } from "./SkillActivationMaintenance.js";
 import { RegistryError } from "../registry/RegistryError.js";
 import { Skills } from "../../Skills.js";
 import { makeSkillTargetRemoval } from "./SkillTargetRemoval.js";
-type SkillTargetInput = import("../../Skills.js").SkillTargetInput;
+type ListSkillsInput = import("../../Skills.js").ListSkillsInput;
 type AddSkillsInput = import("../../Skills.js").AddSkillsInput;
 type MaintainSkillsInput = import("../../Skills.js").MaintainSkillsInput;
 type ListSkillsResult = import("../../Skills.js").ListSkillsResult;
@@ -16,8 +16,11 @@ export const skillsLayer = Layer.effect(
     const activations = yield* SkillActivations;
     const maintenance = yield* SkillActivationMaintenance;
     const allTargets = yield* makeSkillTargetRemoval;
-    const list = (input: SkillTargetInput) =>
-      activations.list(input).pipe(
+    const list = (input: ListSkillsInput) =>
+      (input.locationPolicy === "read-only"
+        ? activations.inspect(input)
+        : activations.list(input).pipe(Effect.withSpan("Skills.list"))
+      ).pipe(
         Effect.map((result): ListSkillsResult => ({
           ...result,
           target: { kind: result.target.kind, rootPath: result.target.rootPath },

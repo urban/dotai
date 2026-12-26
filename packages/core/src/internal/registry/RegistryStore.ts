@@ -1,7 +1,6 @@
 import { SecureRandom } from "effect/crypto";
 import {
   Record as Records,
-  Clock,
   Context,
   Effect,
   Equal,
@@ -11,6 +10,7 @@ import {
   Path,
   Schema,
 } from "effect";
+import { withWriterAdmission } from "../filesystem/WriterLock.js";
 import { PathEvidence } from "../filesystem/PathEvidence.js";
 import { CoreConfig } from "../../CoreConfig.js";
 import { SafeWrites } from "../filesystem/SafeWrites.js";
@@ -44,6 +44,9 @@ type StoreError =
   | RegistryError
   | MissingHomeDirectoryError
   | SafeWriteError;
+
+type Save = (state: CentralState) => Effect.Effect<CentralState, StoreError>;
+type Publish = <A, E>(change: (save: Save) => Effect.Effect<A, E>) => Effect.Effect<A, E>;
 
 export const validateCentralState = Effect.fnUntraced(function* (state: CentralState) {
   const names = Records.toEntries(state.entries);
@@ -112,10 +115,9 @@ export class RegistryStore extends Context.Service<
   {
     readonly locations: Effect.Effect<RegistryLocations, MissingHomeDirectoryError | PlatformError>;
     readonly read: Effect.Effect<Option.Option<CentralState>, StoreError>;
-    readonly save: (state: CentralState) => Effect.Effect<CentralState, StoreError>;
     readonly withWriter: <A, E, R>(
       expected: Option.Option<CentralState["generation"]>,
-      operation: (current: CentralState) => Effect.Effect<A, E, R>,
+      operation: (current: CentralState, publish: Publish) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | StoreError, R>;
   }
 >()("@urban/dotai-core/internal/registry/RegistryStore") {
@@ -241,18 +243,56 @@ export class RegistryStore extends Context.Service<
         }
         return next;
       });
-      const withWriter = <A, E, R>(
+      const stateForWrite = Effect.fnUntraced(function* (
+        paths: RegistryLocations,
         expected: Option.Option<CentralState["generation"]>,
-        operation: (current: CentralState) => Effect.Effect<A, E, R>,
-      ): Effect.Effect<A, E | StoreError, R> =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const paths = yield* locations;
-            yield* fs.makeDirectory(paths.root, { recursive: true, mode: 0o700 });
-            const token = yield* secureRandom.uuidV4();
-            const ownerPath = path.join(paths.lock, "owner");
-            const started = yield* Clock.currentTimeMillis;
-            while (true) {
+      ) {
+        const currentOption = yield* read;
+        if (
+          currentOption.pipe(
+            Option.map((state) => state.generation),
+            Option.getOrUndefined,
+          ) !== Option.getOrUndefined(expected)
+        ) {
+          return yield* RegistryError.make({
+            path: paths.state,
+            reason:
+              "Registry changed while preparing this operation. No publication performed; retry against current state.",
+          });
+        }
+        if (Option.isSome(currentOption)) {
+          return currentOption.value;
+        }
+        const existing = yield* optionalPathIdentity(paths.entries);
+        if (
+          Option.isSome(existing) &&
+          (!existing.value.isDirectory() || (yield* fs.readDirectory(paths.entries)).length > 0)
+        ) {
+          return yield* RegistryError.make({
+            path: paths.entries,
+            reason:
+              "Missing central authority alongside existing registry content. Preserve content and reconcile manually.",
+          });
+        }
+        return CentralStateSchema.make({
+          version: 2,
+          registryId: RegistryIdSchema.make(yield* secureRandom.uuidV4()),
+          generation: RegistryGenerationSchema.make(yield* secureRandom.uuidV4()),
+          entries: {},
+          targets: {},
+        });
+      });
+      // A cancelled filesystem callback can still complete. Keep each item's live
+      // changes, saved records, verification and cleanup together under the lock.
+      const publish: Publish = (change) => Effect.uninterruptible(change(save));
+      const withWriter: RegistryStore["Service"]["withWriter"] = (expected, operation) =>
+        Effect.gen(function* () {
+          const paths = yield* locations;
+          yield* fs.makeDirectory(paths.root, { recursive: true, mode: 0o700 });
+          const token = yield* secureRandom.uuidV4();
+          const ownerPath = path.join(paths.lock, "owner");
+          return yield* withWriterAdmission({
+            attempt: Effect.gen(function* () {
               const created = yield* fs.makeDirectory(paths.lock, { mode: 0o700 }).pipe(
                 Effect.as(true),
                 Effect.catchIf(
@@ -260,34 +300,38 @@ export class RegistryStore extends Context.Service<
                   () => Effect.succeed(false),
                 ),
               );
-              if (created) {
-                break;
+              if (!created) {
+                return undefined;
               }
-              if ((yield* Clock.currentTimeMillis) - started >= 5000) {
-                return yield* RegistryError.make({
-                  path: paths.lock,
-                  reason: `Writer lock remained occupied for five seconds; no changes made. Never automatically break a stale-looking lock. ${manualRecovery([paths.lock])}`,
-                });
-              }
-              yield* Effect.sleep("50 millis");
-            }
-            const acquiredIdentity = yield* evidence.inspect(paths.lock).pipe(
-              Effect.mapError((error) =>
-                RegistryError.make({
-                  path: paths.lock,
-                  reason: `${String(error)} ${manualRecovery([paths.lock])}`,
-                }),
+              const acquiredIdentity = yield* evidence.inspect(paths.lock).pipe(
+                Effect.mapError((error) =>
+                  RegistryError.make({
+                    path: paths.lock,
+                    reason: `${String(error)} ${manualRecovery([paths.lock])}`,
+                  }),
+                ),
+              );
+              yield* fs.writeFileString(ownerPath, token, { flag: "wx", mode: 0o600 }).pipe(
+                Effect.mapError((error) =>
+                  RegistryError.make({
+                    path: paths.lock,
+                    reason: `Cannot record lock ownership: ${String(error)}. Lock retained. ${manualRecovery([paths.lock])}`,
+                  }),
+                ),
+              );
+              return acquiredIdentity;
+            }),
+            timeout: () =>
+              RegistryError.make({
+                path: paths.lock,
+                reason: `Writer lock not acquired within five seconds. No changes made. Never automatically break a stale-looking lock. ${manualRecovery([paths.lock])}`,
+              }),
+            use: () =>
+              stateForWrite(paths, expected).pipe(
+                Effect.flatMap((current) => operation(current, publish)),
+                Effect.scoped,
               ),
-            );
-            yield* fs.writeFileString(ownerPath, token, { flag: "wx", mode: 0o600 }).pipe(
-              Effect.mapError((error) =>
-                RegistryError.make({
-                  path: paths.lock,
-                  reason: `Cannot record lock ownership: ${String(error)}. Lock retained. ${manualRecovery([paths.lock])}`,
-                }),
-              ),
-            );
-            yield* Effect.addFinalizer(() =>
+            release: (acquiredIdentity) =>
               Effect.gen(function* () {
                 const identity = yield* optionalPathIdentity(paths.lock);
                 const owner = yield* optionalPathIdentity(ownerPath);
@@ -314,46 +358,10 @@ export class RegistryStore extends Context.Service<
                 }
                 yield* fs.remove(ownerPath);
                 yield* writes.removeEmptyDirectory(paths.lock);
-              }).pipe(Effect.orDie),
-            );
-            const currentOption = yield* read;
-            if (
-              currentOption.pipe(
-                Option.map((state) => state.generation),
-                Option.getOrUndefined,
-              ) !== Option.getOrUndefined(expected)
-            ) {
-              return yield* RegistryError.make({
-                path: paths.state,
-                reason:
-                  "Registry changed while preparing this operation. No publication performed; retry against current state.",
-              });
-            }
-            if (Option.isSome(currentOption)) {
-              return yield* operation(currentOption.value);
-            }
-            const existing = yield* optionalPathIdentity(paths.entries);
-            if (
-              Option.isSome(existing) &&
-              (!existing.value.isDirectory() || (yield* fs.readDirectory(paths.entries)).length > 0)
-            ) {
-              return yield* RegistryError.make({
-                path: paths.entries,
-                reason:
-                  "Missing central authority alongside existing registry content. Preserve content and reconcile manually.",
-              });
-            }
-            const current = CentralStateSchema.make({
-              version: 2,
-              registryId: RegistryIdSchema.make(yield* secureRandom.uuidV4()),
-              generation: RegistryGenerationSchema.make(yield* secureRandom.uuidV4()),
-              entries: {},
-              targets: {},
-            });
-            return yield* operation(current);
-          }),
-        );
-      return RegistryStore.of({ locations, read, save, withWriter });
+              }),
+          });
+        });
+      return RegistryStore.of({ locations, read, withWriter });
     }),
   );
 }

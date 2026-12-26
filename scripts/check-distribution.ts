@@ -5,6 +5,7 @@ import { Base64 } from "effect/encoding";
 import { Digest } from "effect/crypto";
 import { Effect, FileSystem, ManagedRuntime, Layer, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { packageOutput, retainRelease } from "./package-output.ts";
 
 class DistributionCheckFailed extends Schema.TaggedError<
   DistributionCheckFailed,
@@ -116,10 +117,26 @@ const main = Effect.gen(function* () {
     return result.output + result.error;
   });
 
-  const archives: Record<string, string> = {};
-  for (const name of ["core", "cli"]) {
+  const pack = Effect.fn("DistributionCheck.pack")(function* (name: "core" | "cli") {
     const filename = path.join(artifacts, `${name}.tgz`);
-    yield* run(path.join(root, "packages", name), "pnpm", ["pack", "--out", filename, "--silent"]);
+    const project = path.join(root, "packages", name);
+    const output = yield* packageOutput(project);
+    // Even a clean checkout should exercise leftover pairs and unpaired files.
+    const stale = yield* fs.makeTempDirectoryScoped({ directory: output, prefix: "old outputs-" });
+    for (const file of ["removed.js", "removed.d.ts", "script.js", "types.d.ts"]) {
+      yield* fs.writeFileString(path.join(stale, file), "// old output\n");
+    }
+    const ignore = path.join(stale, name === "core" ? ".npmignore" : ".gitignore");
+    yield* fs.writeFileString(ignore, "*\n");
+    yield* expectOutput(
+      yield* run(project, "pnpm", ["pack", "--dry-run"], { expectedExit: 1 }),
+      "nested ignore file",
+    );
+    if ((yield* fs.readFileString(ignore)) !== "*\n") {
+      return yield* DistributionCheckFailed.make({ reason: `Pack changed ${ignore}` });
+    }
+    yield* fs.remove(ignore);
+    yield* run(project, "pnpm", ["pack", "--out", filename, "--silent"]);
     const files = (yield* run(isolated, "tar", ["-tf", filename])).trim().split("\n");
     if (
       !files.includes("package/dist/index.js") ||
@@ -135,13 +152,24 @@ const main = Effect.gen(function* () {
         reason: `${name} must ship compiled ESM and declarations only`,
       });
     }
-    archives[name] = filename;
-  }
-  const coreArchive = archives["core"];
-  const cliArchive = archives["cli"];
-  if (coreArchive === undefined || cliArchive === undefined) {
-    return yield* DistributionCheckFailed.make({ reason: "Expected both release archives" });
-  }
+    // Compare the archive to a fresh emit, including modules the consumer never imports.
+    const clean = path.join(isolated, name);
+    yield* fs.makeDirectory(clean);
+    yield* run(root, process.execPath, [
+      path.join(root, "node_modules/typescript/bin/tsc"),
+      "-p",
+      project,
+      "--outDir",
+      path.join(clean, "dist"),
+      "--tsBuildInfoFile",
+      path.join(clean, "tsconfig.tsbuildinfo"),
+    ]);
+    yield* run(clean, "tar", ["-xf", filename, "package/dist"]);
+    yield* run(clean, "diff", ["-qr", "dist", "package/dist"]);
+    return filename;
+  }, Effect.scoped);
+  const coreArchive = yield* pack("core");
+  const cliArchive = yield* pack("cli");
   const core = yield* Schema.decodeEffect(packageJson)(
     yield* run(isolated, "tar", ["-xOf", coreArchive, "package/package.json"]),
   );
@@ -411,6 +439,26 @@ const main = Effect.gen(function* () {
       reason: "Changesets must hand off exactly the verified core and CLI tarballs in order",
     });
   }
+  // Refusing a linked plan must protect its target and both earlier archive destinations.
+  const prior = path.join(isolated, "previous-release");
+  const target = path.join(isolated, "unrelated");
+  yield* retainRelease(artifacts, prior);
+  yield* fs.remove(path.join(prior, "publish-plan.json"));
+  yield* fs.writeFileString(target, "untouched");
+  yield* fs.writeFileString(path.join(prior, "core.tgz"), "previous");
+  yield* fs.writeFileString(path.join(prior, "cli.tgz"), "previous");
+  yield* fs.symlink(target, path.join(prior, "publish-plan.json"));
+  const refusal = yield* Effect.exit(retainRelease(artifacts, prior));
+  if (
+    refusal._tag !== "Failure" ||
+    (yield* fs.readFileString(target)) !== "untouched" ||
+    (yield* fs.readFileString(path.join(prior, "core.tgz"))) !== "previous" ||
+    (yield* fs.readFileString(path.join(prior, "cli.tgz"))) !== "previous"
+  ) {
+    return yield* DistributionCheckFailed.make({
+      reason: "A linked release destination must block all artifact writes",
+    });
+  }
   if (artifactOptions.length === 2) {
     const output = path.resolve(root, artifactOptions[1]);
     if (output === root || output === isolated || output === artifacts) {
@@ -418,14 +466,11 @@ const main = Effect.gen(function* () {
         reason: "Choose a separate release artifact directory",
       });
     }
-    yield* fs.makeDirectory(output, { recursive: true });
-    yield* fs.copyFile(coreArchive, path.join(output, "core.tgz"));
-    yield* fs.copyFile(cliArchive, path.join(output, "cli.tgz"));
-    yield* fs.writeFileString(path.join(output, "publish-plan.json"), plan);
+    yield* retainRelease(artifacts, output);
     yield* Effect.log(`Verified release artifacts written to ${output}`);
   }
   yield* Effect.log(
-    "Distribution checks passed: concrete packed manifests, isolated public consumer/typecheck, private export rejection, installed CLI workflows, and Changesets artifact handoff (isolated pnpm probe; no publication or git tags).",
+    "Distribution checks passed: clean compiler output, concrete packed manifests, isolated public consumer/typecheck, private export rejection, installed CLI workflows, and Changesets artifact handoff (isolated pnpm probe; no publication or git tags).",
   );
 }).pipe(Effect.scoped);
 

@@ -28,6 +28,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
+    "prepack": "node ../../scripts/prepare-package.ts",
     "cli": "pnpm -w run cli",
     "check": "pnpm -w run check",
     "typecheck": "pnpm -w run typecheck",

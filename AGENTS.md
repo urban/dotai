@@ -28,11 +28,17 @@
   checks raw OTLP and independently retrieves success and failure traces for
   context status and mutations, registry writes, skill mutations and repository
   changes from a disposable offline store. Trace confirmed context application
-  through completion and check repository service failures even on exit zero.
-  Verify refused writes, failed saves and recovery across CLI restarts.
-  Use only disposable projects and local Git remotes. Keep checks bounded,
-  report trace IDs, spans, statuses and disclosure checks, and never retain raw
-  payloads.
+  through completion. Verify refused writes, failed saves and recovery across
+  CLI restarts. Use only disposable projects and local Git remotes. Keep checks
+  bounded, report trace IDs, spans, statuses and disclosure checks, and never
+  retain raw payloads.
+- Keep skill picker discovery read-only. Check that an explicit `skills list`
+  records and announces a verified project move once. Expect `Skills.list` and
+  its `RegistryStore.save` child span to show `Error` on a failed save and
+  `Unset` on success.
+- Repository commands report operational failures on stderr and exit with
+  status `1`. A completed `repos update` exits with status `0` even when it
+  reports skipped checkouts.
 - The CLI owns the Node runtime and platform layers. Core stays independent
   of the host. Preserve the public core subpaths, fixed Changesets group and
   isolated tarball checks. Never publish as part of validation.

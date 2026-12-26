@@ -525,21 +525,23 @@ describe("registry maintenance", () => {
                   yield* Schema.encodeEffect(Schema.fromJsonString(TargetManifestSchema))(manifest),
                 );
                 yield* fs.symlink(reference, destination);
-                yield* store.withWriter(Option.some(initial.value.generation), (current) =>
-                  store.save({
-                    ...current,
-                    targets: {
-                      [targetId]: {
-                        path: canonicalTarget,
-                        skills: {
-                          [alphaName]: {
-                            mode: "link",
-                            registrationId: registration.registrationId,
+                yield* store.withWriter(Option.some(initial.value.generation), (current, publish) =>
+                  publish((save) =>
+                    save({
+                      ...current,
+                      targets: {
+                        [targetId]: {
+                          path: canonicalTarget,
+                          skills: {
+                            [alphaName]: {
+                              mode: "link",
+                              registrationId: registration.registrationId,
+                            },
                           },
                         },
                       },
-                    },
-                  }),
+                    }),
+                  ),
                 );
                 expect(String(yield* Effect.flip(maintenance.unregister(["alpha"])))).toContain(
                   "active managed link",
@@ -570,21 +572,23 @@ describe("registry maintenance", () => {
                   return expect.fail("Missing state");
                 }
                 const copyTargetId = TargetIdSchema.make(yield* secureRandom.uuidV4());
-                yield* store.withWriter(Option.some(state.value.generation), (current) =>
-                  store.save({
-                    ...current,
-                    targets: {
-                      ...current.targets,
-                      [copyTargetId]: {
-                        path: CanonicalPathSchema.make(
-                          path.join(paths.fixtureRoot, "offline-copy"),
-                        ),
-                        skills: {
-                          [alphaName]: { mode: "copy", registrationId: view.registrationId },
+                yield* store.withWriter(Option.some(state.value.generation), (current, publish) =>
+                  publish((save) =>
+                    save({
+                      ...current,
+                      targets: {
+                        ...current.targets,
+                        [copyTargetId]: {
+                          path: CanonicalPathSchema.make(
+                            path.join(paths.fixtureRoot, "offline-copy"),
+                          ),
+                          skills: {
+                            [alphaName]: { mode: "copy", registrationId: view.registrationId },
+                          },
                         },
                       },
-                    },
-                  }),
+                    }),
+                  ),
                 );
                 expect((yield* maintenance.unregister(["alpha"]))[0]?.status).toBe("unregistered");
                 const copiesRetained = yield* store.read;

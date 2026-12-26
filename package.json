@@ -19,7 +19,7 @@
     "test:coverage": "pnpm run build && vitest run --coverage",
     "test:watch": "pnpm run build && vitest",
     "typecheck": "pnpm run build && tsrs --noEmit --fast -p packages/core/tsconfig.json && tsrs --noEmit --fast -p packages/core/tsconfig.test.json && tsrs --noEmit --fast -p packages/cli/tsconfig.json && tsrs --noEmit --fast -p packages/cli/tsconfig.test.json && tsrs --noEmit --fast -p tsconfig.tools.json",
-    "check:distribution": "pnpm run build && node scripts/check-distribution.ts",
+    "check:distribution": "node scripts/check-distribution.ts",
     "release:version": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile",
     "release:version:ci": "pnpm run release:version && pnpm check",
     "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",

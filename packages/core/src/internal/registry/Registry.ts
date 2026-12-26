@@ -475,7 +475,7 @@ const makeRegistry = Effect.gen(function* () {
         return yield* store
           .withWriter(
             Option.map(initial, (state) => state.generation),
-            (current) =>
+            (current, publish) =>
               Effect.gen(function* () {
                 yield* fs.makeDirectory(paths.entries, { recursive: true, mode: 0o700 });
                 if ((yield* fs.realPath(paths.entries)) !== paths.entries) {
@@ -515,28 +515,35 @@ const makeRegistry = Effect.gen(function* () {
                     continue;
                   }
                   yield* report(entry.name, "Applying");
-                  let target =
-                    entry.registration.kind === "local"
-                      ? path.join(entry.registration.path, entry.registration.skillPath)
-                      : entry.staged;
-                  if (target === undefined) {
-                    return yield* RegistryError.make({
-                      reason: "Managed publication has no staged content.",
-                    });
-                  }
-                  if (entry.registration.kind === "git") {
-                    const parent = path.join(paths.revisions, entry.registration.registrationId);
-                    yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
-                    const revision = path.join(parent, path.basename(target));
-                    yield* fs.rename(target, revision);
-                    target = revision;
-                  }
-                  yield* writes.publishLink(entry.destination, target);
-                  state = yield* store.save({
-                    ...state,
-                    entries: { ...state.entries, [entry.name]: entry.registration },
-                  });
-                  yield* verifyReference(entry.name, entry.registration);
+                  yield* publish((save) =>
+                    Effect.gen(function* () {
+                      let target =
+                        entry.registration.kind === "local"
+                          ? path.join(entry.registration.path, entry.registration.skillPath)
+                          : entry.staged;
+                      if (target === undefined) {
+                        return yield* RegistryError.make({
+                          reason: "Managed publication has no staged content.",
+                        });
+                      }
+                      if (entry.registration.kind === "git") {
+                        const parent = path.join(
+                          paths.revisions,
+                          entry.registration.registrationId,
+                        );
+                        yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
+                        const revision = path.join(parent, path.basename(target));
+                        yield* fs.rename(target, revision);
+                        target = revision;
+                      }
+                      yield* writes.publishLink(entry.destination, target);
+                      state = yield* save({
+                        ...state,
+                        entries: { ...state.entries, [entry.name]: entry.registration },
+                      });
+                      yield* verifyReference(entry.name, entry.registration);
+                    }),
+                  );
                   yield* report(entry.name, "Changed");
                   completed.push({ name: entry.name, status: "registered" });
                 }

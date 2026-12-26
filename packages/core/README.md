@@ -67,6 +67,11 @@ try {
 }
 ```
 
+By default, `skills.list({})` records a verified project move and returns
+`reconciled: true` so the caller can announce it. For read-only discovery use
+`skills.list({ locationPolicy: "read-only" })` or `skills.listAllTargets`.
+Both still check ownership and leave saved locations unchanged.
+
 For a smaller platform without terminal or stdio services, merge `NodeCrypto.layerDigest`,
 `NodeCrypto.layerSecureRandom`, `NodeFileSystem.layer` and `NodePath.layer`, then provide them to
 `NodeChildProcessSpawner.layer` with `Layer.provideMerge`. The isolated consumer

@@ -1,5 +1,5 @@
 import { Context, Effect, Exit, FileSystem, Layer, Path, Result, Schema } from "effect";
-import { withRepoLinkLock } from "./RepoLinkLock.js";
+import { withWriterLock } from "../filesystem/WriterLock.js";
 import { RepoTrackingError } from "../../Repos.js";
 import { makeSchemaJsonCodec } from "../persistence/SchemaJsonFile.js";
 
@@ -183,12 +183,18 @@ export class RepoLinkRegistry extends Context.Service<
         withWriter: (operation, home, repoName, use) => {
           const root = path.join(home, ".dotai");
           const registry = path.join(root, "repo-links.json");
+          const lockPath = registry + ".lock";
           return fs.makeDirectory(root, { recursive: true, mode: 0o700 }).pipe(
             Effect.andThen(
-              withRepoLinkLock({
+              withWriterLock({
                 fs,
-                lockPath: registry + ".lock",
-                operation,
+                lockPath,
+                resource: "Repository",
+                lockError: (reason) =>
+                  RepoTrackingError.make({
+                    operation,
+                    reason: `${reason} at ${lockPath}. Stop repository writers and verify none is active before removing a stale lock. Inspect affected links before retrying.`,
+                  }),
                 use: (verify) => use(snapshot(registry, operation, repoName, verify)),
               }),
             ),

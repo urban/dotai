@@ -118,6 +118,15 @@ dotai skills remove alpha
 dotai registry unregister alpha
 ```
 
+After moving a project, run `dotai skills list` in its new directory before using
+`--all-targets`. Dotai verifies the move, records the new location and announces
+it once. If both locations exist, Dotai refuses the move. Inspect both projects
+before retrying.
+
+Checking choices for `skills refresh` or `skills remove` leaves the location
+unchanged, including when you cancel or select nothing. A selected operation
+can record and announce the move.
+
 Remove selected skills from every recorded project and global target while keeping
 their registrations:
 
@@ -206,6 +215,18 @@ a registry or skills picker, which exits with status `130`.
 
 ### Review and recover context with Git
 
+After confirmation and source preparation, `add`, `sync`, and `remove` share a
+project lock even when they run from different homes. A competing command waits
+up to five seconds for the lock. Dotai then rechecks the preview against the
+project. If the lock stays busy or the preview is stale, run the command again
+after the other writer finishes and review the new plan. Selection, preview,
+and `status` do not acquire the lock.
+
+If a crash leaves `.dotai-context.lock` at the project root, stop all context
+writers and verify none is active before removing the stale lock. Inspect the
+tracked paths below and preserve any reported staged or retained copies for
+recovery before retrying.
+
 Project context owns these tracked paths in the target:
 
 ```text
@@ -275,7 +296,19 @@ Deleting a directory first leaves its known link references uncertain and can bl
 
 Supported storage is macOS/Linux local disks. Windows, network drives, and cloud-synchronized managed storage are outside scope. Dotai requires local staging, same-filesystem safe rename, symlinks, and exclusive lock-directory creation; unsupported capabilities fail with affected paths rather than falling back to cross-device copy/delete.
 
-Registry/skills writers use one per-user lock for the selected batch and wait at most five seconds for contention. Long batches block other writers. A stale-looking lock is never broken automatically; remove it manually only after independently verifying no Dotai writer remains active.
+Registry and skill changes share one lock per user. Dotai must acquire the
+lock before five seconds elapse. If acquisition finishes too late, Dotai
+releases its own lock and stops without publishing the batch. Retry after
+the other writer finishes. A batch that acquired the lock in time can run
+longer than five seconds and blocks other writers until it finishes.
+Dotai never breaks a stale-looking lock automatically. Remove one manually
+only after independently verifying that no Dotai writer remains active.
+
+You can interrupt a writer while it waits for the lock or checks the selection.
+Once Dotai starts publishing a skill or recording a project move, it keeps the
+lock through that change's writes, verification and cleanup. An interruption
+then stops the batch before the next skill. Check `dotai registry list` and
+`dotai skills list` before retrying to see what took effect.
 
 Selected toolboxes are staged and validated before publication. Previous managed content is retained until content, ownership, and central state are verified. Each skill completes independently; a later failure stops further skills and exits nonzero without undoing earlier completions. These are individual safe replacements, not a transaction across all files or a crash/power-loss guarantee. An abrupt kill can be silent, and later checks may not detect every partial state. There is no automatic completion/rollback, transaction journal, or new recovery command.
 

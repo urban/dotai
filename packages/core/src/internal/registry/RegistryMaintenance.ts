@@ -210,7 +210,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
     return yield* store
       .withWriter(
         Option.map(initial, (state) => state.generation),
-        (current) =>
+        (current, publish) =>
           Effect.gen(function* () {
             const validated = yield* source.localToolbox(destination.root, name);
             const latest = yield* evidence.inspect(validated.root);
@@ -249,17 +249,21 @@ const makeRegistryMaintenance = Effect.gen(function* () {
             }
             phase = "publishing registry reference";
             yield* report(name, "Applying");
-            yield* writes.publishLink(owned.reference, destination.root);
-            phase = "saving relocation authority";
-            yield* store.save(next);
-            phase = "verifying relocation";
-            yield* registry.verifyReference(name, registration);
-            if (!sameDigest(yield* toolbox.digest(owned.reference), digest)) {
-              return yield* RegistryError.make({
-                path: owned.reference,
-                reason: "Destination changed after publication.",
-              });
-            }
+            yield* publish((save) =>
+              Effect.gen(function* () {
+                yield* writes.publishLink(owned.reference, destination.root);
+                phase = "saving relocation authority";
+                yield* save(next);
+                phase = "verifying relocation";
+                yield* registry.verifyReference(name, registration);
+                if (!sameDigest(yield* toolbox.digest(owned.reference), digest)) {
+                  return yield* RegistryError.make({
+                    path: owned.reference,
+                    reason: "Destination changed after publication.",
+                  });
+                }
+              }),
+            );
             yield* report(name, "Changed");
             return [{ name, status: "updated", ...counts, retained: [] } satisfies RegistryOutcome];
           }),
@@ -431,7 +435,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
         return yield* store
           .withWriter(
             Option.map(initial, (state) => state.generation),
-            (current) =>
+            (current, publish) =>
               Effect.gen(function* () {
                 // Validate the complete selection again before publishing its first entry.
                 for (const entry of prepared) {
@@ -521,53 +525,60 @@ const makeRegistryMaintenance = Effect.gen(function* () {
                     readonly path: string;
                     readonly reason: string;
                   }> = [];
-                  if (entry.registration.kind === "git") {
-                    if (entry.staged === undefined) {
-                      return yield* RegistryError.make({
-                        reason: `${entry.name} has no staged publication.`,
+                  yield* publish((save) =>
+                    Effect.gen(function* () {
+                      if (entry.registration.kind === "git") {
+                        if (entry.staged === undefined) {
+                          return yield* RegistryError.make({
+                            reason: `${entry.name} has no staged publication.`,
+                          });
+                        }
+                        const parent = path.join(
+                          paths.revisions,
+                          entry.registration.registrationId,
+                        );
+                        yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
+                        const revision = path.join(parent, path.basename(entry.staged));
+                        yield* fs.rename(entry.staged, revision);
+                        retained.push(entry.owned.destination, revision);
+                        previousRetained.push({
+                          path: entry.owned.destination,
+                          reason: "Prior revision retained pending verification.",
+                        });
+                        yield* writes.publishLink(entry.owned.reference, revision);
+                      }
+                      state = yield* save({
+                        ...state,
+                        entries: { ...state.entries, [entry.name]: entry.registration },
                       });
-                    }
-                    const parent = path.join(paths.revisions, entry.registration.registrationId);
-                    yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
-                    const revision = path.join(parent, path.basename(entry.staged));
-                    yield* fs.rename(entry.staged, revision);
-                    retained.push(entry.owned.destination, revision);
-                    previousRetained.push({
-                      path: entry.owned.destination,
-                      reason: "Prior revision retained pending verification.",
-                    });
-                    yield* writes.publishLink(entry.owned.reference, revision);
-                  }
-                  state = yield* store.save({
-                    ...state,
-                    entries: { ...state.entries, [entry.name]: entry.registration },
-                  });
-                  yield* registry.verifyReference(entry.name, entry.registration);
-                  if (entry.registration.kind === "git" && entry.previous.kind === "git") {
-                    const cleaned = yield* cleanupRevision(
-                      entry.owned.destination,
-                      entry.previousIdentity,
-                      entry.previous.digest,
-                      state,
-                    );
-                    if (cleaned === undefined) {
-                      previousRetained.length = 0;
-                    } else {
-                      previousRetained[0] = { path: entry.owned.destination, reason: cleaned };
-                    }
-                    if (entry.staged !== undefined) {
-                      yield* writes.removeEmptyDirectory(path.dirname(entry.staged)).pipe(
-                        Effect.catch((error) =>
-                          Effect.sync(() => {
-                            previousRetained.push({
-                              path: path.dirname(entry.staged ?? ""),
-                              reason: String(error),
-                            });
-                          }),
-                        ),
-                      );
-                    }
-                  }
+                      yield* registry.verifyReference(entry.name, entry.registration);
+                      if (entry.registration.kind === "git" && entry.previous.kind === "git") {
+                        const cleaned = yield* cleanupRevision(
+                          entry.owned.destination,
+                          entry.previousIdentity,
+                          entry.previous.digest,
+                          state,
+                        );
+                        if (cleaned === undefined) {
+                          previousRetained.length = 0;
+                        } else {
+                          previousRetained[0] = { path: entry.owned.destination, reason: cleaned };
+                        }
+                        if (entry.staged !== undefined) {
+                          yield* writes.removeEmptyDirectory(path.dirname(entry.staged)).pipe(
+                            Effect.catch((error) =>
+                              Effect.sync(() => {
+                                previousRetained.push({
+                                  path: path.dirname(entry.staged ?? ""),
+                                  reason: String(error),
+                                });
+                              }),
+                            ),
+                          );
+                        }
+                      }
+                    }),
+                  );
                   yield* report(
                     entry.name,
                     entry.registration.kind === "local" ? "Observed" : "Changed",
@@ -774,7 +785,7 @@ const makeRegistryMaintenance = Effect.gen(function* () {
       return yield* store
         .withWriter(
           Option.map(initial, (state) => state.generation),
-          (current) =>
+          (current, publish) =>
             Effect.gen(function* () {
               const reconciled = new Map<SkillName, ReadonlyArray<TargetId>>();
               for (const entry of prepared) {
@@ -827,79 +838,86 @@ const makeRegistryMaintenance = Effect.gen(function* () {
                 }
                 yield* report(entry.name, "Applying");
                 const counts = usageCounts(state, entry.name);
-                if (entry.owned !== undefined) {
-                  yield* fs.remove(entry.owned.reference);
-                }
-                const entries = { ...state.entries };
-                delete entries[entry.name];
-                const nextTargets = { ...state.targets };
-                for (const targetId of reconciled.get(entry.name) ?? []) {
-                  const target = nextTargets[targetId];
-                  if (target === undefined) {
-                    continue;
-                  }
-                  const skills = { ...target.skills };
-                  delete skills[entry.name];
-                  nextTargets[targetId] = { ...target, skills };
-                }
-                state = yield* store.save({ ...state, entries, targets: nextTargets });
-                if (Option.isSome(yield* evidence.optional(path.join(paths.entries, entry.name)))) {
-                  return yield* RegistryError.make({
-                    reason: `${entry.name} path unexpectedly exists after unregister.`,
-                  });
-                }
+                const registration = entry.registration;
                 const retainedMaterial: Array<{ readonly path: string; readonly reason: string }> =
                   [];
-                if (
-                  entry.registration.kind === "git" &&
-                  entry.owned !== undefined &&
-                  Option.isSome(entry.revisionIdentity)
-                ) {
-                  const result = yield* cleanupRevision(
-                    entry.owned.destination,
-                    entry.revisionIdentity.value,
-                    entry.registration.digest,
-                    state,
-                  );
-                  if (result !== undefined) {
-                    retainedMaterial.push({ path: entry.owned.destination, reason: result });
-                  }
-                  const parent = path.dirname(entry.owned.destination);
-                  const remaining = yield* fs.readDirectory(parent).pipe(
-                    Effect.match({
-                      onSuccess: (names) => names,
-                      onFailure: (error) => [String(error)],
-                    }),
-                  );
-                  if (remaining.length > 0) {
-                    retainedMaterial.push({
-                      path: parent,
-                      reason:
-                        "Older or uncertain private revisions remain; no automatic garbage collection.",
-                    });
-                  } else {
-                    yield* writes.removeEmptyDirectory(parent).pipe(
-                      Effect.catch((error) =>
-                        Effect.sync(() => {
-                          retainedMaterial.push({ path: parent, reason: String(error) });
+                yield* publish((save) =>
+                  Effect.gen(function* () {
+                    if (entry.owned !== undefined) {
+                      yield* fs.remove(entry.owned.reference);
+                    }
+                    const entries = { ...state.entries };
+                    delete entries[entry.name];
+                    const nextTargets = { ...state.targets };
+                    for (const targetId of reconciled.get(entry.name) ?? []) {
+                      const target = nextTargets[targetId];
+                      if (target === undefined) {
+                        continue;
+                      }
+                      const skills = { ...target.skills };
+                      delete skills[entry.name];
+                      nextTargets[targetId] = { ...target, skills };
+                    }
+                    state = yield* save({ ...state, entries, targets: nextTargets });
+                    if (
+                      Option.isSome(yield* evidence.optional(path.join(paths.entries, entry.name)))
+                    ) {
+                      return yield* RegistryError.make({
+                        reason: `${entry.name} path unexpectedly exists after unregister.`,
+                      });
+                    }
+                    if (
+                      registration.kind === "git" &&
+                      entry.owned !== undefined &&
+                      Option.isSome(entry.revisionIdentity)
+                    ) {
+                      const result = yield* cleanupRevision(
+                        entry.owned.destination,
+                        entry.revisionIdentity.value,
+                        registration.digest,
+                        state,
+                      );
+                      if (result !== undefined) {
+                        retainedMaterial.push({ path: entry.owned.destination, reason: result });
+                      }
+                      const parent = path.dirname(entry.owned.destination);
+                      const remaining = yield* fs.readDirectory(parent).pipe(
+                        Effect.match({
+                          onSuccess: (names) => names,
+                          onFailure: (error) => [String(error)],
                         }),
-                      ),
-                    );
-                  }
-                }
-                if (
-                  entry.registration.kind === "git" &&
-                  (entry.owned === undefined || Option.isNone(entry.revisionIdentity))
-                ) {
-                  const parent = path.join(paths.revisions, entry.registration.registrationId);
-                  if (Option.isSome(yield* evidence.optional(parent))) {
-                    retainedMaterial.push({
-                      path: parent,
-                      reason:
-                        "Published content is missing; private revisions have uncertain reference evidence and remain retained for inspection.",
-                    });
-                  }
-                }
+                      );
+                      if (remaining.length > 0) {
+                        retainedMaterial.push({
+                          path: parent,
+                          reason:
+                            "Older or uncertain private revisions remain; no automatic garbage collection.",
+                        });
+                      } else {
+                        yield* writes.removeEmptyDirectory(parent).pipe(
+                          Effect.catch((error) =>
+                            Effect.sync(() => {
+                              retainedMaterial.push({ path: parent, reason: String(error) });
+                            }),
+                          ),
+                        );
+                      }
+                    }
+                    if (
+                      registration.kind === "git" &&
+                      (entry.owned === undefined || Option.isNone(entry.revisionIdentity))
+                    ) {
+                      const parent = path.join(paths.revisions, registration.registrationId);
+                      if (Option.isSome(yield* evidence.optional(parent))) {
+                        retainedMaterial.push({
+                          path: parent,
+                          reason:
+                            "Published content is missing; private revisions have uncertain reference evidence and remain retained for inspection.",
+                        });
+                      }
+                    }
+                  }),
+                );
                 yield* report(entry.name, "Changed");
                 completed.push({
                   name: entry.name,

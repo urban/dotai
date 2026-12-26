@@ -5,6 +5,15 @@ or later. Both packages share a fixed version group. The CLI depends on the
 exact matching core version. `pnpm pack` resolves workspace and catalog
 dependencies in the release manifests.
 
+Run `pnpm --dir packages/core pack` or `pnpm --dir packages/cli pack` to
+inspect one package locally. Each package's `prepack` script forces a fresh
+project build and generates `dist/.npmignore` from the compiler's list of
+emitted files. This excludes obsolete JavaScript and declarations without
+deleting them. Ordinary `pnpm build` stays incremental. If packing refuses
+a linked output, a custom `dist/.npmignore` or a nested `.npmignore` or
+`.gitignore` under `dist/`, inspect the flagged path before retrying.
+Nested rules can hide current modules from the archive.
+
 Before preparing a release, install [Maple Local](../README.md#local-development)
 for the trace checks. CI, versioning and release jobs verify the pinned Linux
 archive before running the gate. Maple stays outside both published packages.
@@ -15,12 +24,17 @@ pnpm check
 pnpm run release:pack
 ```
 
-`pnpm run check:distribution` runs as part of `pnpm check`. It installs each
-archive in a separate temporary project, compiles the consumer with `tsc` and
-checks the same source with `tsrs --noEmit --fast`. It then moves the installed
-`dist/index.d.ts` aside. The same JavaScript must still run, and TSRS must
-report only TS7016 for the affected package. The check restores the declaration
-even on failure. Neither the workspace nor the archives are modified by this test.
+`pnpm run check:distribution` runs as part of `pnpm check`. It temporarily
+adds stale files under each package's `dist/`, then compares the packed
+files with a clean compile in a separate directory using `tar` and `diff`.
+Missing, extra or changed outputs fail the check.
+
+It installs each archive in a separate temporary project, compiles the
+consumer with `tsc` and checks the same source with `tsrs --noEmit --fast`.
+It then moves the installed `dist/index.d.ts` aside. The same JavaScript
+must still run, and TSRS must report only TS7016 for the affected package.
+This probe changes only the temporary install and restores the declaration
+even on failure.
 
 The check exercises public core APIs, rejects private exports and runs the CLI
 with disposable home and project directories. Both `dotai --version` and the
@@ -109,8 +123,14 @@ procedure with the new version. Both package versions, changelogs, release notes
 and `pnpm-lock.yaml` must be committed together before tagging.
 
 `release:pack` retains the verified pnpm tarballs and a Changesets v1
-`publish-plan.json` in `dist/release/`. The plan publishes core before CLI and
-includes each archive's SHA-256 integrity. The workflow runs `check` and
+`publish-plan.json` in `dist/release/`. To keep the same files elsewhere, run
+`pnpm run check:distribution --out-dir PATH`. Use a real directory with no
+symlinked ancestors. A link, including a dangling symlink or a hard link, at
+any of the three destinations blocks the entire write. After inspection,
+choose a different directory or move the conflicting entry aside and retry.
+
+The plan publishes core before CLI and includes each archive's SHA-256
+integrity. The workflow runs `check` and
 `release:pack` first. Only the release job should run `release:publish`.
 It uses `changeset publish --from-pack-dir dist/release --no-git-tag` to hand
 the verified archives to pnpm in dependency order.

@@ -1,6 +1,7 @@
 import { Context, Effect, Equal, FileSystem, Layer, Option, Path } from "effect";
 import { PathEvidence } from "../filesystem/PathEvidence.js";
 import { SafeWrites } from "../filesystem/SafeWrites.js";
+import { withWriterLock } from "../filesystem/WriterLock.js";
 import { sameDigest, Toolbox } from "../toolbox/Toolbox.js";
 import {
   ProjectContextApplicationError,
@@ -243,7 +244,7 @@ export class ProjectContextState extends Context.Service<
         let partialState = false;
         let operation = "recheck context";
         let affected = target.registryPath;
-        return yield* Effect.gen(function* () {
+        const recheck = Effect.gen(function* () {
           const current = yield* read({ invocationWorkingDirectory: target.rootPath });
           if (
             current.identity.dev !== before.identity.dev ||
@@ -262,7 +263,7 @@ export class ProjectContextState extends Context.Service<
               operation,
               path: target.rootPath,
               partialState: false,
-              reason: "Target ownership or routes changed after preview; review a fresh preview.",
+              reason: "Target ownership or routes changed after preview.",
             });
           }
           const names = new Set<ProjectSkillRegistryEntry["name"]>();
@@ -342,6 +343,13 @@ export class ProjectContextState extends Context.Service<
           };
           const encoded = yield* encodeProjectContextRegistry(next);
           const routing = yield* updateProjectContextRouting(before.routing, next.skills);
+          return { current, encoded, routing };
+        });
+        const publish = Effect.fnUntraced(function* (
+          { current, encoded, routing }: Effect.Success<typeof recheck>,
+          verify: Effect.Effect<void, ProjectContextApplicationError>,
+        ) {
+          yield* verify;
           yield* fs.makeDirectory(target.skillsPath, { recursive: true });
           const publicationState = yield* read({ invocationWorkingDirectory: target.rootPath });
           if (
@@ -371,23 +379,30 @@ export class ProjectContextState extends Context.Service<
                   reason: "Owned baseline unavailable.",
                 });
               }
+              yield* verify;
               const location = yield* writes.retain(affected);
               partialState = true;
               retained.push({ path: location, digest: local.digest, identity: local.identity });
             }
             if (change.kind !== "remove") {
+              yield* verify;
               yield* fs.rename(change.staged, affected);
               partialState = true;
               installed.set(change.entry.name, yield* evidence.inspect(affected));
             }
           }
+          const beforePublish = verify.pipe(
+            Effect.mapError((error) => `${error.reason} Check ${error.path}`),
+          );
           operation = "write routing";
           affected = target.routingPath;
-          yield* writes.replaceFile(target.routingPath, routing);
+          yield* verify;
+          yield* writes.replaceFile(target.routingPath, routing, beforePublish);
           partialState = true;
           operation = "write manifest";
           affected = target.registryPath;
-          yield* writes.replaceFile(target.registryPath, encoded);
+          yield* verify;
+          yield* writes.replaceFile(target.registryPath, encoded, beforePublish);
           operation = "verify context";
           const verified = yield* read({ invocationWorkingDirectory: target.rootPath });
           if (
@@ -448,20 +463,51 @@ export class ProjectContextState extends Context.Service<
                 reason: "Retained previous content changed; preserve it and inspect manually.",
               });
             }
+            yield* verify;
             yield* writes.removeDirectory(old.path, old.identity);
           }
           return verified.registry;
-        }).pipe(
-          Effect.mapError((error) =>
+        });
+        const lockPath = path.join(target.rootPath, ".dotai-context.lock");
+        return yield* withWriterLock({
+          fs,
+          lockPath,
+          resource: "Project context",
+          lockError: (reason) =>
             ProjectContextApplicationError.make({
-              operation:
-                error._tag === "ProjectContextApplicationError" ? error.operation : operation,
-              path: error._tag === "ProjectContextApplicationError" ? error.path : affected,
-              partialState:
-                error._tag === "ProjectContextApplicationError" ? error.partialState : partialState,
-              reason: `${String(error)} ${partialState ? `Review Git changes before retrying; preserve edits and back up ${target.registryPath}, ${target.routingPath}, and affected toolboxes. Retained prior content: ${retained.map((item) => item.path).join(", ") || "none verified"}. Prepared content: ${changes.flatMap((change) => (change.kind === "remove" ? [] : [change.staged])).join(", ")}. Inspect only these paths and matching ownership; restore verified affected content or finish matching metadata manually. Preserve unrelated files.` : "Review a fresh preview; no managed content was published."}`,
+              operation: "lock project context",
+              path: lockPath,
+              partialState,
+              reason: `${reason}. Stop context writers and verify none is active before removing a stale lock. Inspect the project before retrying.`,
             }),
-          ),
+          // A cancelled filesystem callback may still publish. Finish all managed
+          // writes, verification and retained cleanup before admitting a new writer.
+          use: (verify) =>
+            recheck.pipe(
+              Effect.flatMap((checked) => publish(checked, verify).pipe(Effect.uninterruptible)),
+            ),
+        }).pipe(
+          Effect.mapError((error) => {
+            const failure =
+              error._tag === "ProjectContextApplicationError" ||
+              error._tag === "ProjectContextPreflightError"
+                ? error
+                : { operation, path: affected, reason: String(error) };
+            const recovery = partialState
+              ? [
+                  `Review Git changes before retrying. Preserve edits and back up ${target.registryPath}, ${target.routingPath}, and affected toolboxes.`,
+                  `Retained prior content: ${retained.map((item) => item.path).join(", ") || "none verified"}.`,
+                  `Prepared content: ${changes.flatMap((change) => (change.kind === "remove" ? [] : [change.staged])).join(", ") || "none"}.`,
+                  "Inspect only these paths and matching ownership. Restore verified affected content or finish matching metadata manually. Preserve unrelated files.",
+                ].join(" ")
+              : "Review a fresh preview (no managed content was published).";
+            return ProjectContextApplicationError.make({
+              operation: failure.operation,
+              path: failure.path,
+              partialState,
+              reason: `${failure.reason} ${recovery}`,
+            });
+          }),
         );
       });
       return ProjectContextState.of({ read, apply });

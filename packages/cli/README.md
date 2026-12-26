@@ -15,7 +15,9 @@ catalog references to concrete versions. A published install needs no checkout.
 For local development, `DOTAI_MAPLE_PORT=14318 dotai context status .` exports
 the status and state-read spans to a Maple Local listener on `127.0.0.1:14318`.
 The same opt-in setting traces registry registration, updates and removal,
-plus skill activation, refresh and removal across one or all targets. Each
+plus skill listing, activation, refresh and removal across one or all targets.
+An explicit `skills list` records and announces verified project moves. Checking
+choices for refresh or removal leaves the registered location unchanged. Each
 registry or target manifest save appears under the operation that attempted it.
 Tracing is off by default. The exporter excludes project paths, skill names,
 domain IDs, span attributes, exception details and environment resource attributes.

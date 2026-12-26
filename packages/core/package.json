@@ -48,6 +48,9 @@
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
+  "scripts": {
+    "prepack": "node ../../scripts/prepare-package.ts"
+  },
   "dependencies": {
     "effect": "catalog:"
   },
