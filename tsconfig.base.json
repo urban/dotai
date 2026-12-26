@@ -53,6 +53,7 @@
           "effect/cli/CliError",
           "effect/cli/CliOutput",
           "effect/cli/Command",
+          "effect/cli/CommandSpec",
           "effect/cli/Flag",
           "effect/cli/GlobalFlag",
           "effect/cli/Prompt",

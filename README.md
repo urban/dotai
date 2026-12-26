@@ -10,11 +10,15 @@ projects where your agents need them.
 
 ## Install
 
-Requires Node.js 24 or later. Git is required for Git-backed sources and
-reference repositories. Managed storage supports macOS and Linux local disks.
+`dotai` runs on Node.js 24 or later. Use Git and pnpm to build and link the
+CLI from a checkout. Git is also required for Git-backed sources and reference
+repositories. Managed storage supports macOS and Linux local disks.
 
-To run a checkout from any project, use pnpm with its global bin directory
-on your `PATH`.
+Run `pnpm bin -g` to find pnpm’s global bin directory. If it isn’t on your
+`PATH`, run `pnpm setup` and open a new terminal. For scripts, make sure the
+same directory is on the `PATH` your scripts inherit.
+
+Clone the repository or start at `pnpm install` from an existing checkout.
 
 ```sh
 git clone https://github.com/urban/dotai.git
@@ -22,11 +26,23 @@ cd dotai
 pnpm install --frozen-lockfile
 pnpm build
 pnpm add --global "link:$PWD/packages/cli"
+```
+
+From any other directory, check that `command -v dotai` points to `dotai` in
+the directory printed by `pnpm bin -g`.
+
+```sh
+command -v dotai
+dotai --version
 dotai --help
 ```
 
-The link points to the compiled CLI. Run `pnpm build` again after editing the
-source. Installed packages include their JavaScript and type declarations.
+If an older installation still runs, use `type -a dotai` to locate it and
+remove only the obsolete `dotai` link. Open a new terminal and check again.
+
+pnpm links the command to the compiled JavaScript in this checkout. Keep the
+checkout in place and run `pnpm build` after source changes. If you move the
+checkout, rerun the link command from its new root.
 
 ## Local Development
 
@@ -45,7 +61,7 @@ pnpm check
 
 `pnpm check` runs the source guard, lint probes, formatting, type-aware
 Cloudflare and Effect linting, the TypeScript build, TSRS type checks,
-Vitest, trace checks and distribution verification. Run
+Vitest, website checks, trace checks and distribution verification. Run
 `pnpm run check:diagnostics` to verify that the presets reject dropped Effects,
 missing services, lost promises, unsafe assignments and loose equality in
 source and test files. It also verifies that Oxlint rejects assertion-free
@@ -73,6 +89,23 @@ Review automatic fixes before committing. CI rejects uncommitted repairs.
 Use `pnpm run test:watch` while working on tests. To enable the pre-commit
 check, inspect any existing hooks and run `pnpm run hooks:install`. Lefthook
 stages fixes on paths already staged and stops on conflicts with local edits.
+
+### Documentation website
+
+Run `pnpm website:dev` and open `/docs/` at the printed local URL. Refresh after
+editing an article. Run `pnpm website:build` to generate the static site in
+`packages/website/dist/`. Serve that directory at the site root with directory
+indexes enabled. `pnpm check:website` rebuilds and checks internal links, anchors
+and Markdown companions.
+
+Write articles in [content](packages/website/content/) with one plain-text title,
+an opening paragraph and distinct section headings. Add each article to the
+ordered list in [vite.config.ts](packages/website/vite.config.ts). The same
+source supplies HTML, a neighboring `index.md` and an entry in `/llms.txt`.
+
+The root website commands rebuild the CLI and [extract command metadata](packages/cli/tools/command-reference.ts)
+for `/docs/reference/`. Restart the dev server after changing CLI declarations.
+Keep practical advice and any missing examples in [command notes](packages/website/src/command-notes.ts).
 
 ### Local traces
 

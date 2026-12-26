@@ -9,6 +9,7 @@
   "files": [],
   "include": [
     "scripts/**/*.ts",
+    "packages/cli/tools/**/*.ts",
     "oxfmt.config.ts",
     "oxlint.config.ts",
     "vitest.config.ts",

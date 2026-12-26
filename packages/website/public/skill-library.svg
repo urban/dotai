@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 600">
+  <defs>
+    <linearGradient id="alloy" x1="0" y1="0" x2="1" y2=".63">
+      <stop stop-color="#c1c3c5"/>
+      <stop offset=".23" stop-color="#e7e8e9"/>
+      <stop offset=".48" stop-color="#d3d4d6"/>
+      <stop offset=".78" stop-color="#b6b8bb"/>
+      <stop offset="1" stop-color="#a5a7aa"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#e9eaeb"/>
+      <stop offset=".026" stop-color="#b1b2b5"/>
+      <stop offset=".045" stop-color="#757679"/>
+      <stop offset=".09" stop-color="#4d4e50"/>
+      <stop offset=".83" stop-color="#343537"/>
+      <stop offset=".96" stop-color="#545458"/>
+      <stop offset="1" stop-color="#171819"/>
+    </linearGradient>
+    <linearGradient id="inlay" x2=".2" y2="1">
+      <stop stop-color="#ff6d36"/>
+      <stop offset=".23" stop-color="#ff491a"/>
+      <stop offset=".58" stop-color="#f42c05"/>
+      <stop offset="1" stop-color="#741000"/>
+    </linearGradient>
+    <linearGradient id="sheet" x2=".01" y2="1">
+      <stop stop-color="#fdfdfd"/>
+      <stop offset=".1" stop-color="#bdbec0"/>
+      <stop offset=".23" stop-color="#86878a"/>
+      <stop offset=".62" stop-color="#58595d"/>
+      <stop offset="1" stop-color="#222224"/>
+    </linearGradient>
+    <linearGradient id="graphite" x2=".05" y2="1">
+      <stop stop-color="#55575b"/>
+      <stop offset=".25" stop-color="#252629"/>
+      <stop offset="1" stop-color="#09090a"/>
+    </linearGradient>
+    <linearGradient id="shine" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".37" stop-color="white" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#6e6e6f"/>
+    </linearGradient>
+    <filter id="grain">
+      <feTurbulence baseFrequency=".88" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComposite in2="SourceAlpha" operator="in"/>
+    </filter>
+    <filter id="ambient" x="-70%" y="-200%" width="240%" height="500%">
+      <feGaussianBlur stdDeviation="21"/>
+    </filter>
+    <filter id="contact" x="-50%" y="-200%" width="200%" height="500%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <pattern id="holes" width="6" height="6" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3.5" r="2.5" fill="#fff" opacity=".67"/>
+      <circle cx="3" cy="2.8" r="2.5" fill="#212124"/>
+    </pattern>
+    <pattern id="knurl" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M.5 0v4" stroke="#7b1900"/>
+      <path d="M2 0v4" stroke="#ff8654"/>
+    </pattern>
+    <path id="back" d="M0 22Q0 0 22 0H132Q145 0 153 11L181 51Q188 62 202 62H406Q428 62 428 84V385Q428 402 410 402H18Q0 402 0 384Z"/>
+    <rect id="page" width="404" height="318" rx="15"/>
+    <g id="leaves">
+      <use href="#page" x="-6" y="-4" fill="url(#edge)"/>
+      <use href="#page" x="-4" y="-3" fill="url(#sheet)" stroke="#fff"/>
+      <use href="#page" x="-2" y="-1.5" fill="url(#sheet)" stroke="#88898b"/>
+      <use href="#page" fill="url(#sheet)" stroke="#fff"/>
+    </g>
+    <rect id="cover" width="428" height="240" rx="22"/>
+    <g id="fastener">
+      <circle r="5" cy=".6" fill="#fff" opacity=".7"/>
+      <circle r="5" fill="url(#edge)"/>
+      <circle r="4.1" fill="url(#alloy)" stroke="#262629" stroke-width=".55"/>
+      <path d="M-2.6 1.5 2.6-1.5" stroke="#4d4d4f" stroke-width="1.3"/>
+    </g>
+  </defs>
+
+  <g transform="matrix(1 -.36 .7 .42 106 518)" fill="#09090a">
+    <rect x="-15" y="-12" width="472" height="93" rx="43" opacity=".3" filter="url(#ambient)"/>
+    <rect width="430" height="49" rx="22" opacity=".76" filter="url(#contact)"/>
+  </g>
+
+  <!-- The back plate and its ribbed tab -->
+  <g transform="matrix(1 -.36 .1 1 62 119)">
+    <use href="#back" x="-7" y="-3" fill="url(#edge)"/>
+    <use href="#back" x="-3" y="-1" fill="#e52900" stroke="#ff9e70"/>
+    <use href="#back" fill="url(#inlay)" stroke="#ff8b5d"/>
+    <rect x="19" y="19" width="56" height="22" rx="2" fill="url(#knurl)"/>
+    <path d="M119 30h16m-8-8v16" stroke="#9f2102" stroke-width="2"/>
+    <rect y="65" width="428" height="335" rx="15" fill="url(#graphite)"/>
+  </g>
+  <path d="M100 475 104 508Q105 519 119 525L142 534Q155 539 169 534L557 391 515 316Z" fill="url(#edge)"/>
+
+  <!-- The sheets fan out from the spine -->
+  <use href="#leaves" transform="matrix(1 -.36 .09 1 96 191)"/>
+  <use href="#leaves" transform="matrix(1 -.36 .02 .97 119 217)"/>
+  <use href="#leaves" transform="matrix(1 -.36 -.06 .88 147 244)"/>
+  <g transform="matrix(1 -.36 -.16 .81 176 276)">
+    <use href="#page" x="-5" y="-3" fill="url(#edge)"/>
+    <use href="#page" fill="url(#graphite)" stroke="#818285"/>
+  </g>
+
+  <!-- The brushed front cover, with a perforated mark -->
+  <g transform="matrix(1 -.36 -.25 1 206 301)">
+    <use href="#cover" x="-10" y="-6" fill="url(#edge)" stroke="#77797c"/>
+    <use href="#cover" x="-7" y="-4" fill="url(#edge)" stroke="#b8b9ba"/>
+    <use href="#cover" x="-2" y="-1" fill="url(#alloy)"/>
+    <use href="#cover" fill="url(#alloy)" stroke="url(#shine)" stroke-width="1.6"/>
+    <rect x="1" y="1" width="426" height="238" rx="21" filter="url(#grain)" opacity=".22"/>
+    <use href="#fastener" x="23" y="23"/>
+    <use href="#fastener" x="405" y="23"/>
+    <use href="#fastener" x="23" y="217"/>
+    <use href="#fastener" x="405" y="217"/>
+    <g transform="translate(154 74)" fill="url(#holes)">
+      <path d="M0 78h18v18H0zM102 0h18v18h-18zM102 30h18v66h-18z"/>
+      <path fill-rule="evenodd" d="M48 30H72V36H78V30H90V96H78V90H72V96H48V90H36V84H30V72H24V54H30V42H36V36H48ZM48 48V54H42V72H48V78H66V72H72V54H66V48Z"/>
+    </g>
+  </g>
+</svg>

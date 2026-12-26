@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b packages/cli",
-    "check": "pnpm run check:static-analysis && pnpm run check:diagnostics && pnpm run format && pnpm run lint && pnpm run check:static-analysis && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run check:maple && pnpm run check:distribution",
+    "check": "pnpm run check:static-analysis && pnpm run check:diagnostics && pnpm run format && pnpm run lint && pnpm run check:static-analysis && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run check:website && pnpm run check:maple && pnpm run check:distribution",
     "check:diagnostics": "TSRS_FAST=1 node scripts/check-diagnostics.ts",
+    "check:website": "pnpm run website:build && node packages/website/check.ts",
     "check:maple": "pnpm run build && node scripts/check-maple.ts",
     "check:static-analysis": "node scripts/static-analysis-source.ts",
     "changeset": "changeset",
@@ -18,12 +19,15 @@
     "test": "pnpm run build && vitest run",
     "test:coverage": "pnpm run build && vitest run --coverage",
     "test:watch": "pnpm run build && vitest",
-    "typecheck": "pnpm run build && tsrs --noEmit --fast -p packages/core/tsconfig.json && tsrs --noEmit --fast -p packages/core/tsconfig.test.json && tsrs --noEmit --fast -p packages/cli/tsconfig.json && tsrs --noEmit --fast -p packages/cli/tsconfig.test.json && tsrs --noEmit --fast -p tsconfig.tools.json",
+    "typecheck": "pnpm run build && tsrs --noEmit --fast -p packages/core/tsconfig.json && tsrs --noEmit --fast -p packages/core/tsconfig.test.json && tsrs --noEmit --fast -p packages/cli/tsconfig.json && tsrs --noEmit --fast -p packages/cli/tsconfig.test.json && tsrs --noEmit --fast -p tsconfig.tools.json && tsrs --noEmit --fast -p packages/website/tsconfig.json",
     "check:distribution": "node scripts/check-distribution.ts",
     "release:version": "changeset version && pnpm install --lockfile-only --no-frozen-lockfile",
     "release:version:ci": "pnpm run release:version && pnpm check",
     "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
-    "release:pack": "pnpm run check:distribution --out-dir dist/release"
+    "release:pack": "pnpm run check:distribution --out-dir dist/release",
+    "website:commands": "pnpm run build && mkdir -p packages/website/build && node packages/cli/tools/command-reference.ts > packages/website/build/commands.json",
+    "website:dev": "pnpm run website:commands && pnpm --filter @urban/dotai-website dev",
+    "website:build": "pnpm run website:commands && pnpm --filter @urban/dotai-website build"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",

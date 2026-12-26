@@ -240,3 +240,52 @@ Check an unchanged clone, an available fast-forward and a checkout without a
 remote. Repeating the command should turn a green check gray. See the
 [command tests](packages/cli/test/dotai-repos.test.ts) and
 [terminal tests](packages/cli/test/work-indicator.test.ts).
+
+## Documentation website
+
+See [website development](README.md#documentation-website) to run the site.
+The [layout](packages/website/src/layout.ts) gives every page the same skip link,
+sticky masthead and footer. Keep the orange **dot** and foreground **ai** together
+as one wordmark. Follow **Docs** from the homepage and check that the links stay
+in place when the scrollbar appears. The CLI version links to its release
+notes and comes before the GitHub icon, which opens the repository.
+The footer shows the copyright on the left and links to `llms.txt` before
+the theme control. Check that the notice and link remain visible and the
+link opens the Markdown index with JavaScript disabled.
+
+The [shared styles](packages/website/src/style.css) set the type and palette
+for both the homepage and manual. Link underlines match the text at rest
+and turn orange on hover. The current page has a straight orange edge.
+
+The [homepage](packages/website/src/home.ts) at `/` introduces
+the CLI beside a [skill folder](packages/website/public/skill-library.svg).
+Keep the explanation short so the two paths into the manual are easy to find.
+Review the [layout](packages/website/src/home.css) in both themes at desktop
+and phone widths. Hover over **Get started** and check that both the label and
+arrow turn white. With JavaScript disabled, follow **Get started** to installation
+and **Command reference** to the command list. Docs should become active on
+entering the manual.
+
+The [manual](packages/website/src/docs.ts) adds navigation,
+the article, code examples and links to its Markdown. Keep navigation two levels
+deep. **Getting started**, **Guides**, **Reference** and each command group
+open by default with page links directly below them. Separate sections with
+fine rules and put the chevron at the end of each heading. Review `/docs/first-skill/`
+at desktop and phone widths, including both mobile menus with JavaScript off.
+
+The [command reference](packages/website/src/reference.ts) generates an overview
+and one article per subcommand. From `/docs/reference/`, collapse and reopen a
+command group with the keyboard. Check that the chevron turns down and the commands appear
+indented. Hover over **Previous** and **Next** and check that the background
+changes without underlining the text. Follow a command link.
+On `/docs/reference/repos/delete/` the sidebar should scroll to show the current
+command without moving the article or focus. Check that **Browse docs** on a
+phone marks the same command.
+
+The [browser script](packages/website/src/client.ts) enables copying when the
+clipboard is available and remembers an explicit theme across pages. In the
+footer, use the arrow keys to choose **Light** or **Dark**, then reload.
+Choose **System** to clear the override and follow system changes again.
+Without storage the selection lasts for the current page. Without JavaScript
+the site follows the system and hides the theme control. Without clipboard
+access, readers can select code or open the Markdown directly.
