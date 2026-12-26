@@ -1,5 +1,5 @@
 pre-commit:
   commands:
     check:
-      run: pnpm check
+      run: unset $(git rev-parse --local-env-vars) && pnpm check
       stage_fixed: true
