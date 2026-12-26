@@ -18,13 +18,13 @@ If the directory is missing from your `PATH`, run `pnpm setup` and open a new te
 
 ## Build and link the CLI
 
-Choose a location where you can keep the checkout. If you already cloned dotai, start at `pnpm install` inside that directory.
+Choose a location where you can keep the checkout. If you already cloned dotai, start at `pnpm install` inside that directory. Stop if any command fails.
 
 ```sh
-git clone https://github.com/urban/dotai.git
-cd dotai
-pnpm install --frozen-lockfile
-pnpm build
+git clone https://github.com/urban/dotai.git &&
+cd dotai &&
+pnpm install --frozen-lockfile &&
+pnpm build &&
 pnpm add --global "link:$PWD/packages/cli"
 ```
 
@@ -35,8 +35,8 @@ The link points to the compiled CLI. Run `pnpm build` again after updating the c
 Open a terminal outside the checkout and run these checks.
 
 ```sh
-command -v dotai
-dotai --version
+command -v dotai &&
+dotai --version &&
 dotai --help
 ```
 

@@ -4,12 +4,14 @@ Create a code review skill, register it in your personal library and activate it
 
 ## Create the skill
 
-[Install dotai](/docs/installation/) first. Run `dotai registry list` before you begin. If `code-review` is already registered, stop here to protect that registration. Use the same terminal for each step. Start with a temporary workspace to keep the example separate from your projects.
+[Install dotai](/docs/installation/) first. Run `dotai registry list` before you begin. If `code-review` is already registered, stop here to protect that registration.
+
+Use the same terminal for each step. Stop if any command fails. Create a temporary workspace to keep the example separate from your projects.
 
 ```sh
-workspace="$(mktemp -d)"
-cd "$workspace"
-mkdir -p my-skills/skills/code-review app
+workspace="$(mktemp -d)" &&
+cd "$workspace" &&
+mkdir -p my-skills/skills/code-review app &&
 cat > my-skills/skills/code-review/SKILL.md <<'EOF'
 ---
 name: code-review
@@ -28,14 +30,14 @@ The `name` matches the directory. The description helps the agent decide when to
 Switch to the sample project and check which skills dotai can find in the neighboring library.
 
 ```sh
-cd app
+cd app &&
 dotai registry discover ../my-skills
 ```
 
 Look for `code-review`. Registration saves the source location in your personal library and leaves the project unchanged.
 
 ```sh
-dotai registry register ../my-skills code-review
+dotai registry register ../my-skills code-review &&
 dotai registry list
 ```
 
@@ -46,8 +48,8 @@ Stop if registration fails. Only continue with the entry you just created.
 Add the registered skill to the current project. By default, dotai creates a live link.
 
 ```sh
-dotai skills add code-review
-dotai skills list
+dotai skills add code-review &&
+dotai skills list &&
 cat .agents/skills/code-review/SKILL.md
 ```
 
@@ -58,7 +60,7 @@ Look for `code-review` marked **Linked** and the instructions you wrote. An agen
 Only remove the link and registration you created above. Do this before leaving the example so your library won’t point to a missing directory later.
 
 ```sh
-dotai skills remove code-review
+dotai skills remove code-review &&
 dotai registry unregister code-review
 ```
 
