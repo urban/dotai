@@ -251,15 +251,15 @@ in place when the scrollbar appears. The GitHub icon opens the repository and
 the CLI version beside it links to that version’s release notes.
 
 The [shared styles](packages/website/src/style.css) set the type and palette
-for both the homepage and manual. Use orange for
-accents such as link underlines and the current page marker, keeping text
-legible in both themes.
+for both the homepage and manual. Link underlines match the text at rest
+and turn orange on hover. The current page has a straight orange edge.
 
 The [homepage](packages/website/src/home.ts) at `/` introduces
 the CLI beside a [skill folder](packages/website/public/skill-library.svg).
 Keep the explanation short so the two paths into the manual are easy to find.
 Review the [layout](packages/website/src/home.css) in both themes at desktop
-and phone widths. With JavaScript disabled, follow **Get started** to installation
+and phone widths. Hover over **Get started** and check that both the label and
+arrow turn white. With JavaScript disabled, follow **Get started** to installation
 and **Command reference** to the command list. Docs should become active on
 entering the manual.
 
@@ -269,9 +269,11 @@ at desktop and phone widths, including both mobile menus with JavaScript off.
 
 The [command reference](packages/website/src/reference.ts) generates an overview
 and one article per subcommand. From `/docs/reference/`, expand a command group
-with the keyboard and follow a link. On `/docs/reference/repos/delete/` the
-repository group should open with the current command marked. Check this in
-the sidebar and in **Browse docs** on a phone.
+with the keyboard. Check that the chevron turns down and the commands appear
+indented. Hover over **Previous** and **Next** and check that the background
+changes without underlining the text. Follow a command link.
+On `/docs/reference/repos/delete/` the repository group should open with the
+current command marked. Check this in the sidebar and in **Browse docs** on a phone.
 
 The [browser script](packages/website/src/client.ts) enables copying when the
 clipboard is available and remembers an explicit theme across pages. In the

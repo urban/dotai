@@ -44,8 +44,8 @@
   color: var(--paper);
 }
 .primary:hover {
-  color: #141414;
-  background: var(--accent);
+  color: #fff;
+  background: #d43a12;
   text-decoration: none;
 }
 .home img {

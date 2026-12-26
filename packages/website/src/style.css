@@ -76,10 +76,13 @@ button {
   letter-spacing: inherit;
   padding: 0;
 }
+button:hover {
+  color: var(--ink);
+}
 a:hover,
-button:hover,
 summary:hover {
   color: var(--ink);
+  text-decoration-color: var(--accent);
   text-decoration-line: underline;
   text-underline-offset: 0.3em;
 }
@@ -135,8 +138,7 @@ svg {
 .mast .frame,
 footer .frame,
 .actions,
-figcaption,
-.pager {
+figcaption {
   display: flex;
   align-items: center;
 }
@@ -284,18 +286,42 @@ footer label:has(:focus-visible) {
 .manual :where(nav:not(.pager)) :is(a, details) + strong {
   margin-top: 1.5rem;
 }
-.sidebar nav a,
-.mobile > details:first-child nav a {
+.manual :where(.sidebar, .mobile > details:first-child) nav a {
   padding: 0.43rem 0.8rem;
   border-radius: 0.45rem;
   margin-block: 0.12rem;
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-top: 1.5px solid;
+  border-right: 1.5px solid;
+  transform: rotate(45deg);
+}
+details[open] > summary::before {
+  transform: translateY(-0.1rem) rotate(135deg);
 }
 nav summary {
   padding: 0.43rem 0.8rem;
   color: var(--ink);
 }
+nav details[open] > summary {
+  font-weight: 550;
+}
+nav details > :is(a, details) {
+  margin-left: 1.65rem;
+}
 .commands a {
-  margin-left: 1.15rem;
   font-family: var(--mono);
 }
 .sidebar strong {
@@ -305,7 +331,9 @@ nav summary {
 .mobile a:hover {
   background: var(--soft);
 }
-[aria-current="page"] {
+nav a[aria-current="page"] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
   color: var(--ink);
   background: var(--soft);
   box-shadow: inset 3px 0 var(--accent);
@@ -380,7 +408,7 @@ article a {
 }
 article a,
 .source {
-  text-decoration: underline var(--accent);
+  text-decoration-line: underline;
   text-underline-offset: 0.23rem;
 }
 article a:hover,
@@ -443,6 +471,7 @@ pre code {
   background: none;
 }
 .pager {
+  display: flex;
   margin-top: 3rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--line);
@@ -450,6 +479,16 @@ pre code {
   font-size: 0.98rem;
   font-weight: 475;
   color: var(--ink);
+}
+.pager a {
+  flex: 1;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  text-decoration: none;
+}
+.pager a:hover {
+  background: var(--soft);
 }
 .pager small {
   display: block;
@@ -461,7 +500,6 @@ pre code {
   letter-spacing: 0;
 }
 .pager a[rel="next"] {
-  margin-left: auto;
   text-align: right;
 }
 [role="status"]:not(:empty) {
@@ -529,14 +567,14 @@ pre code {
     padding-bottom: 1rem;
     margin-bottom: 2rem;
   }
-  .mobile > details:last-child > summary {
-    text-align: right;
+  .mobile > details:last-child {
+    grid-column: 2;
+  }
+  .mobile > details:last-child:not([open]) > summary {
+    justify-content: end;
   }
   .mobile > details[open] {
     grid-column: 1/-1;
-  }
-  .mobile > details[open] > summary {
-    text-align: left;
   }
   .mast .frame {
     height: 3.65rem;
@@ -553,6 +591,10 @@ pre code {
   }
   .pager {
     font-size: 0.84rem;
+    gap: 0.75rem;
+  }
+  .pager a {
+    padding: 0.65rem;
   }
 }
 @media (max-width: 23rem) {
