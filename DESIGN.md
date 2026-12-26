@@ -249,6 +249,12 @@ skip link and footer. The [manual](packages/website/src/docs.ts) adds navigation
 the article, code examples and links to its Markdown. Review `/docs/first-skill/`
 at desktop and phone widths, including both mobile menus with JavaScript off.
 
+The [command reference](packages/website/src/reference.ts) generates an overview
+and one article per subcommand. From `/docs/reference/`, expand a command group
+with the keyboard and follow a link. On `/docs/reference/repos/delete/` the
+repository group should open with the current command marked. Check this in
+the sidebar and in **Browse docs** on a phone.
+
 The [browser script](packages/website/src/client.ts) enables copying when the
 clipboard is available and remembers an explicit theme across pages. Try both
 themes, reload and clear site storage to return to the system preference.

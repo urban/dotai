@@ -22,4 +22,4 @@ dotai links the skill into `.agents/skills/`. Edit the original instructions and
 
 ## Get started
 
-[Install dotai](/docs/installation/) and [create your first skill](/docs/first-skill/). If you already have a skill library, see [how it works](/docs/how-it-works/) to choose between links, copies and tracked context.
+[Install dotai](/docs/installation/) and [create your first skill](/docs/first-skill/). If you already have a skill library, see [how it works](/docs/how-it-works/) to choose between links, copies and tracked context. Look up flags and examples in the [command reference](/docs/reference/).

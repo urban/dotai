@@ -12,7 +12,8 @@ const examples = (html: string) => {
   $("pre").each((_, element) => {
     const block = $(element);
     const language = block.children("code").attr("class")?.replace("language-", "") ?? "text";
-    const label = language === "sh" ? "Terminal" : escapeHtml(language);
+    const label =
+      language === "sh" ? "Terminal" : language === "text" ? "Syntax" : escapeHtml(language);
     block.attr("tabindex", "0").wrap("<figure></figure>").before(`<figcaption>${label}
   <button hidden class="copy" aria-label="Copy code">${copyIcon}</button></figcaption>`);
   });
@@ -34,18 +35,32 @@ export const renderDocs = ({
   current: Article;
 }) => {
   const index = pages.indexOf(current);
+  const links = (entries: ReadonlyArray<Article>) =>
+    entries
+      .map(
+        (page) =>
+          `<a href="${page.href}"${page === current ? ' aria-current="page"' : ""}${page.command === undefined ? "" : ` aria-label="${escapeHtml(page.title)}"`}>${escapeHtml(page.command?.name ?? page.title)}</a>`,
+      )
+      .join("");
   const menu = `<nav aria-label="Documentation">${Object.entries(
     Object.groupBy(pages, (page) => page.section),
   )
-    .map(
-      ([section, entries]) =>
-        `<strong>${escapeHtml(section)}</strong>${(entries ?? [])
-          .map(
-            (page) =>
-              `<a href="${page.href}"${page === current ? ' aria-current="page"' : ""}>${escapeHtml(page.title)}</a>`,
+    .map(([section, entries]) => {
+      if (current.command !== undefined && section !== current.section) {
+        return `<details><summary>${escapeHtml(section)}</summary>${links(entries ?? [])}</details>`;
+      }
+      const groups = Object.groupBy(entries ?? [], (page) => page.command?.group ?? "");
+      return (
+        `<strong>${escapeHtml(section)}</strong>` +
+        Object.entries(groups)
+          .map(([group, items]) =>
+            group === ""
+              ? links(items ?? [])
+              : `<details class="commands"${current.command?.group === group ? " open" : ""}><summary>dotai ${escapeHtml(group)}</summary>${links(items ?? [])}</details>`,
           )
-          .join("")}`,
-    )
+          .join("")
+      );
+    })
     .join("")}</nav>`;
   const outline = `<nav aria-label="On this page">${current.headings
     .map(({ id, text }) => `<a href="#${escapeHtml(id)}">${escapeHtml(text)}</a>`)

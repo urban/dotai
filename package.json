@@ -25,8 +25,9 @@
     "release:version:ci": "pnpm run release:version && pnpm check",
     "release:publish": "changeset publish --from-pack-dir dist/release --no-git-tag",
     "release:pack": "pnpm run check:distribution --out-dir dist/release",
-    "website:dev": "pnpm --filter @urban/dotai-website dev",
-    "website:build": "pnpm --filter @urban/dotai-website build"
+    "website:commands": "pnpm run build && mkdir -p packages/website/build && node packages/cli/tools/command-reference.ts > packages/website/build/commands.json",
+    "website:dev": "pnpm run website:commands && pnpm --filter @urban/dotai-website dev",
+    "website:build": "pnpm run website:commands && pnpm --filter @urban/dotai-website build"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",

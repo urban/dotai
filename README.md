@@ -103,6 +103,10 @@ an opening paragraph and distinct section headings. Add each article to the
 ordered list in [vite.config.ts](packages/website/vite.config.ts). The same
 source supplies HTML, a neighboring `index.md` and an entry in `/llms.txt`.
 
+The root website commands rebuild the CLI and [extract command metadata](packages/cli/tools/command-reference.ts)
+for `/docs/reference/`. Restart the dev server after changing CLI declarations.
+Keep practical advice and any missing examples in [command notes](packages/website/src/command-notes.ts).
+
 ### Local traces
 
 `pnpm run check:maple` runs the compiled CLI in disposable homes and projects.

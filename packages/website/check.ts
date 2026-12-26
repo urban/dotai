@@ -38,6 +38,34 @@ const check = Effect.gen(function* () {
       );
     }
   }
+  const reference = load(yield* read("docs/reference/index.html"));
+  for (const [group, commands] of Object.entries({
+    registry: ["discover", "register", "list", "update", "unregister"],
+    skills: ["add", "list", "refresh", "remove"],
+    context: ["add", "sync", "remove", "status"],
+    repos: ["init", "add", "list", "update", "link", "unlink", "delete"],
+  })) {
+    for (const command of commands) {
+      const href = `/docs/reference/${group}/${command}/`;
+      const title = `dotai ${group} ${command}`;
+      assert.equal(reference(`article a[href="${href}"]`).text(), title);
+      const $ = load(yield* read(href.slice(1) + "index.html"));
+      assert.equal($("main h1").text(), title);
+      assert.ok($(`nav details[open] a[aria-current="page"][href="${href}"]`).length > 0, href);
+      assert.ok($("article #examples").nextAll("figure").text().includes(title), href);
+      assert.ok($("article").text().includes("--help, -h"), href);
+      assert.ok(!$("article").text().includes("--wizard"), href);
+    }
+  }
+  const add = load(yield* read("docs/reference/skills/add/index.html"));
+  assert.equal(
+    add("article pre code").first().text().trim(),
+    "dotai skills add [flags] [<name...>]",
+  );
+  assert.ok(add("#inherited-flags").next().text().includes("--global"));
+  assert.ok(add("#local-flags").next().text().includes("--copy"));
+  assert.ok(add("article").text().includes("dotai skills add beta --copy --non-interactive"));
+
   for (const path of [
     "/",
     "/docs/",

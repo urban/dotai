@@ -40,6 +40,7 @@ const isCoveredByTypeScript = (path: string) =>
   (path.startsWith("packages/core/src/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/core/test/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/src/") && path.endsWith(".ts")) ||
+  (path.startsWith("packages/cli/tools/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/cli/test/") && path.endsWith(".ts")) ||
   (path.startsWith("packages/website/src/") && path.endsWith(".ts")) ||
   path === "packages/website/vite.config.ts" ||

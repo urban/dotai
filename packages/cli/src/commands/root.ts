@@ -13,17 +13,16 @@ export const commandRoot = Command.make("dotai").pipe(
   Command.withSubcommands([commandRegistry, commandSkills, commandRepos, commandContext]),
 );
 
+export const cliConfig = CliConfig.make({
+  builtIns: GlobalFlag.BuiltIns.filter((flag) => flag !== GlobalFlag.Wizard),
+});
+
 export const runDotaiCli = (args: ReadonlyArray<string>) =>
   Command.runWith(commandRoot, {
     version: cliVersion,
   })(args).pipe(
     Effect.provideService(CliOutput.Presenter, presenter),
-    Effect.provideService(
-      CliConfig.CliConfig,
-      CliConfig.make({
-        builtIns: GlobalFlag.BuiltIns.filter((flag) => flag !== GlobalFlag.Wizard),
-      }),
-    ),
+    Effect.provideService(CliConfig.CliConfig, cliConfig),
     Effect.catchTag("ShowHelp", (error) =>
       error.errors.length === 0 ? Effect.void : Effect.fail(CliParseError.make()),
     ),

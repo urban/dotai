@@ -10,6 +10,9 @@ const decodeArticle = Schema.decodeUnknownSync(
   Schema.Struct({
     href: Schema.String.check(Schema.isPattern(/^\/docs\/(?:[a-z0-9-]+\/)*$/u)),
     section: Schema.NonEmptyString,
+    command: Schema.optionalKey(
+      Schema.Struct({ group: Schema.NonEmptyString, name: Schema.NonEmptyString }),
+    ),
     title: Schema.NonEmptyString,
     description: Schema.NonEmptyString,
     headings: Schema.Array(
@@ -21,11 +24,8 @@ const decodeArticle = Schema.decodeUnknownSync(
 );
 export type Article = ReturnType<typeof decodeArticle>;
 
-export const article = ({
-  href,
-  section,
-  source,
-}: Pick<Article, "href" | "section" | "source">) => {
+export const article = (input: Pick<Article, "href" | "section" | "source" | "command">) => {
+  const { href, source } = input;
   const $ = load(markdown.render(source), undefined, false);
   assert.ok(
     $("h1").length === 1 && $.root().children().first().is("h1"),
@@ -45,7 +45,13 @@ export const article = ({
       $(element).attr("id", id);
       return { id, text };
     });
-  return decodeArticle({ href, section, title, description, headings, source, html: $.html() });
+  return decodeArticle({
+    ...input,
+    title,
+    description,
+    headings,
+    html: $.html(),
+  });
 };
 
 export const overview = (pages: ReadonlyArray<Article>) =>

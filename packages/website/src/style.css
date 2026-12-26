@@ -228,14 +228,22 @@ footer svg {
   padding: 0.34rem 0;
   line-height: 1.55;
 }
-.manual :where(nav:not(.pager)) a + strong {
+.manual :where(nav:not(.pager)) :is(a, details) + strong {
   margin-top: 1.5rem;
 }
 .sidebar nav a,
-.mobile details:first-child nav a {
+.mobile > details:first-child nav a {
   padding: 0.43rem 0.8rem;
   border-radius: 0.45rem;
   margin-block: 0.12rem;
+}
+nav summary {
+  padding: 0.43rem 0.8rem;
+  color: var(--ink);
+}
+.commands a {
+  margin-left: 1.15rem;
+  font-family: var(--mono);
 }
 .sidebar strong {
   padding-left: 0.8rem;
@@ -336,6 +344,11 @@ code {
   padding: 0.06em 0.28em;
   color: var(--ink);
 }
+article :not(pre) > code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 figure {
   background: var(--soft);
   border: 1px solid var(--line);
@@ -399,6 +412,11 @@ pre code {
   font-size: 0.88rem;
   z-index: 3;
 }
+@media (max-height: 48rem) {
+  .sidebar nav :is(a, summary) {
+    padding-block: 0.23rem;
+  }
+}
 @media (max-width: 68rem) {
   .manual {
     grid-template-columns: 12rem minmax(0, 1fr);
@@ -412,7 +430,7 @@ pre code {
     grid-column: 2;
     grid-row: 1;
   }
-  .mobile details:first-child {
+  .mobile > details:first-child {
     display: none;
   }
   .sidebar {
@@ -436,7 +454,7 @@ pre code {
   .sidebar {
     display: none;
   }
-  .mobile details:first-child {
+  .mobile > details:first-child {
     display: block;
   }
   .mobile {
@@ -447,13 +465,13 @@ pre code {
     padding-bottom: 1rem;
     margin-bottom: 2rem;
   }
-  .mobile details:last-child summary {
+  .mobile > details:last-child > summary {
     text-align: right;
   }
-  .mobile details[open] {
+  .mobile > details[open] {
     grid-column: 1/-1;
   }
-  .mobile details[open] summary {
+  .mobile > details[open] > summary {
     text-align: left;
   }
   .mast .frame {

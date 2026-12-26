@@ -3,6 +3,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, FileSystem } from "effect";
 import { defineConfig } from "vite";
 import { article, overview } from "./src/content.js";
+import { decodeCommands, reference } from "./src/reference.js";
 import { renderDocs } from "./src/docs.js";
 
 type Assets = import("./src/layout.js").Assets;
@@ -10,7 +11,7 @@ type Assets = import("./src/layout.js").Assets;
 const files = (assets: Assets) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const pages = yield* Effect.forEach(
+    const introduction = yield* Effect.forEach(
       ["index", "installation", "first-skill", "how-it-works"],
       (name) =>
         fs.readFileString(`content/${name}.md`).pipe(
@@ -23,6 +24,10 @@ const files = (assets: Assets) =>
           ),
         ),
     );
+    const groups = yield* fs
+      .readFileString("build/commands.json")
+      .pipe(Effect.flatMap(decodeCommands));
+    const pages = [...introduction, ...reference(groups)];
     const output = new Map<string, string>([["/llms.txt", overview(pages)]]);
     for (const family of ["inter", "jetbrains-mono"]) {
       output.set(
