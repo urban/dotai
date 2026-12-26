@@ -1,3 +1,9 @@
+const registrySelection = {
+  guidance:
+    "**Check unavailable registrations before using `--all`.** This selects every unavailable registration, even a previously internal skill whose metadata dotai can no longer read. Run `dotai registry list --all` first and pass exact names to limit the operation. Without names or `--all`, choose skills in a terminal.",
+  all: "Select all available skills except those marked internal. Also select every unavailable registration. Cannot be combined with names",
+};
+
 // Only add examples here when the CLI doesn't already supply them.
 export const notes: Readonly<
   Record<
@@ -6,6 +12,7 @@ export const notes: Readonly<
       behavior: string;
       example?: string;
       related: string;
+      selection?: typeof registrySelection;
     }
   >
 > = {
@@ -17,7 +24,7 @@ export const notes: Readonly<
   },
   "registry register": {
     behavior:
-      "Keep a local source in place. Edits reach linked projects immediately. For Git sources, dotai manages a separate checkout. Registering the same skill again leaves its content unchanged.",
+      "Keep a local source in place. Edits reach linked projects immediately. For a Git source, dotai saves a managed snapshot of each selected skill. Registering it again leaves the snapshot unchanged. Run [`dotai registry update`](/docs/reference/registry/update/) to fetch changes.",
     related: "skills add",
   },
   "registry list": {
@@ -27,11 +34,13 @@ export const notes: Readonly<
     related: "skills list",
   },
   "registry update": {
+    selection: registrySelection,
     behavior:
       "Fetch changes from Git or record the current state of a local skill. To reconnect a moved source, pass its new directory containing `SKILL.md` with one name and `--path`. Copies and tracked context keep their current versions.",
     related: "skills refresh",
   },
   "registry unregister": {
+    selection: registrySelection,
     behavior:
       "Remove active links first. Uncertain links also block removal, so check any projects that moved. Your original local files, project copies and tracked context stay in place.",
     example: "dotai registry unregister code-review",

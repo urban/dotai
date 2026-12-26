@@ -83,7 +83,8 @@ const commandPage = (group: string, command: typeof Command.Type) => {
       note.behavior,
       ...(command.flags.some((flag) => flag.name === "non-interactive")
         ? [
-            "Without names or `--all`, use a terminal to choose skills. In scripts, pass exact names or `--all` with `--non-interactive`. Name internal skills explicitly.",
+            note.selection?.guidance ??
+              "Without names or `--all`, use a terminal to choose skills. In scripts, pass exact names or `--all` with `--non-interactive`. Name internal skills explicitly.",
           ]
         : []),
       "## Examples",
@@ -99,7 +100,10 @@ const commandPage = (group: string, command: typeof Command.Type) => {
               const names = ["--" + flag.name, ...flag.aliases.map((alias) => "-" + alias)].join(
                 ", ",
               );
-              return describe(flag, names + (flag.metavar === undefined ? "" : " " + flag.metavar));
+              const label = names + (flag.metavar === undefined ? "" : " " + flag.metavar);
+              return flag.name === "all" && note.selection !== undefined
+                ? describe({ ...flag, description: note.selection.all }, label)
+                : describe(flag, label);
             })
             .join("\n"),
         ],
