@@ -8,17 +8,33 @@ import { renderDocs } from "./src/docs.js";
 
 type Assets = import("./src/layout.js").Assets;
 
+const sections = {
+  "Getting started": ["index", "installation", "first-skill", "how-it-works"],
+  Guides: [
+    "guides/skill-library",
+    "guides/links-and-copies",
+    "guides/team-context",
+    "guides/reference-repositories",
+    "guides/updates",
+    "guides/worktrees",
+    "guides/troubleshooting",
+  ],
+  Reference: ["reference/configuration", "reference/files-and-storage"],
+};
+
 const files = (assets: Assets) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const introduction = yield* Effect.forEach(
-      ["index", "installation", "first-skill", "how-it-works"],
-      (name) =>
+    const articles = yield* Effect.forEach(
+      Object.entries(sections).flatMap(([section, names]) =>
+        names.map((name) => ({ section, name })),
+      ),
+      ({ section, name }) =>
         fs.readFileString(`content/${name}.md`).pipe(
           Effect.map((source) =>
             article({
               href: name === "index" ? "/docs/" : `/docs/${name}/`,
-              section: "Getting started",
+              section,
               source,
             }),
           ),
@@ -27,7 +43,7 @@ const files = (assets: Assets) =>
     const groups = yield* fs
       .readFileString("build/commands.json")
       .pipe(Effect.flatMap(decodeCommands));
-    const pages = [...introduction, ...reference(groups)];
+    const pages = [...articles, ...reference(groups)];
     const output = new Map<string, string>([["/llms.txt", overview(pages)]]);
     for (const family of ["inter", "jetbrains-mono"]) {
       output.set(

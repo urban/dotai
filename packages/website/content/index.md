@@ -12,7 +12,7 @@ In each project that needs it, run the same command.
 dotai skills add code-review
 ```
 
-dotai links the skill into `.agents/skills/`. Edit the original instructions and every linked project sees the change.
+dotai links the skill into `.agents/skills/`. Edit the local source and every linked project sees the change. For a Git source, [update the registration](/docs/reference/registry/update/) to bring in upstream changes.
 
 ## What to share
 
@@ -23,3 +23,11 @@ dotai links the skill into `.agents/skills/`. Edit the original instructions and
 ## Get started
 
 [Install dotai](/docs/installation/) and [create your first skill](/docs/first-skill/). If you already have a skill library, see [how it works](/docs/how-it-works/) to choose between links, copies and tracked context. Look up flags and examples in the [command reference](/docs/reference/).
+
+## Choose a workflow
+
+- [Build a skill library](/docs/guides/skill-library/) from a local directory or Git, then [link or copy a skill](/docs/guides/links-and-copies/).
+- [Share team context](/docs/guides/team-context/) through `AGENTS.md` or [link a reference repository](/docs/guides/reference-repositories/) for local reading.
+- [Update skills](/docs/guides/updates/), [set up a worktree](/docs/guides/worktrees/) or [recover from a failed change](/docs/guides/troubleshooting/).
+
+See [Configuration](/docs/reference/configuration/) for targets and scripting, and [Files and storage](/docs/reference/files-and-storage/) for what to commit.

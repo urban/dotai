@@ -30,6 +30,20 @@ const check = Effect.gen(function* () {
       }
     });
     if (href.startsWith("/docs/")) {
+      assert.ok(
+        $(`nav[aria-label="Documentation"] a[aria-current="page"][href="${href}"]`).length > 0,
+        href,
+      );
+      if (href.startsWith("/docs/guides/")) {
+        assert.ok(
+          $("article a")
+            .toArray()
+            .some((link) =>
+              /^\/docs\/reference\/[^/]+\/[^/]+\/$/u.test($(link).attr("href") ?? ""),
+            ),
+          `Missing command link on ${href}`,
+        );
+      }
       const md = `${href}index.md`;
       assert.ok(overview.includes(`](${md})`), `Missing ${md} in llms.txt`);
       assert.ok(

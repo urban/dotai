@@ -46,20 +46,17 @@ export const renderDocs = ({
     Object.groupBy(pages, (page) => page.section),
   )
     .map(([section, entries]) => {
-      if (current.command !== undefined && section !== current.section) {
-        return `<details><summary>${escapeHtml(section)}</summary>${links(entries ?? [])}</details>`;
-      }
       const groups = Object.groupBy(entries ?? [], (page) => page.command?.group ?? "");
-      return (
-        `<strong>${escapeHtml(section)}</strong>` +
-        Object.entries(groups)
-          .map(([group, items]) =>
-            group === ""
-              ? links(items ?? [])
-              : `<details class="commands"${current.command?.group === group ? " open" : ""}><summary>dotai ${escapeHtml(group)}</summary>${links(items ?? [])}</details>`,
-          )
-          .join("")
-      );
+      const itemsByGroup = Object.entries(groups)
+        .map(([group, items]) =>
+          group === ""
+            ? links(items ?? [])
+            : `<details class="commands"${current.command?.group === group ? " open" : ""}><summary>dotai ${escapeHtml(group)}</summary>${links(items ?? [])}</details>`,
+        )
+        .join("");
+      return section === current.section
+        ? `<strong>${escapeHtml(section)}</strong>${itemsByGroup}`
+        : `<details><summary>${escapeHtml(section)}</summary>${itemsByGroup}</details>`;
     })
     .join("")}</nav>`;
   const outline = `<nav aria-label="On this page">${current.headings
