@@ -2,6 +2,8 @@
 
 CLI for managing reusable AI agent skills, project guidance, and reference repositories.
 
+[Website](https://dotai.urbanfaubion.com/) · [Documentation](https://dotai.urbanfaubion.com/docs/)
+
 `dotai` gives you a personal skill library that you can use across projects. Register
 skills from local directories or Git, activate them as live links or independent
 copies, and share selected guidance with your team through Git-tracked context and
